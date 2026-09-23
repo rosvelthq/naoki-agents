@@ -10,12 +10,12 @@ import (
 	"strings"
 	"testing"
 
-	environmentmock "naokiagents/service/adapters/environments/mock"
-	podbridge "naokiagents/service/adapters/environments/podbridge"
 	"naokiagents/service/core/application/usecases/workspace/capabilities/runtime/bootstrap"
 	"naokiagents/service/core/domain/naokifile"
 	"naokiagents/service/core/ports/output"
-	"naokiagents/service/core/ports/output/pod"
+	environmentmock "naokiagents/services/ecosystem/mock"
+	"naokiagents/services/ecosystem/pod"
+	podbridge "naokiagents/services/ecosystem/podbridge"
 )
 
 // mockProvider wraps a [environmentmock.Runtime] as [pod.Driver].

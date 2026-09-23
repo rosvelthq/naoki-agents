@@ -10,8 +10,6 @@ require (
 
 require github.com/DATA-DOG/go-sqlmock v1.5.2
 
-require naokiagents/services/ecosystem v0.0.0 // indirect
-
 replace (
 	naokiagents/service/core/domain => ../../../../core/domain
 	naokiagents/service/core/ports => ../../../../core/ports

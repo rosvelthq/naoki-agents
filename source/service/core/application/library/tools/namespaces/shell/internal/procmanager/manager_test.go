@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"naokiagents/service/core/application/library/tools/namespaces/shell/internal/procmanager"
-	"naokiagents/service/core/ports/output/pod"
+	"naokiagents/service/core/application/unit"
 )
 
 type fakeEnv struct {
@@ -24,17 +24,15 @@ func newFake() *fakeEnv {
 	return &fakeEnv{fs: map[string]string{}, pids: map[int]bool{}, next: 1000}
 }
 
-func (e *fakeEnv) Key() string                     { return "fake" }
-func (e *fakeEnv) Ref() string { return "fake" }
-func (e *fakeEnv) Spec() pod.Spec { return pod.Spec{} }
-func (e *fakeEnv) Status() pod.Status { return pod.StatusActive }
-func (e *fakeEnv) Disconnect() error                { return nil }
+func (e *fakeEnv) Key() string       { return "fake" }
+func (e *fakeEnv) Ref() string       { return "fake" }
+func (e *fakeEnv) Disconnect() error { return nil }
 
-func (e *fakeEnv) Exec(_ context.Context, command []string, _ string) (pod.ExecResult, error) {
+func (e *fakeEnv) Exec(_ context.Context, command []string, _ string) (unit.Result, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if len(command) < 3 || command[0] != "sh" || command[1] != "-c" {
-		return pod.ExecResult{ExitCode: 1, Stderr: "expected sh -c"}, nil
+		return unit.Result{ExitCode: 1, Stderr: "expected sh -c"}, nil
 	}
 	script := command[2]
 
@@ -44,7 +42,7 @@ func (e *fakeEnv) Exec(_ context.Context, command []string, _ string) (pod.ExecR
 		dir := between(script, "mkdir -p '", "'")
 		e.fs[dir+"/meta.json"] = between(script, "printf '%s' '", "' >")
 		e.fs[dir+"/started_at"] = "2026-07-10T00:00:00Z"
-		return pod.ExecResult{ExitCode: 0}, nil
+		return unit.Result{ExitCode: 0}, nil
 
 	case strings.Contains(script, "setsid sh -c"):
 		e.next++
@@ -64,7 +62,7 @@ func (e *fakeEnv) Exec(_ context.Context, command []string, _ string) (pod.ExecR
 			e.fs[base+"/stdout.log"] = "ready\n"
 			e.fs[base+"/stderr.log"] = ""
 		}
-		return pod.ExecResult{ExitCode: 0, Stdout: fmt.Sprintf("%d\n", pid)}, nil
+		return unit.Result{ExitCode: 0, Stdout: fmt.Sprintf("%d\n", pid)}, nil
 
 	case strings.Contains(script, "printf '%s'") && strings.Contains(script, "meta.json"):
 		path := between(script, "> '", "'")
@@ -75,25 +73,25 @@ func (e *fakeEnv) Exec(_ context.Context, command []string, _ string) (pod.ExecR
 		if path != "" {
 			e.fs[path] = content
 		}
-		return pod.ExecResult{ExitCode: 0}, nil
+		return unit.Result{ExitCode: 0}, nil
 
 	case strings.Contains(script, "kill -TERM"):
 		for pid := range e.pids {
 			delete(e.pids, pid)
 		}
-		return pod.ExecResult{ExitCode: 0}, nil
+		return unit.Result{ExitCode: 0}, nil
 
 	case strings.Contains(script, "kill -0"):
 		var pid int
 		fmt.Sscanf(script, "kill -0 %d", &pid)
 		if e.pids[pid] {
-			return pod.ExecResult{ExitCode: 0, Stdout: "alive\n"}, nil
+			return unit.Result{ExitCode: 0, Stdout: "alive\n"}, nil
 		}
-		return pod.ExecResult{ExitCode: 0, Stdout: "dead\n"}, nil
+		return unit.Result{ExitCode: 0, Stdout: "dead\n"}, nil
 
 	case strings.Contains(script, "tail -c") || strings.Contains(script, "tail -n"):
 		path := lastQuoted(script)
-		return pod.ExecResult{ExitCode: 0, Stdout: e.fs[path]}, nil
+		return unit.Result{ExitCode: 0, Stdout: e.fs[path]}, nil
 
 	case strings.Contains(script, "ls -1"):
 		var ids []string
@@ -104,17 +102,17 @@ func (e *fakeEnv) Exec(_ context.Context, command []string, _ string) (pod.ExecR
 				ids = append(ids, id)
 			}
 		}
-		return pod.ExecResult{ExitCode: 0, Stdout: strings.Join(ids, "\n")}, nil
+		return unit.Result{ExitCode: 0, Stdout: strings.Join(ids, "\n")}, nil
 
 	case strings.Contains(script, "cat ") && strings.Contains(script, "meta.json"):
 		path := between(script, "cat '", "'")
-		return pod.ExecResult{ExitCode: 0, Stdout: e.fs[path]}, nil
+		return unit.Result{ExitCode: 0, Stdout: e.fs[path]}, nil
 
 	case strings.Contains(script, "ss -lntp") || strings.Contains(script, "netstat"):
-		return pod.ExecResult{ExitCode: 0, Stdout: "tcp\t8080\t1001\tnext-server\n"}, nil
+		return unit.Result{ExitCode: 0, Stdout: "tcp\t8080\t1001\tnext-server\n"}, nil
 	}
 
-	return pod.ExecResult{ExitCode: 0, Stdout: script}, nil
+	return unit.Result{ExitCode: 0, Stdout: script}, nil
 }
 
 func between(s, a, b string) string {
@@ -212,13 +210,13 @@ func TestStart_BindFailure(t *testing.T) {
 
 type failBindEnv struct{ *fakeEnv }
 
-func (e *failBindEnv) Exec(ctx context.Context, command []string, wd string) (pod.ExecResult, error) {
+func (e *failBindEnv) Exec(ctx context.Context, command []string, wd string) (unit.Result, error) {
 	res, err := e.fakeEnv.Exec(ctx, command, wd)
 	if err != nil {
 		return res, err
 	}
 	if len(command) >= 3 && strings.Contains(command[2], "tail -c") && strings.Contains(command[2], "stderr.log") {
-		return pod.ExecResult{ExitCode: 0, Stdout: "Error: listen EADDRINUSE: address already in use 0.0.0.0:3000"}, nil
+		return unit.Result{ExitCode: 0, Stdout: "Error: listen EADDRINUSE: address already in use 0.0.0.0:3000"}, nil
 	}
 	return res, nil
 }

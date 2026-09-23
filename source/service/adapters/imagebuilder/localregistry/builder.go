@@ -496,7 +496,7 @@ func writeDockerfile(dockerfilePath, contextDir string, img naokifile.Image) err
 	runs, _ := naokifile.FlattenRuns(img.Build, scopes)
 	for _, run := range runs {
 		sb.WriteString("RUN ")
-		sb.WriteString(trimOneLine(run))
+		sb.WriteString(dockerfileRun(run))
 		sb.WriteString("\n")
 	}
 	// git is a worker-side runtime dependency (rev-parse, diff, push,
@@ -504,7 +504,7 @@ func writeDockerfile(dockerfilePath, contextDir string, img naokifile.Image) err
 	// forcing every NAOKIFILE to declare it. Idempotent: short-circuits
 	// when the NAOKIFILE already installed it.
 	sb.WriteString("RUN ")
-	sb.WriteString(trimOneLine(ensureGitScript))
+	sb.WriteString(dockerfileRun(ensureGitScript))
 	sb.WriteString("\n")
 	sb.WriteString("LABEL naoki.fp=\"content-hash\"\n")
 
@@ -548,9 +548,38 @@ func workDirFromDockerContext(dir string) string {
 	return strings.TrimSpace(string(raw))
 }
 
-func trimOneLine(s string) string {
-	s = strings.ReplaceAll(strings.TrimSpace(s), "\n", "\\n")
-	return s
+// dockerfileRun writes one BUILD step as a Dockerfile instruction that hands
+// /bin/sh the exact bytes the step had, newlines included.
+//
+// A single-line step is written inline. A multi-line one becomes a heredoc,
+// because there is no way to fold it that preserves meaning:
+//
+//	"\n" → "\n" (literal)   collapses the script to one line and leaves `\n`
+//	                        text in it: /bin/sh reads `set -eux\nmkdir …`
+//	"\n" → "\\\n"           Docker's continuation, which joins the lines with
+//	                        NOTHING: `set -eux` + `mkdir` becomes `set -euxmkdir`
+//	"\n" → ";\\\n"          breaks on any line that legitimately ends in `&`,
+//	                        and dockerd is started in the background with one
+//
+// The heredoc sidesteps all three: the body is copied verbatim.
+//
+// This matters because stage and production never fold anything. With
+// IMAGE_BUILD_IMPL=microvm the node runs each step as `/bin/sh -c "<step>"`
+// inside the build VM, so a NAOKIFILE with a `for … ; do … done` — acme-org's
+// acme-supabase starts dockerd and waits for it that way — works there and only
+// ever broke here. Now both paths see the same script.
+func dockerfileRun(s string) string {
+	s = strings.TrimSpace(s)
+	if !strings.Contains(s, "\n") {
+		return s
+	}
+	delim := "NAOKIRUN"
+	for strings.Contains(s, delim) {
+		delim += "X"
+	}
+	// Quoted delimiter: the body is not expanded by the builder, exactly as the
+	// node passes it through untouched.
+	return "<<'" + delim + "'\n" + s + "\n" + delim
 }
 
 func stringifyCmd(cmd []string) string {

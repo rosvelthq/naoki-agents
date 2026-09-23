@@ -15,6 +15,4 @@ replace (
 
 require naokiagents/service/core/domain v0.0.0
 
-require naokiagents/services/ecosystem v0.0.0 // indirect
-
 replace naokiagents/services/ecosystem => ../../../../../services/ecosystem

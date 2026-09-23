@@ -1,11 +1,11 @@
 // Package ecosystem is the public API for provisioning isolated execution
 // environments. It is the contract shared by the control plane, nknode and
 // nkpod: before this package the protocol lived in unexported types inside
-// source/service/adapters/environments/microvm/client.go, with a copy in each
+// source/services/ecosystem/microvm/client.go, with a copy in each
 // binary and no versioning.
 //
 // The surface is the intersection of what both sides can express today. The
-// in-process port (core/ports/output/pod) carries fields the wire does not —
+// in-process port (services/ecosystem/pod) carries fields the wire does not —
 // bridge networking, aliases, host mounts, host-side port numbers — and the
 // wire carries a grouping and a TTL the port does not. A driver declares what
 // it actually supports (see Declaration) and answers CodeUnsupported for the

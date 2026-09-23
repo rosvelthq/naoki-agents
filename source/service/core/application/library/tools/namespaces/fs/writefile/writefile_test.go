@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"naokiagents/service/core/application/library/tools/namespaces/fs/writefile"
-	"naokiagents/service/core/ports/output/pod"
+	"naokiagents/service/core/application/unit"
 )
 
 func TestRun_RefusesProtectedGitignore(t *testing.T) {
@@ -54,21 +54,19 @@ type memEnv struct {
 	files map[string]string
 }
 
-func (*memEnv) Key() string                     { return "mem" }
-func (*memEnv) Ref() string { return "mem" }
-func (*memEnv) Spec() pod.Spec { return pod.Spec{} }
-func (*memEnv) Status() pod.Status { return pod.StatusActive }
-func (*memEnv) Disconnect() error                { return nil }
+func (*memEnv) Key() string       { return "mem" }
+func (*memEnv) Ref() string       { return "mem" }
+func (*memEnv) Disconnect() error { return nil }
 
-func (e *memEnv) Exec(_ context.Context, command []string, _ string) (pod.ExecResult, error) {
+func (e *memEnv) Exec(_ context.Context, command []string, _ string) (unit.Result, error) {
 	joined := strings.Join(command, " ")
 	switch {
 	case len(command) >= 2 && command[0] == "cat":
 		p := command[1]
 		if body, ok := e.files[p]; ok {
-			return pod.ExecResult{ExitCode: 0, Stdout: body}, nil
+			return unit.Result{ExitCode: 0, Stdout: body}, nil
 		}
-		return pod.ExecResult{ExitCode: 1, Stderr: "missing"}, nil
+		return unit.Result{ExitCode: 1, Stderr: "missing"}, nil
 	case len(command) >= 2 && command[0] == "sh" && command[1] == "-c" && strings.Contains(joined, "base64 -d"):
 		parts := strings.Split(command[2], "'")
 		if len(parts) >= 6 {
@@ -82,8 +80,8 @@ func (e *memEnv) Exec(_ context.Context, command []string, _ string) (pod.ExecRe
 				e.files[p] = string(raw)
 			}
 		}
-		return pod.ExecResult{ExitCode: 0}, nil
+		return unit.Result{ExitCode: 0}, nil
 	default:
-		return pod.ExecResult{ExitCode: 0}, nil
+		return unit.Result{ExitCode: 0}, nil
 	}
 }

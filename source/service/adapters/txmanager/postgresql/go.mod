@@ -7,10 +7,7 @@ require (
 	naokiagents/service/infrastructure/postgresql v0.0.0
 )
 
-require (
-	naokiagents/service/core/domain v0.0.0 // indirect
-	naokiagents/services/ecosystem v0.0.0 // indirect
-)
+require naokiagents/service/core/domain v0.0.0 // indirect
 
 replace (
 	naokiagents/service/core/domain => ../../../core/domain

@@ -6,21 +6,19 @@ import (
 	"strings"
 	"testing"
 
-	"naokiagents/service/core/ports/output/pod"
+	"naokiagents/service/core/application/unit"
 )
 
 type scriptedEnv struct {
 	calls     [][]string
-	responses map[string]pod.ExecResult
+	responses map[string]unit.Result
 }
 
-func (e *scriptedEnv) Key() string                     { return "ws" }
-func (e *scriptedEnv) Ref() string { return "ws" }
-func (e *scriptedEnv) Spec() pod.Spec { return pod.Spec{} }
-func (e *scriptedEnv) Status() pod.Status { return pod.StatusActive }
-func (e *scriptedEnv) Disconnect() error                { return nil }
+func (e *scriptedEnv) Key() string       { return "ws" }
+func (e *scriptedEnv) Ref() string       { return "ws" }
+func (e *scriptedEnv) Disconnect() error { return nil }
 
-func (e *scriptedEnv) Exec(_ context.Context, command []string, _ string) (pod.ExecResult, error) {
+func (e *scriptedEnv) Exec(_ context.Context, command []string, _ string) (unit.Result, error) {
 	e.calls = append(e.calls, append([]string{}, command...))
 	key := strings.Join(command, " ")
 	for prefix, res := range e.responses {
@@ -28,11 +26,11 @@ func (e *scriptedEnv) Exec(_ context.Context, command []string, _ string) (pod.E
 			return res, nil
 		}
 	}
-	return pod.ExecResult{ExitCode: 1, Stderr: "unexpected: " + key}, nil
+	return unit.Result{ExitCode: 1, Stderr: "unexpected: " + key}, nil
 }
 
-func inspectOut(branch, head string, dirty, ahead bool) pod.ExecResult {
-	return pod.ExecResult{ExitCode: 0, Stdout: strings.Join([]string{
+func inspectOut(branch, head string, dirty, ahead bool) unit.Result {
+	return unit.Result{ExitCode: 0, Stdout: strings.Join([]string{
 		"REPO=true",
 		"BRANCH=" + branch,
 		"HEAD=" + head,
@@ -50,8 +48,8 @@ func boolStr(v bool) string {
 }
 
 func TestRun_CleanInSync(t *testing.T) {
-	env := &scriptedEnv{responses: map[string]pod.ExecResult{
-		"sh -c":                               inspectOut("naoki/exec/1", "abc", false, false),
+	env := &scriptedEnv{responses: map[string]unit.Result{
+		"sh -c":                                inspectOut("naoki/exec/1", "abc", false, false),
 		"git -C /workspace status --porcelain": {ExitCode: 0, Stdout: ""},
 	}}
 	res, err := Run(context.Background(), env, json.RawMessage(`{"message":"chore: save"}`))
@@ -64,8 +62,8 @@ func TestRun_CleanInSync(t *testing.T) {
 }
 
 func TestRun_SecretPathRefused(t *testing.T) {
-	env := &scriptedEnv{responses: map[string]pod.ExecResult{
-		"sh -c":                               inspectOut("naoki/exec/1", "abc", true, false),
+	env := &scriptedEnv{responses: map[string]unit.Result{
+		"sh -c":                                inspectOut("naoki/exec/1", "abc", true, false),
 		"git -C /workspace status --porcelain": {ExitCode: 0, Stdout: "?? .env\n"},
 	}}
 	res, err := Run(context.Background(), env, json.RawMessage(`{"message":"chore: save"}`))
@@ -84,10 +82,10 @@ func TestRun_SecretPathRefused(t *testing.T) {
 }
 
 func TestRun_ProtectedGitignoreRefused(t *testing.T) {
-	env := &scriptedEnv{responses: map[string]pod.ExecResult{
-		"sh -c":                                inspectOut("naoki/exec/1", "abc", true, false),
-		"git -C /workspace status --porcelain": {ExitCode: 0, Stdout: " M .gitignore\n M src/main.go\n"},
-		"cat /workspace/.gitignore":            {ExitCode: 0, Stdout: "node_modules/\n.naoki/\n"},
+	env := &scriptedEnv{responses: map[string]unit.Result{
+		"sh -c":                                  inspectOut("naoki/exec/1", "abc", true, false),
+		"git -C /workspace status --porcelain":   {ExitCode: 0, Stdout: " M .gitignore\n M src/main.go\n"},
+		"cat /workspace/.gitignore":              {ExitCode: 0, Stdout: "node_modules/\n.naoki/\n"},
 		"git -C /workspace show HEAD:.gitignore": {ExitCode: 0, Stdout: "node_modules/\n"},
 	}}
 	res, err := Run(context.Background(), env, json.RawMessage(`{"message":"chore: save"}`))
@@ -105,21 +103,21 @@ func TestRun_ProtectedGitignoreRefused(t *testing.T) {
 }
 
 func TestRun_JunkIgnoredThenCommitPush(t *testing.T) {
-	seq := &seqEnv{steps: []pod.ExecResult{
-		inspectOut("naoki/exec/1", "abc", true, false), // sh -c inspect
+	seq := &seqEnv{steps: []unit.Result{
+		inspectOut("naoki/exec/1", "abc", true, false),                          // sh -c inspect
 		{ExitCode: 0, Stdout: "?? node_modules/pkg/index.js\n?? src/main.go\n"}, // status
-		{ExitCode: 1, Stderr: "missing"}, // protected check: cat .gitignore (no HEAD show when missing)
-		{ExitCode: 1, Stderr: "missing"}, // append: cat .gitignore
-		{ExitCode: 0},                    // append: write .gitignore
-		{ExitCode: 0},                    // git rm --cached node_modules
-		{ExitCode: 0, Stdout: "?? src/main.go\n?? .gitignore\n"}, // status after ignore
-		{ExitCode: 0, Stdout: "\n# naoki persist\nnode_modules/\n"}, // protected check: cat
-		{ExitCode: 1, Stderr: "missing"}, // protected check: git show HEAD
-		{ExitCode: 0}, // add
-		{ExitCode: 0}, // commit
-		{ExitCode: 0}, // push
-		{ExitCode: 0, Stdout: "def\n"}, // rev-parse
-		{ExitCode: 0, Stdout: ""},      // final status
+		{ExitCode: 1, Stderr: "missing"},                                        // protected check: cat .gitignore (no HEAD show when missing)
+		{ExitCode: 1, Stderr: "missing"},                                        // append: cat .gitignore
+		{ExitCode: 0},                                                           // append: write .gitignore
+		{ExitCode: 0},                                                           // git rm --cached node_modules
+		{ExitCode: 0, Stdout: "?? src/main.go\n?? .gitignore\n"},                // status after ignore
+		{ExitCode: 0, Stdout: "\n# naoki persist\nnode_modules/\n"},             // protected check: cat
+		{ExitCode: 1, Stderr: "missing"},                                        // protected check: git show HEAD
+		{ExitCode: 0},                                                           // add
+		{ExitCode: 0},                                                           // commit
+		{ExitCode: 0},                                                           // push
+		{ExitCode: 0, Stdout: "def\n"},                                          // rev-parse
+		{ExitCode: 0, Stdout: ""},                                               // final status
 	}}
 	res, err := Run(context.Background(), seq, json.RawMessage(`{"message":"chore: save"}`))
 	if err != nil {
@@ -149,20 +147,18 @@ func TestRun_JunkIgnoredThenCommitPush(t *testing.T) {
 
 type seqEnv struct {
 	i     int
-	steps []pod.ExecResult
+	steps []unit.Result
 	calls [][]string
 }
 
-func (e *seqEnv) Key() string                     { return "ws" }
-func (e *seqEnv) Ref() string { return "ws" }
-func (e *seqEnv) Spec() pod.Spec { return pod.Spec{} }
-func (e *seqEnv) Status() pod.Status { return pod.StatusActive }
-func (e *seqEnv) Disconnect() error                { return nil }
+func (e *seqEnv) Key() string       { return "ws" }
+func (e *seqEnv) Ref() string       { return "ws" }
+func (e *seqEnv) Disconnect() error { return nil }
 
-func (e *seqEnv) Exec(_ context.Context, command []string, _ string) (pod.ExecResult, error) {
+func (e *seqEnv) Exec(_ context.Context, command []string, _ string) (unit.Result, error) {
 	e.calls = append(e.calls, append([]string{}, command...))
 	if e.i >= len(e.steps) {
-		return pod.ExecResult{ExitCode: 1, Stderr: "unexpected: " + strings.Join(command, " ")}, nil
+		return unit.Result{ExitCode: 1, Stderr: "unexpected: " + strings.Join(command, " ")}, nil
 	}
 	res := e.steps[e.i]
 	e.i++

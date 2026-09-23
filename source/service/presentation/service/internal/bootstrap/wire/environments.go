@@ -10,15 +10,15 @@ import (
 	"naokiagents/service/presentation/service/internal/bootstrap/config"
 	"naokiagents/service/presentation/service/internal/bootstrap/env"
 
-	dockerruntime "naokiagents/service/adapters/environments/docker"
-	environmentmicrovm "naokiagents/service/adapters/environments/microvm"
-	environmentmock "naokiagents/service/adapters/environments/mock"
 	imagebuildercodebuild "naokiagents/service/adapters/imagebuilder/codebuild"
 	imagebuilderecs "naokiagents/service/adapters/imagebuilder/ecs"
 	imagebuilderlocal "naokiagents/service/adapters/imagebuilder/localregistry"
 	imagebuildermicrovm "naokiagents/service/adapters/imagebuilder/microvm"
 	"naokiagents/service/core/ports/output"
-	"naokiagents/service/core/ports/output/pod"
+	dockerruntime "naokiagents/services/ecosystem/docker"
+	environmentmicrovm "naokiagents/services/ecosystem/microvm"
+	environmentmock "naokiagents/services/ecosystem/mock"
+	"naokiagents/services/ecosystem/pod"
 )
 
 func buildPodDriver(envCfg config.EnvironmentsConfig, defaultWorkspaceImage, environmentDomain string) (pod.Driver, error) {

@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"naokiagents/service/core/application/unit"
 	"naokiagents/service/core/domain/vcs"
-	"naokiagents/service/core/ports/output/pod"
 )
 
 type tipMap map[string]*vcs.Commit
@@ -168,7 +168,7 @@ type recordingGitEnv struct {
 	cmds [][]string
 }
 
-func (e *recordingGitEnv) Exec(ctx context.Context, cmd []string, workdir string) (pod.ExecResult, error) {
+func (e *recordingGitEnv) Exec(ctx context.Context, cmd []string, workdir string) (unit.Result, error) {
 	cp := append([]string(nil), cmd...)
 	e.cmds = append(e.cmds, cp)
 	return e.localGitEnv.Exec(ctx, cmd, workdir)
@@ -390,16 +390,14 @@ type localGitEnv struct {
 	workspace string
 }
 
-func (e *localGitEnv) Key() string        { return "local" }
-func (e *localGitEnv) Ref() string        { return "local" }
-func (e *localGitEnv) Spec() pod.Spec     { return pod.Spec{} }
-func (e *localGitEnv) Status() pod.Status { return pod.StatusActive }
-func (e *localGitEnv) Disconnect() error  { return nil }
+func (e *localGitEnv) Key() string       { return "local" }
+func (e *localGitEnv) Ref() string       { return "local" }
+func (e *localGitEnv) Disconnect() error { return nil }
 
-func (e *localGitEnv) Exec(_ context.Context, cmd []string, _ string) (pod.ExecResult, error) {
+func (e *localGitEnv) Exec(_ context.Context, cmd []string, _ string) (unit.Result, error) {
 	if len(cmd) >= 3 && cmd[0] == "sh" && cmd[1] == "-c" {
 		out, err := exec.Command(cmd[0], cmd[1], cmd[2]).CombinedOutput()
-		res := pod.ExecResult{Stdout: string(out), Stderr: string(out)}
+		res := unit.Result{Stdout: string(out), Stderr: string(out)}
 		if err != nil {
 			if exitErr, ok := err.(*exec.ExitError); ok {
 				res.ExitCode = exitErr.ExitCode()
@@ -410,7 +408,7 @@ func (e *localGitEnv) Exec(_ context.Context, cmd []string, _ string) (pod.ExecR
 		return res, nil
 	}
 	if len(cmd) < 2 || cmd[0] != "git" {
-		return pod.ExecResult{}, fmt.Errorf("unexpected command: %v", cmd)
+		return unit.Result{}, fmt.Errorf("unexpected command: %v", cmd)
 	}
 	args := append([]string(nil), cmd[1:]...)
 	for i := 0; i+1 < len(args); i++ {
@@ -419,7 +417,7 @@ func (e *localGitEnv) Exec(_ context.Context, cmd []string, _ string) (pod.ExecR
 		}
 	}
 	out, err := exec.Command("git", args...).CombinedOutput()
-	res := pod.ExecResult{Stdout: string(out), Stderr: string(out)}
+	res := unit.Result{Stdout: string(out), Stderr: string(out)}
 	if err != nil {
 		if exitErr, ok := err.(*exec.ExitError); ok {
 			res.ExitCode = exitErr.ExitCode()

@@ -9,9 +9,9 @@ import (
 	"naokiagents/service/core/application/library/tools/namespaces/web/httprequest"
 	"naokiagents/service/core/application/library/tools/namespaces/web/webfetch"
 	"naokiagents/service/core/application/library/tools/namespaces/web/websearch"
+	"naokiagents/service/core/application/unit"
 	domainweb "naokiagents/service/core/domain/web"
 	"naokiagents/service/core/ports/output"
-	"naokiagents/service/core/ports/output/pod"
 )
 
 type stubWebSearch struct{}
@@ -51,9 +51,9 @@ func TestWebFetch_RejectsNonHTTPURL(t *testing.T) {
 }
 
 func TestHTTPRequest_BlocksInternalBeforeEnvironmentExec(t *testing.T) {
-	out := execTool(t, httprequest.New(testHost(func(_ []string) (pod.ExecResult, error) {
+	out := execTool(t, httprequest.New(testHost(func(_ []string) (unit.Result, error) {
 		t.Fatal("exec should not run for blocked URL")
-		return pod.ExecResult{}, nil
+		return unit.Result{}, nil
 	})), output.LLMToolCall{
 		Name:      "http_request",
 		Arguments: json.RawMessage(`{"workspace":"ws","method":"GET","url":"http://localhost:8080"}`),
@@ -64,14 +64,14 @@ func TestHTTPRequest_BlocksInternalBeforeEnvironmentExec(t *testing.T) {
 }
 
 func TestHTTPRequest_RunsInEnvironment(t *testing.T) {
-	out := execTool(t, httprequest.New(testHost(func(cmd []string) (pod.ExecResult, error) {
+	out := execTool(t, httprequest.New(testHost(func(cmd []string) (unit.Result, error) {
 		if len(cmd) >= 3 && (cmd[0] == "/bin/sh" || cmd[0] == "sh") {
-			return pod.ExecResult{ExitCode: 0, Stdout: "curl\n"}, nil
+			return unit.Result{ExitCode: 0, Stdout: "curl\n"}, nil
 		}
 		if len(cmd) == 0 || cmd[0] != "curl" {
-			return pod.ExecResult{ExitCode: 127, Stderr: "curl: not found"}, nil
+			return unit.Result{ExitCode: 127, Stderr: "curl: not found"}, nil
 		}
-		return pod.ExecResult{
+		return unit.Result{
 			ExitCode: 0,
 			Stdout:   "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\nok",
 		}, nil

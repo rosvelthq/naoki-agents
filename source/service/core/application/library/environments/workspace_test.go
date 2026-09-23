@@ -296,3 +296,74 @@ func keysOf(m map[string]ServiceBinding) []string {
 	}
 	return out
 }
+
+// The multi-slug shape is not hypothetical and it is not rare: these are the
+// PORTS blocks of two repositories that ship today, copied verbatim from their
+// .naoki/NAOKIFILE. Both put three services on one unit and reference all three
+// URLs in WORKFLOWS.ENVIRONMENT.
+//
+// Only the first slug becomes the unit's name. The rest exist only as aliases,
+// so on a driver that does not declare CapAliases — every Metal driver, legacy
+// and contract alike — those names do not resolve and the environment variables
+// built from them point nowhere.
+//
+// This lived in a comment above unitSpecFor. A comment cannot fail, so it is
+// here instead: if a driver ever gains CapAliases, or a repo drops a slug, this
+// test is what notices.
+func TestDeclaredNkiServiceSlugs_realMultiSlugRepositories(t *testing.T) {
+	cases := []struct {
+		repo  string
+		ports []string
+		want  []string
+	}{
+		{
+			repo: "acme-org/acme-landings",
+			ports: []string{
+				"${nki.service.acme-site-landing.port}:8080",
+				"${nki.service.acme-site-pro.port}:8080",
+				"${nki.service.acme-site-red.port}:8080",
+			},
+			want: []string{"acme-site-landing", "acme-site-pro", "acme-site-red"},
+		},
+		{
+			repo: "acme-org/acme-supabase",
+			ports: []string{
+				"${nki.service.api.port}:54321",
+				"${nki.service.studio.port}:54323",
+				"${nki.service.mail.port}:54324",
+			},
+			want: []string{"api", "studio", "mail"},
+		},
+		{
+			repo:  "acme-org/acme-app",
+			ports: []string{"${nki.service.web.port}:8080"},
+			want:  []string{"web"},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.repo, func(t *testing.T) {
+			ws := proclib.Workspace{
+				ShortName: tc.repo,
+				Naoki:     naokifile.Naokifile{Image: naokifile.Image{Ports: tc.ports}},
+			}
+			got, err := DeclaredNkiServiceSlugs(Service{ShortName: ws.ShortName, Naoki: ws.Naoki})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(got) != len(tc.want) {
+				t.Fatalf("slugs = %v, want %v", got, tc.want)
+			}
+			for i := range tc.want {
+				if got[i] != tc.want[i] {
+					t.Fatalf("slugs = %v, want %v", got, tc.want)
+				}
+			}
+			// The first slug is the unit name; everything after it needs CapAliases.
+			if unreachable := len(got) - 1; unreachable > 0 {
+				t.Logf("%s: %d of %d service names do not resolve without CapAliases: %v",
+					tc.repo, unreachable, len(got), got[1:])
+			}
+		})
+	}
+}

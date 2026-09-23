@@ -14,7 +14,7 @@ import (
 // an HTTP status cannot say which.
 //
 // These map onto the sentinels the in-process port already uses
-// (core/ports/output/pod), so step 05 translates instead of inventing:
+// (services/ecosystem/pod), so step 05 translates instead of inventing:
 //
 //	CodeUnsupported  ErrToolUnsupported
 //	CodeNotFound     ErrPodNotFound, ErrImageNotFound

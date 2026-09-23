@@ -9,10 +9,7 @@ require (
 
 replace naokiagents/service/core/ports => ../../../core/ports
 
-require (
-	naokiagents/service/core/domain v0.0.0 // indirect
-	naokiagents/services/ecosystem v0.0.0 // indirect
-)
+require naokiagents/service/core/domain v0.0.0 // indirect
 
 replace naokiagents/service/core/domain => ../../../core/domain
 

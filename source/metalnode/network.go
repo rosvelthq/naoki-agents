@@ -42,6 +42,17 @@ func initNetworkConfig() {
 	}
 }
 
+// subnetPrefix is the /16 every project's /24 is carved out of. Each node
+// allocates octets from its own in-memory view, so two nodes on one host must
+// not share a prefix: they would hand out the same 10.x.N.0/24 to different
+// bridges and the second `ip addr add` loses.
+func subnetPrefix() string {
+	if v := strings.TrimSpace(os.Getenv("NAOKI_METALNODE_SUBNET_PREFIX")); v != "" {
+		return strings.TrimSuffix(v, ".") + "."
+	}
+	return "10.57."
+}
+
 func jobSubnetOctet(jobID string) int {
 	sum := sha256.Sum256([]byte(strings.TrimSpace(jobID)))
 	n := int(binary.BigEndian.Uint16(sum[:2])) % 250
@@ -63,7 +74,7 @@ func ensureJobBridge(ctx context.Context, p *project) error {
 	if p.subnetOctet <= 0 || p.subnetOctet > 250 {
 		return fmt.Errorf("job subnet not allocated")
 	}
-	p.gateway = fmt.Sprintf("10.57.%d.1", p.subnetOctet)
+	p.gateway = fmt.Sprintf("%s%d.1", subnetPrefix(), p.subnetOctet)
 	p.bridge = bridgeName(p.jobID)
 	p.nextPodHost = 2
 
@@ -81,7 +92,7 @@ func ensureJobBridge(ctx context.Context, p *project) error {
 			return fmt.Errorf("job bridge: %w", err)
 		}
 	}
-	subnet := fmt.Sprintf("10.57.%d.0/24", p.subnetOctet)
+	subnet := fmt.Sprintf("%s%d.0/24", subnetPrefix(), p.subnetOctet)
 	if err := enableBridgeEgress(ctx, p.bridge, subnet); err != nil {
 		return err
 	}
@@ -91,7 +102,7 @@ func ensureJobBridge(ctx context.Context, p *project) error {
 func (p *project) allocPodIP() string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	ip := fmt.Sprintf("10.57.%d.%d", p.subnetOctet, p.nextPodHost)
+	ip := fmt.Sprintf("%s%d.%d", subnetPrefix(), p.subnetOctet, p.nextPodHost)
 	p.nextPodHost++
 	return ip
 }

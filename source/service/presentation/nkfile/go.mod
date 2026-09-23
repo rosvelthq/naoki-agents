@@ -17,14 +17,14 @@ require (
 )
 
 replace (
-	naokiagents/service/adapters/environments/docker => ../../adapters/environments/docker
-	naokiagents/service/adapters/environments/mock => ../../adapters/environments/mock
 	naokiagents/service/adapters/imagebuilder/localregistry => ../../adapters/imagebuilder/localregistry
 	naokiagents/service/adapters/naokifileparser/yaml => ../../adapters/naokifileparser/yaml
 	naokiagents/service/core/application => ../../core/application
 	naokiagents/service/core/application/services/currentorganization => ../../core/application/services/currentorganization
 	naokiagents/service/core/domain => ../../core/domain
 	naokiagents/service/core/ports => ../../core/ports
+	naokiagents/services/ecosystem/docker => ../../../services/ecosystem/docker
+	naokiagents/services/ecosystem/mock => ../../../services/ecosystem/mock
 )
 
 replace naokiagents/services/ecosystem => ../../../services/ecosystem

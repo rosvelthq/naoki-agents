@@ -11,9 +11,9 @@ import (
 	"naokiagents/service/core/application/interfaces"
 	push "naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/push"
 	"naokiagents/service/core/ports/output"
-	"naokiagents/service/core/ports/output/pod"
 	"naokiagents/service/presentation/service/internal/bootstrap/llmregistry"
 	"naokiagents/services/ecosystem"
+	"naokiagents/services/ecosystem/pod"
 )
 
 // EcosystemService is the widest view of the Ecosystems service this host hands

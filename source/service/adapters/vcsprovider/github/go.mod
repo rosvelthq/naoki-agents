@@ -12,7 +12,6 @@ require (
 require (
 	github.com/google/go-cmp v0.7.0 // indirect
 	github.com/google/go-querystring v1.1.0 // indirect
-	naokiagents/services/ecosystem v0.0.0 // indirect
 )
 
 replace (

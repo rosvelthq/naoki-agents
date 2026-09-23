@@ -5,24 +5,22 @@ import (
 	"strings"
 	"testing"
 
-	"naokiagents/service/core/ports/output/pod"
+	"naokiagents/service/core/application/unit"
 )
 
 type remoteURLEnv struct {
 	url string
 }
 
-func (e *remoteURLEnv) Key() string        { return "ws" }
-func (e *remoteURLEnv) Ref() string        { return "ws" }
-func (e *remoteURLEnv) Spec() pod.Spec     { return pod.Spec{} }
-func (e *remoteURLEnv) Status() pod.Status { return pod.StatusActive }
-func (e *remoteURLEnv) Disconnect() error  { return nil }
-func (e *remoteURLEnv) Exec(_ context.Context, command []string, _ string) (pod.ExecResult, error) {
+func (e *remoteURLEnv) Key() string       { return "ws" }
+func (e *remoteURLEnv) Ref() string       { return "ws" }
+func (e *remoteURLEnv) Disconnect() error { return nil }
+func (e *remoteURLEnv) Exec(_ context.Context, command []string, _ string) (unit.Result, error) {
 	joined := strings.Join(command, " ")
 	if strings.Contains(joined, "remote get-url origin") {
-		return pod.ExecResult{ExitCode: 0, Stdout: e.url + "\n"}, nil
+		return unit.Result{ExitCode: 0, Stdout: e.url + "\n"}, nil
 	}
-	return pod.ExecResult{ExitCode: 1, Stderr: "unexpected: " + joined}, nil
+	return unit.Result{ExitCode: 1, Stderr: "unexpected: " + joined}, nil
 }
 
 func TestOriginOwnerRepo_ParsesTokenizedRemote(t *testing.T) {

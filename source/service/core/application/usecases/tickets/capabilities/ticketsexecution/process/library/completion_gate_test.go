@@ -8,33 +8,33 @@ import (
 
 	"naokiagents/service/core/application/library/naokifile/completiongate"
 	"naokiagents/service/core/application/library/tracing"
+	"naokiagents/service/core/application/unit"
 	domainlog "naokiagents/service/core/domain/log"
 	"naokiagents/service/core/ports/output"
-	"naokiagents/service/core/ports/output/pod"
 )
 
 // gateEnv answers the two git queries the gate makes. Embedding the port keeps
 // every other method absent, so an unexpected call panics instead of passing.
 type gateEnv struct {
-	pod.Pod
+	unit.Executor
 	diff      string
 	untracked string
 	err       error
 }
 
-func (e *gateEnv) Exec(_ context.Context, command []string, _ string) (pod.ExecResult, error) {
+func (e *gateEnv) Exec(_ context.Context, command []string, _ string) (unit.Result, error) {
 	if e.err != nil {
-		return pod.ExecResult{}, e.err
+		return unit.Result{}, e.err
 	}
 	for _, arg := range command {
 		if arg == "ls-files" {
-			return pod.ExecResult{Stdout: e.untracked}, nil
+			return unit.Result{Stdout: e.untracked}, nil
 		}
 	}
-	return pod.ExecResult{Stdout: e.diff}, nil
+	return unit.Result{Stdout: e.diff}, nil
 }
 
-func gateSession(env pod.Pod) []*Session {
+func gateSession(env unit.Executor) []*Session {
 	return []*Session{{
 		Env:     Workspace{ShortName: "api"},
 		Pod:     env,

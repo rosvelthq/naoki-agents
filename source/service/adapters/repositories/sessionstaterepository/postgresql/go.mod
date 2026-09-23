@@ -10,8 +10,6 @@ require (
 
 require github.com/lib/pq v1.10.9
 
-require naokiagents/services/ecosystem v0.0.0 // indirect
-
 replace (
 	naokiagents/service/core/application/services/currentorganization => ../../../../core/application/services/currentorganization
 	naokiagents/service/core/domain => ../../../../core/domain

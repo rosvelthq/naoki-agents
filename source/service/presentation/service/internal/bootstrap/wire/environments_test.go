@@ -6,9 +6,9 @@ import (
 	"naokiagents/service/presentation/service/internal/bootstrap/config"
 	"naokiagents/services/ecosystem/remote"
 
-	dockerruntime "naokiagents/service/adapters/environments/docker"
-	environmentmock "naokiagents/service/adapters/environments/mock"
 	imagebuilderecs "naokiagents/service/adapters/imagebuilder/ecs"
+	dockerruntime "naokiagents/services/ecosystem/docker"
+	environmentmock "naokiagents/services/ecosystem/mock"
 )
 
 func TestBuildPodDriver_Empty(t *testing.T) {

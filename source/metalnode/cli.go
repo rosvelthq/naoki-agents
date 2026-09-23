@@ -84,7 +84,7 @@ func cmdList() int {
 		return 0
 	}
 	for id, p := range st.Projects {
-		fmt.Printf("%s bridge=%s subnet=10.57.%d.0/24 envs=%d\n", id, p.Bridge, p.SubnetOctet, len(p.VMs))
+		fmt.Printf("%s bridge=%s subnet=%s%d.0/24 envs=%d\n", id, p.Bridge, subnetPrefix(), p.SubnetOctet, len(p.VMs))
 		for name, v := range p.VMs {
 			fmt.Printf("  - %s pod=%s tap=%s fcPid=%d published=%v\n", name, v.PodIP, v.Tap, v.FcPID, v.PublishedPorts)
 		}

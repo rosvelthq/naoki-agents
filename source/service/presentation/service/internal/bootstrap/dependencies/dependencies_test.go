@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	environmentmock "naokiagents/service/adapters/environments/mock"
 	"naokiagents/service/presentation/service/internal/bootstrap/dependencies"
+	environmentmock "naokiagents/services/ecosystem/mock"
 )
 
 type closeFailProvider struct {

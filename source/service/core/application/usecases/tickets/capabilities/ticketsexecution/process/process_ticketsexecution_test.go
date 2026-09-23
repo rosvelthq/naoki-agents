@@ -22,7 +22,6 @@ import (
 	"naokiagents/service/core/domain/tickettracker"
 	"naokiagents/service/core/domain/vcs"
 	"naokiagents/service/core/ports/output"
-	"naokiagents/service/core/ports/output/pod"
 	"naokiagents/services/ecosystem"
 )
 
@@ -65,18 +64,18 @@ func (f *bfRuntime) Remove(_ context.Context, id string) error {
 	return nil
 }
 
-func (f *bfRuntime) Exec(_ context.Context, envID string, cmd []string, _ string) (pod.ExecResult, error) {
+func (f *bfRuntime) Exec(_ context.Context, envID string, cmd []string, _ string) (ecosystem.ExecResult, error) {
 	f.mu.Lock()
 	failID := f.wsToID[f.failCloneWS]
 	f.mu.Unlock()
 
 	if envID == failID && len(cmd) >= 2 && cmd[0] == "git" && cmd[1] == "clone" {
-		return pod.ExecResult{ExitCode: 1, Stderr: "simulated clone failure for " + f.failCloneWS}, nil
+		return ecosystem.ExecResult{ExitCode: 1, Stderr: "simulated clone failure for " + f.failCloneWS}, nil
 	}
 	if len(cmd) >= 2 && cmd[0] == "git" && cmd[len(cmd)-1] == "HEAD" {
-		return pod.ExecResult{ExitCode: 0, Stdout: "aabbccdd\n"}, nil
+		return ecosystem.ExecResult{ExitCode: 0, Stdout: "aabbccdd\n"}, nil
 	}
-	return pod.ExecResult{ExitCode: 0}, nil
+	return ecosystem.ExecResult{ExitCode: 0}, nil
 }
 
 func (*bfRuntime) Logs(_ context.Context, _ string) (io.ReadCloser, io.ReadCloser, error) {
@@ -86,7 +85,7 @@ func (*bfRuntime) Logs(_ context.Context, _ string) (io.ReadCloser, io.ReadClose
 type bfCreateConfig struct {
 	Image       string
 	Labels      map[string]string
-	NetworkMode pod.NetMode
+	NetworkMode ecosystem.NetMode
 }
 
 // bfSvc is the Ecosystems service over the same in-memory runtime the old
@@ -111,7 +110,7 @@ func (s *bfSvc) Provision(ctx context.Context, spec ecosystem.Spec) (ecosystem.P
 		for k, v := range u.Labels {
 			labels[k] = v
 		}
-		id, err := s.rt.Create(ctx, bfCreateConfig{Image: u.Image, Labels: labels, NetworkMode: pod.NetMode(u.Net)})
+		id, err := s.rt.Create(ctx, bfCreateConfig{Image: u.Image, Labels: labels, NetworkMode: u.Net})
 		if err != nil {
 			return ecosystem.Provisioned{}, err
 		}
@@ -224,95 +223,6 @@ func (*bfProvider) CreateRepository(_ context.Context, _ string, _ vcs.CreateRep
 }
 func (*bfProvider) GetPR(_ context.Context, _, _ string, _ int) (*vcs.PullRequest, error) {
 	panic("unused")
-}
-
-type bfGroup struct {
-	rt   *bfRuntime
-	mu   sync.Mutex
-	envs map[string]pod.Pod
-}
-
-func newBFGroup(rt *bfRuntime) *bfGroup {
-	return &bfGroup{rt: rt, envs: make(map[string]pod.Pod)}
-}
-
-func (g *bfGroup) ID() pod.EcosystemID { return "" }
-
-func (g *bfGroup) Boot(ctx context.Context, key string, cfg pod.Spec) (pod.Pod, error) {
-	if cfg.Labels == nil {
-		cfg.Labels = map[string]string{}
-	}
-	cfg.Labels["naoki.workspace"] = key
-	id, err := g.rt.Create(ctx, bfCreateConfig{Image: cfg.Image, Labels: cfg.Labels, NetworkMode: cfg.NetMode})
-	if err != nil {
-		return nil, err
-	}
-	if err := g.rt.Start(ctx, id); err != nil {
-		return nil, err
-	}
-	env := &bfEnv{rt: g.rt, id: id}
-	g.mu.Lock()
-	g.envs[key] = env
-	g.mu.Unlock()
-	return env, nil
-}
-
-func (g *bfGroup) Get(key string) (pod.Pod, error) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	env, ok := g.envs[key]
-	if !ok {
-		return nil, fmt.Errorf("not found")
-	}
-	return env, nil
-}
-
-func (g *bfGroup) Pods() map[string]pod.Pod {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	out := make(map[string]pod.Pod, len(g.envs))
-	for k, v := range g.envs {
-		out[k] = v
-	}
-	return out
-}
-
-func (g *bfGroup) Release(key string) error {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	delete(g.envs, key)
-	return nil
-}
-
-func (g *bfGroup) Disconnect() error {
-	g.mu.Lock()
-	envs := make([]*bfEnv, 0, len(g.envs))
-	for _, e := range g.envs {
-		envs = append(envs, e.(*bfEnv))
-	}
-	g.envs = make(map[string]pod.Pod)
-	g.mu.Unlock()
-	for _, e := range envs {
-		_ = e.Disconnect()
-	}
-	return nil
-}
-
-type bfEnv struct {
-	rt *bfRuntime
-	id string
-}
-
-func (e *bfEnv) Key() string        { return e.id }
-func (e *bfEnv) Ref() string        { return e.id }
-func (e *bfEnv) Spec() pod.Spec     { return pod.Spec{} }
-func (e *bfEnv) Status() pod.Status { return pod.StatusActive }
-func (e *bfEnv) Exec(ctx context.Context, cmd []string, wd string) (pod.ExecResult, error) {
-	return e.rt.Exec(ctx, e.id, cmd, wd)
-}
-func (e *bfEnv) Disconnect() error {
-	_ = e.rt.Stop(context.Background(), e.id, time.Second)
-	return e.rt.Remove(context.Background(), e.id)
 }
 
 func testBootstrapUseCase(t *testing.T, rt *bfRuntime) *UseCase {

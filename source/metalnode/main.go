@@ -31,7 +31,21 @@ const (
 	maximumProjectTTLMinutes = 24 * 60
 )
 
-var dataDir = "/var/lib/naoki"
+// dataDir holds this node's whole runtime: rootfs templates, per-VM directories,
+// state.json and the nkpod/mount binaries. It is a variable and not a constant so
+// a second node can run on the same host without sharing any of it.
+//
+// That sharing is not a tidiness question. The reconciler removes directories
+// under dataDir/vms that it does not recognise, so two nodes pointed at one
+// dataDir will each read the other's machines as orphans and tear them down.
+var dataDir = dataDirFromEnv()
+
+func dataDirFromEnv() string {
+	if v := strings.TrimSpace(os.Getenv("NAOKI_METALNODE_DATA_DIR")); v != "" {
+		return v
+	}
+	return "/var/lib/naoki"
+}
 
 type server struct {
 	mu                 sync.Mutex

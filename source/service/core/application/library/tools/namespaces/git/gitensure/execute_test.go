@@ -7,22 +7,20 @@ import (
 	"testing"
 
 	gitensuretool "naokiagents/service/core/application/library/tools/namespaces/git/gitensure"
-	"naokiagents/service/core/ports/output/pod"
+	"naokiagents/service/core/application/unit"
 )
 
 type seqEnv struct {
-	resps []pod.ExecResult
+	resps []unit.Result
 	i     int
 }
 
-func (e *seqEnv) Key() string        { return "seq" }
-func (e *seqEnv) Ref() string        { return "seq" }
-func (e *seqEnv) Spec() pod.Spec     { return pod.Spec{} }
-func (e *seqEnv) Status() pod.Status { return pod.StatusActive }
-func (e *seqEnv) Disconnect() error  { return nil }
-func (e *seqEnv) Exec(context.Context, []string, string) (pod.ExecResult, error) {
+func (e *seqEnv) Key() string       { return "seq" }
+func (e *seqEnv) Ref() string       { return "seq" }
+func (e *seqEnv) Disconnect() error { return nil }
+func (e *seqEnv) Exec(context.Context, []string, string) (unit.Result, error) {
 	if e.i >= len(e.resps) {
-		return pod.ExecResult{ExitCode: 1, Stderr: "unexpected"}, nil
+		return unit.Result{ExitCode: 1, Stderr: "unexpected"}, nil
 	}
 	r := e.resps[e.i]
 	e.i++
@@ -31,10 +29,10 @@ func (e *seqEnv) Exec(context.Context, []string, string) (pod.ExecResult, error)
 
 func TestRun_DetectBehindFeedback(t *testing.T) {
 	t.Parallel()
-	env := &seqEnv{resps: []pod.ExecResult{
-		{ExitCode: 0},                 // remote set-branches
-		{Stdout: "false\n"},           // is-shallow-repository
-		{ExitCode: 0},                 // fetch base refspec
+	env := &seqEnv{resps: []unit.Result{
+		{ExitCode: 0},       // remote set-branches
+		{Stdout: "false\n"}, // is-shallow-repository
+		{ExitCode: 0},       // fetch base refspec
 		{Stdout: "REPO=true\nHEAD=abc\nBEHIND=2\nAHEAD=0\n"},
 		{Stdout: "naoki/exec/t-1/1\n"},
 	}}

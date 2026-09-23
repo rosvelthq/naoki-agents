@@ -10,22 +10,20 @@ import (
 	"sync"
 	"testing"
 
-	"naokiagents/service/core/ports/output/pod"
+	"naokiagents/service/core/application/unit"
 )
 
 type seqEnv struct {
 	mu    sync.Mutex
 	calls int
-	resps []pod.ExecResult
+	resps []unit.Result
 }
 
-func (e *seqEnv) Key() string                     { return "seq" }
-func (e *seqEnv) Ref() string { return "seq" }
-func (e *seqEnv) Spec() pod.Spec { return pod.Spec{} }
-func (e *seqEnv) Status() pod.Status { return pod.StatusActive }
-func (e *seqEnv) Disconnect() error                { return nil }
+func (e *seqEnv) Key() string       { return "seq" }
+func (e *seqEnv) Ref() string       { return "seq" }
+func (e *seqEnv) Disconnect() error { return nil }
 
-func (e *seqEnv) Exec(_ context.Context, _ []string, _ string) (pod.ExecResult, error) {
+func (e *seqEnv) Exec(_ context.Context, _ []string, _ string) (unit.Result, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	i := e.calls
@@ -33,11 +31,11 @@ func (e *seqEnv) Exec(_ context.Context, _ []string, _ string) (pod.ExecResult, 
 	if i < len(e.resps) {
 		return e.resps[i], nil
 	}
-	return pod.ExecResult{ExitCode: 0}, nil
+	return unit.Result{ExitCode: 0}, nil
 }
 
 func TestBootstrapWorkspace_FreshBranch(t *testing.T) {
-	env := &seqEnv{resps: []pod.ExecResult{
+	env := &seqEnv{resps: []unit.Result{
 		{ExitCode: 0},
 		{ExitCode: 0, Stdout: ""},
 		{ExitCode: 0},
@@ -52,7 +50,7 @@ func TestBootstrapWorkspace_FreshBranch(t *testing.T) {
 }
 
 func TestBootstrapWorkspace_ExistingRemoteBranch(t *testing.T) {
-	env := &seqEnv{resps: []pod.ExecResult{
+	env := &seqEnv{resps: []unit.Result{
 		{ExitCode: 0},
 		{ExitCode: 0, Stdout: "abc123\trefs/heads/naoki/exec/t-1/1\n"},
 		{ExitCode: 0},
@@ -66,7 +64,7 @@ func TestBootstrapWorkspace_ExistingRemoteBranch(t *testing.T) {
 }
 
 func TestBootstrapWorkspace_CloneFails(t *testing.T) {
-	env := &seqEnv{resps: []pod.ExecResult{
+	env := &seqEnv{resps: []unit.Result{
 		{ExitCode: 0},
 		{ExitCode: 0, Stdout: ""},
 		{ExitCode: 128, Stderr: "fatal: repository not found"},
@@ -138,17 +136,15 @@ type localGitEnv struct {
 	workspace string
 }
 
-func (e *localGitEnv) Key() string                     { return "local" }
-func (e *localGitEnv) Ref() string { return "local" }
-func (e *localGitEnv) Spec() pod.Spec { return pod.Spec{} }
-func (e *localGitEnv) Status() pod.Status { return pod.StatusActive }
-func (e *localGitEnv) Disconnect() error                { return nil }
+func (e *localGitEnv) Key() string       { return "local" }
+func (e *localGitEnv) Ref() string       { return "local" }
+func (e *localGitEnv) Disconnect() error { return nil }
 
-func (e *localGitEnv) Exec(_ context.Context, cmd []string, _ string) (pod.ExecResult, error) {
+func (e *localGitEnv) Exec(_ context.Context, cmd []string, _ string) (unit.Result, error) {
 	if len(cmd) >= 3 && cmd[0] == "/bin/sh" && cmd[1] == "-c" {
 		script := strings.ReplaceAll(cmd[2], "/workspace", e.workspace)
 		out, err := exec.Command(cmd[0], cmd[1], script).CombinedOutput()
-		res := pod.ExecResult{Stdout: string(out), Stderr: string(out)}
+		res := unit.Result{Stdout: string(out), Stderr: string(out)}
 		if err != nil {
 			if exitErr, ok := err.(*exec.ExitError); ok {
 				res.ExitCode = exitErr.ExitCode()
@@ -164,7 +160,7 @@ func (e *localGitEnv) Exec(_ context.Context, cmd []string, _ string) (pod.ExecR
 			args[len(args)-1] = e.workspace
 		}
 		out, err := exec.Command(cmd[0], args...).CombinedOutput()
-		res := pod.ExecResult{Stdout: string(out), Stderr: string(out)}
+		res := unit.Result{Stdout: string(out), Stderr: string(out)}
 		if err != nil {
 			if exitErr, ok := err.(*exec.ExitError); ok {
 				res.ExitCode = exitErr.ExitCode()
@@ -175,12 +171,12 @@ func (e *localGitEnv) Exec(_ context.Context, cmd []string, _ string) (pod.ExecR
 		return res, nil
 	}
 	if len(cmd) < 3 || cmd[0] != "git" {
-		return pod.ExecResult{}, fmt.Errorf("unexpected command: %v", cmd)
+		return unit.Result{}, fmt.Errorf("unexpected command: %v", cmd)
 	}
 	switch cmd[1] {
 	case "ls-remote":
 		out, err := exec.Command(cmd[0], cmd[1:]...).CombinedOutput()
-		res := pod.ExecResult{Stdout: string(out), Stderr: string(out)}
+		res := unit.Result{Stdout: string(out), Stderr: string(out)}
 		if err != nil {
 			if exitErr, ok := err.(*exec.ExitError); ok {
 				res.ExitCode = exitErr.ExitCode()
@@ -193,7 +189,7 @@ func (e *localGitEnv) Exec(_ context.Context, cmd []string, _ string) (pod.ExecR
 		cmd[2] = e.workspace
 	}
 	out, err := exec.Command(cmd[0], cmd[1:]...).CombinedOutput()
-	res := pod.ExecResult{Stdout: string(out), Stderr: string(out)}
+	res := unit.Result{Stdout: string(out), Stderr: string(out)}
 	if err != nil {
 		if exitErr, ok := err.(*exec.ExitError); ok {
 			res.ExitCode = exitErr.ExitCode()

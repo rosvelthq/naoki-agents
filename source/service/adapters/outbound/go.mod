@@ -8,8 +8,6 @@ require (
 	naokiagents/service/core/ports v0.0.0
 )
 
-require naokiagents/services/ecosystem v0.0.0 // indirect
-
 replace (
 	naokiagents/service/core/application => ../../core/application
 	naokiagents/service/core/application/services/currentorganization => ../../core/application/services/currentorganization

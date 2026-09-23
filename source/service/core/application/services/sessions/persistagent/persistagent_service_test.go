@@ -9,10 +9,10 @@ import (
 	"time"
 
 	"naokiagents/service/core/application/interfaces"
-	"naokiagents/service/core/application/services/sessions/persistagent"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
+	"naokiagents/service/core/application/services/sessions/persistagent"
+	"naokiagents/service/core/application/unit"
 	"naokiagents/service/core/ports/output"
-	"naokiagents/service/core/ports/output/pod"
 )
 
 func TestNewService_RequiresDeps(t *testing.T) {
@@ -34,7 +34,7 @@ func TestRun_SkipCleanTree(t *testing.T) {
 		Loop: loop,
 	})
 	res, err := svc.Run(context.Background(), interfaces.PersistAgentInput{
-		Pod:   env,
+		Pod:           env,
 		WorkspacePath: "/workspace",
 	})
 	if err != nil {
@@ -74,7 +74,7 @@ func TestRun_CommitViaTool(t *testing.T) {
 		DefaultModel: "deepseek/deepseek-v4-flash",
 	})
 	res, err := svc.Run(context.Background(), interfaces.PersistAgentInput{
-		Pod:   env,
+		Pod:           env,
 		WorkspacePath: "/workspace",
 		Model:         "deepseek/deepseek-v4-pro",
 	})
@@ -120,7 +120,7 @@ func TestRun_RejectViaTool(t *testing.T) {
 		DefaultModel: "deepseek/deepseek-v4-flash",
 	})
 	res, err := svc.Run(context.Background(), interfaces.PersistAgentInput{
-		Pod:   env,
+		Pod:           env,
 		WorkspacePath: "/workspace",
 	})
 	if err != nil {
@@ -152,7 +152,7 @@ func TestRun_EnvModelOverridesTurn(t *testing.T) {
 		DefaultModel: "deepseek/deepseek-v4-pro",
 	})
 	_, err := svc.Run(context.Background(), interfaces.PersistAgentInput{
-		Pod:   env,
+		Pod:           env,
 		WorkspacePath: "/workspace",
 		Model:         "anthropic/claude-sonnet-4-6",
 	})
@@ -173,7 +173,7 @@ func TestRun_EmptyModelFailsSoft(t *testing.T) {
 		Loop: loop,
 	})
 	res, err := svc.Run(context.Background(), interfaces.PersistAgentInput{
-		Pod:   env,
+		Pod:           env,
 		WorkspacePath: "/workspace",
 	})
 	if err != nil {
@@ -219,33 +219,31 @@ type fakeEnv struct {
 	status string
 }
 
-func (e *fakeEnv) Key() string                     { return "fake" }
-func (e *fakeEnv) Ref() string { return "fake" }
-func (e *fakeEnv) Spec() pod.Spec { return pod.Spec{} }
-func (e *fakeEnv) Status() pod.Status { return pod.StatusActive }
-func (e *fakeEnv) Disconnect() error                { return nil }
+func (e *fakeEnv) Key() string       { return "fake" }
+func (e *fakeEnv) Ref() string       { return "fake" }
+func (e *fakeEnv) Disconnect() error { return nil }
 
-func (e *fakeEnv) Exec(_ context.Context, command []string, _ string) (pod.ExecResult, error) {
+func (e *fakeEnv) Exec(_ context.Context, command []string, _ string) (unit.Result, error) {
 	joined := strings.Join(command, " ")
 	dirty := strings.TrimSpace(e.status) != ""
 	switch {
 	case len(command) >= 2 && command[0] == "sh" && command[1] == "-c":
-		return pod.ExecResult{ExitCode: 0, Stdout: fmt.Sprintf(
+		return unit.Result{ExitCode: 0, Stdout: fmt.Sprintf(
 			"REPO=true\nBRANCH=naoki/ticket-1\nHEAD=abc12345deadbeef\nDIRTY=%t\nAHEAD=false\n", dirty,
 		)}, nil
 	case strings.Contains(joined, "status --porcelain"):
-		return pod.ExecResult{ExitCode: 0, Stdout: e.status}, nil
+		return unit.Result{ExitCode: 0, Stdout: e.status}, nil
 	case strings.Contains(joined, "rev-parse --abbrev-ref"):
-		return pod.ExecResult{ExitCode: 0, Stdout: "naoki/ticket-1\n"}, nil
+		return unit.Result{ExitCode: 0, Stdout: "naoki/ticket-1\n"}, nil
 	case strings.Contains(joined, "rev-parse HEAD"):
-		return pod.ExecResult{ExitCode: 0, Stdout: "abc12345deadbeef\n"}, nil
+		return unit.Result{ExitCode: 0, Stdout: "abc12345deadbeef\n"}, nil
 	case strings.Contains(joined, "git") && strings.Contains(joined, "add"):
-		return pod.ExecResult{ExitCode: 0}, nil
+		return unit.Result{ExitCode: 0}, nil
 	case strings.Contains(joined, "commit"):
-		return pod.ExecResult{ExitCode: 0}, nil
+		return unit.Result{ExitCode: 0}, nil
 	case strings.Contains(joined, "push"):
-		return pod.ExecResult{ExitCode: 0}, nil
+		return unit.Result{ExitCode: 0}, nil
 	default:
-		return pod.ExecResult{ExitCode: 0}, nil
+		return unit.Result{ExitCode: 0}, nil
 	}
 }

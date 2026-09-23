@@ -1,20 +1,24 @@
 package output
 
-import "naokiagents/service/core/ports/output/pod"
+import "errors"
 
 // This package keeps product-facing ports such as EnvironmentRepository.
 //
-// Runtime isolation is not described here any more: the contract is
-// naokiagents/services/ecosystem. Package pod is the legacy in-process port
-// that still declares the sentinels below, and it dies when the drivers move
-// under the service.
+// Runtime isolation is not described here: the contract is
+// naokiagents/services/ecosystem, and the drivers behind it live with it.
 
-// Shared infra sentinels, re-exported for the application code that matches on
-// them outside the drivers (see interfaces.IsWorkerCrashClass, which matches on
-// all three side by side). Drivers match on pod directly; a sentinel with no
-// call site outside them does not belong here.
+// Shared infrastructure sentinels.
+//
+// They used to alias the in-process driver port's, from when a driver's failure
+// reached a use case as that driver's own error. It does not any more: a driver
+// answers the contract, which carries a Code across a process boundary, and the
+// one place holding both translates. What is left is what this layer produces on
+// its own account — a repository that would not answer, a transaction that would
+// not begin — and that is why these are declared here rather than borrowed.
+//
+// Matched by interfaces.IsWorkerCrashClass, which reads all three side by side.
 var (
-	ErrInfrastructure     = pod.ErrInfrastructure
-	ErrRuntimeUnavailable = pod.ErrDriverUnavailable
-	ErrResourceExhausted  = pod.ErrResourceExhausted
+	ErrInfrastructure     = errors.New("infrastructure failure")
+	ErrRuntimeUnavailable = errors.New("runtime unavailable")
+	ErrResourceExhausted  = errors.New("host resources exhausted")
 )

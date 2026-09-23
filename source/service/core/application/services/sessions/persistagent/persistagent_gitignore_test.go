@@ -8,10 +8,10 @@ import (
 	"testing"
 
 	"naokiagents/service/core/application/interfaces"
-	"naokiagents/service/core/application/services/sessions/persistagent"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
+	"naokiagents/service/core/application/services/sessions/persistagent"
+	"naokiagents/service/core/application/unit"
 	"naokiagents/service/core/ports/output"
-	"naokiagents/service/core/ports/output/pod"
 )
 
 func TestEditGitignore_WarnsThenAllowsProtected(t *testing.T) {
@@ -68,7 +68,7 @@ func TestEditGitignore_WarnsThenAllowsProtected(t *testing.T) {
 		DefaultModel: "deepseek/deepseek-v4-flash",
 	})
 	_, err := svc.Run(context.Background(), interfaces.PersistAgentInput{
-		Pod:   env,
+		Pod:           env,
 		WorkspacePath: "/workspace",
 	})
 	if err != nil {
@@ -107,7 +107,7 @@ func TestEditGitignore_SafePatternsStillWork(t *testing.T) {
 		DefaultModel: "deepseek/deepseek-v4-flash",
 	})
 	_, err := svc.Run(context.Background(), interfaces.PersistAgentInput{
-		Pod:   env,
+		Pod:           env,
 		WorkspacePath: "/workspace",
 	})
 	if err != nil {
@@ -120,13 +120,11 @@ type gitignoreEnv struct {
 	status string
 }
 
-func (e *gitignoreEnv) Key() string                     { return "gitignore-env" }
-func (e *gitignoreEnv) Ref() string { return "gitignore-env" }
-func (e *gitignoreEnv) Spec() pod.Spec { return pod.Spec{} }
-func (e *gitignoreEnv) Status() pod.Status { return pod.StatusActive }
-func (e *gitignoreEnv) Disconnect() error                { return nil }
+func (e *gitignoreEnv) Key() string       { return "gitignore-env" }
+func (e *gitignoreEnv) Ref() string       { return "gitignore-env" }
+func (e *gitignoreEnv) Disconnect() error { return nil }
 
-func (e *gitignoreEnv) Exec(_ context.Context, command []string, _ string) (pod.ExecResult, error) {
+func (e *gitignoreEnv) Exec(_ context.Context, command []string, _ string) (unit.Result, error) {
 	joined := strings.Join(command, " ")
 	switch {
 	case len(command) >= 2 && command[0] == "sh" && command[1] == "-c":
@@ -147,22 +145,22 @@ func (e *gitignoreEnv) Exec(_ context.Context, command []string, _ string) (pod.
 					e.files[p] = string(raw)
 				}
 			}
-			return pod.ExecResult{ExitCode: 0}, nil
+			return unit.Result{ExitCode: 0}, nil
 		}
 		dirty := strings.TrimSpace(e.status) != ""
-		return pod.ExecResult{ExitCode: 0, Stdout: formatGitignoreInspect(dirty)}, nil
+		return unit.Result{ExitCode: 0, Stdout: formatGitignoreInspect(dirty)}, nil
 	case strings.Contains(joined, "status --porcelain"):
-		return pod.ExecResult{ExitCode: 0, Stdout: e.status}, nil
+		return unit.Result{ExitCode: 0, Stdout: e.status}, nil
 	case len(command) >= 2 && command[0] == "cat":
 		p := command[1]
 		if e.files != nil {
 			if body, ok := e.files[p]; ok {
-				return pod.ExecResult{ExitCode: 0, Stdout: body}, nil
+				return unit.Result{ExitCode: 0, Stdout: body}, nil
 			}
 		}
-		return pod.ExecResult{ExitCode: 1, Stderr: "missing"}, nil
+		return unit.Result{ExitCode: 1, Stderr: "missing"}, nil
 	default:
-		return pod.ExecResult{ExitCode: 0}, nil
+		return unit.Result{ExitCode: 0}, nil
 	}
 }
 

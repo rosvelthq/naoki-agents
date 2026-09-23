@@ -11,10 +11,6 @@ require (
 	naokiagents/service/adapters/billingprovider/stripe v0.0.0
 	naokiagents/service/adapters/broadcastpublisher/supabase v0.0.0
 	naokiagents/service/adapters/emailsender/smtp v0.0.0
-	naokiagents/service/adapters/environments/docker v0.0.0
-	naokiagents/service/adapters/environments/microvm v0.0.0
-	naokiagents/service/adapters/environments/mock v0.0.0
-	naokiagents/service/adapters/environments/podbridge v0.0.0-00010101000000-000000000000
 	naokiagents/service/adapters/httpapi/platform v0.0.0
 	naokiagents/service/adapters/imagebuilder/codebuild v0.0.0
 	naokiagents/service/adapters/imagebuilder/ecs v0.0.0
@@ -88,6 +84,10 @@ require (
 	naokiagents/service/infrastructure/di v0.0.0
 	naokiagents/service/infrastructure/postgresql v0.0.0
 	naokiagents/services/ecosystem v0.0.0
+	naokiagents/services/ecosystem/docker v0.0.0
+	naokiagents/services/ecosystem/microvm v0.0.0
+	naokiagents/services/ecosystem/mock v0.0.0
+	naokiagents/services/ecosystem/podbridge v0.0.0-00010101000000-000000000000
 )
 
 require (
@@ -175,10 +175,6 @@ replace (
 	naokiagents/service/adapters/billingprovider/stripe => ../../adapters/billingprovider/stripe
 	naokiagents/service/adapters/broadcastpublisher/supabase => ../../adapters/broadcastpublisher/supabase
 	naokiagents/service/adapters/emailsender/smtp => ../../adapters/emailsender/smtp
-	naokiagents/service/adapters/environments/docker => ../../adapters/environments/docker
-	naokiagents/service/adapters/environments/microvm => ../../adapters/environments/microvm
-	naokiagents/service/adapters/environments/mock => ../../adapters/environments/mock
-	naokiagents/service/adapters/environments/podbridge => ../../adapters/environments/podbridge
 	naokiagents/service/adapters/httpapi/platform => ../../adapters/httpapi/platform
 	naokiagents/service/adapters/imagebuilder/codebuild => ../../adapters/imagebuilder/codebuild
 	naokiagents/service/adapters/imagebuilder/ecs => ../../adapters/imagebuilder/ecs
@@ -256,6 +252,10 @@ replace (
 	naokiagents/service/infrastructure/postgresql => ../../infrastructure/postgresql
 	naokiagents/service/infrastructure/retry => ../../infrastructure/retry
 	naokiagents/services/ecosystem => ../../../services/ecosystem
+	naokiagents/services/ecosystem/docker => ../../../services/ecosystem/docker
+	naokiagents/services/ecosystem/microvm => ../../../services/ecosystem/microvm
+	naokiagents/services/ecosystem/mock => ../../../services/ecosystem/mock
+	naokiagents/services/ecosystem/podbridge => ../../../services/ecosystem/podbridge
 )
 
 replace naokiagents/service/adapters/repositories/templaterepository/postgresql => ../../adapters/repositories/templaterepository/postgresql

@@ -29,16 +29,15 @@ import (
 	"naokiagents/service/core/domain/tickettracker"
 	"naokiagents/service/core/domain/vcs"
 	"naokiagents/service/core/ports/output"
-	"naokiagents/service/core/ports/output/pod"
 	"naokiagents/services/ecosystem"
 )
 
 type fakeCreateConfig struct {
 	Image       string
-	Mounts      []pod.Mount
+	Mounts      []ecosystem.Mount
 	Env         map[string]string
 	Labels      map[string]string
-	NetworkMode pod.NetMode
+	NetworkMode ecosystem.NetMode
 	JobID       string
 }
 
@@ -51,8 +50,8 @@ type fakeRuntime struct {
 	removes       []string
 	createErr     error
 	startErr      error
-	execResult    pod.ExecResult   // fallback for all execs
-	execResultSeq []pod.ExecResult // consumed in order before falling back
+	execResult    ecosystem.ExecResult   // fallback for all execs
+	execResultSeq []ecosystem.ExecResult // consumed in order before falling back
 	execErr       error
 	nextID        int
 }
@@ -76,12 +75,12 @@ func (f *fakeRuntime) Start(_ context.Context, id string) error {
 	f.starts = append(f.starts, id)
 	return nil
 }
-func (f *fakeRuntime) Exec(_ context.Context, _ string, cmd []string, _ string) (pod.ExecResult, error) {
+func (f *fakeRuntime) Exec(_ context.Context, _ string, cmd []string, _ string) (ecosystem.ExecResult, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.execCmds = append(f.execCmds, cmd)
 	if f.execErr != nil {
-		return pod.ExecResult{}, f.execErr
+		return ecosystem.ExecResult{}, f.execErr
 	}
 	if len(f.execResultSeq) > 0 {
 		r := f.execResultSeq[0]
@@ -106,42 +105,15 @@ func (f *fakeRuntime) Logs(context.Context, string) (io.ReadCloser, io.ReadClose
 	return nil, nil, nil
 }
 
-type evalPodDriver struct{ rt *fakeRuntime }
-
-// evalSvc is the Ecosystems service over the same in-memory runtime.
-//
-// It is a separate type from evalPodDriver on purpose: one type cannot satisfy both
-// pod.Driver and the service, because Exec has the same name and a different
-// signature in each. The split is the migration made visible — the preview boot stub
-// still drives the legacy port while the use case reads through the contract.
 type evalSvc struct{ rt *fakeRuntime }
 
 func (e evalSvc) Exec(ctx context.Context, ref ecosystem.UnitRef, c ecosystem.Command) (ecosystem.ExecResult, error) {
-	res, err := e.rt.Exec(ctx, string(ref), c.Argv, c.WorkDir)
-	return res, err
+	return e.rt.Exec(ctx, string(ref), c.Argv, c.WorkDir)
 }
 
 func (evalSvc) Declaration() ecosystem.Declaration {
 	return ecosystem.Declaration{Driver: "eval"}
 }
-
-func (p *evalPodDriver) NewEcosystem(id pod.EcosystemID) pod.Ecosystem { return &evalGroup{rt: p.rt} }
-func (*evalPodDriver) List(context.Context, map[string]string) ([]pod.Listed, error) {
-	return nil, nil
-}
-func (*evalPodDriver) Remove(context.Context, string) error { return nil }
-func (*evalPodDriver) PruneOrphanNets(context.Context) error {
-	return nil
-}
-func (p *evalPodDriver) Exec(ctx context.Context, id string, cmd []string, wd string) (pod.ExecResult, error) {
-	return p.rt.Exec(ctx, id, cmd, wd)
-}
-func (*evalPodDriver) CopyPath(context.Context, string, string, string) error { return nil }
-
-func (*evalPodDriver) ReachableAddr(context.Context, string, pod.EcosystemID, int) (string, error) {
-	return "127.0.0.1:8080", nil
-}
-func (*evalPodDriver) Close() error { return nil }
 
 // fakeEnvRepo backs ProvisionBooting + sessionworkspace attach in process tests.
 type fakeEnvRepo struct {
@@ -272,9 +244,9 @@ func (f *fakeLifecycle) Teardown(ctx context.Context, environmentID string) (int
 
 // stubPreviewBoot stands in for boot.UseCase: boots one container and marks RUNNING.
 type stubPreviewBoot struct {
-	envs     *fakeEnvRepo
-	provider pod.Driver
-	fail     error
+	envs *fakeEnvRepo
+	rt   *fakeRuntime
+	fail error
 }
 
 func (s *stubPreviewBoot) Execute(ctx context.Context, cmd bootenvironment.Command) (bootenvironment.Response, error) {
@@ -285,15 +257,13 @@ func (s *stubPreviewBoot) Execute(ctx context.Context, cmd bootenvironment.Comma
 	if err != nil || row == nil {
 		return bootenvironment.Response{}, fmt.Errorf("environment not found")
 	}
-	group := s.provider.NewEcosystem("")
 	key := "hello"
-	ws, err := group.Boot(ctx, key, pod.Spec{
+	id, err := s.rt.Create(ctx, fakeCreateConfig{
 		Image:       row.ImageDigest,
-		Mounts:      []pod.Mount{{Path: "/workspace", Ephemeral: true}},
-		WorkingDir:  "/workspace",
-		Variables:   map[string]string{"GIT_TERMINAL_PROMPT": "0"},
-		NetMode:     pod.NetBridge,
-		EcosystemID: pod.EcosystemID(row.ID),
+		Mounts:      []ecosystem.Mount{{Path: "/workspace", Ephemeral: true}},
+		Env:         map[string]string{"GIT_TERMINAL_PROMPT": "0"},
+		NetworkMode: ecosystem.NetBridge,
+		JobID:       row.ID,
 		Labels: map[string]string{
 			"naoki.environment_id": row.ID,
 			"naoki.job_id":         row.ID,
@@ -305,11 +275,14 @@ func (s *stubPreviewBoot) Execute(ctx context.Context, cmd bootenvironment.Comma
 	if err != nil {
 		return bootenvironment.Response{}, err
 	}
+	if err := s.rt.Start(ctx, id); err != nil {
+		return bootenvironment.Response{}, err
+	}
 	if err := s.envs.ReplaceEndpoints(ctx, row.ID, []domainenvironment.Endpoint{{
 		ID:            "ep-1",
 		EnvironmentID: row.ID,
 		ContainerName: key,
-		ContainerRef:  ws.Ref(),
+		ContainerRef:  id,
 		HostPort:      3000,
 		ContainerPort: 3000,
 	}}); err != nil {
@@ -321,98 +294,6 @@ func (s *stubPreviewBoot) Execute(ctx context.Context, cmd bootenvironment.Comma
 		return bootenvironment.Response{}, err
 	}
 	return bootenvironment.Response{EnvironmentID: row.ID, Status: string(row.Status)}, nil
-}
-
-type evalGroup struct {
-	rt   *fakeRuntime
-	mu   sync.Mutex
-	envs map[string]*evalEnv
-}
-
-func (g *evalGroup) ID() pod.EcosystemID { return "" }
-
-func (g *evalGroup) Boot(ctx context.Context, key string, cfg pod.Spec) (pod.Pod, error) {
-	labels := cfg.Labels
-	if labels == nil {
-		labels = map[string]string{}
-	}
-	labels["naoki.workspace"] = key
-	id, err := g.rt.Create(ctx, fakeCreateConfig{
-		Image: cfg.Image, Mounts: cfg.Mounts, Env: cfg.Variables,
-		Labels: labels, NetworkMode: cfg.NetMode, JobID: string(cfg.EcosystemID),
-	})
-	if err != nil {
-		return nil, err
-	}
-	if err := g.rt.Start(ctx, id); err != nil {
-		return nil, err
-	}
-	env := &evalEnv{rt: g.rt, id: id}
-	g.mu.Lock()
-	if g.envs == nil {
-		g.envs = make(map[string]*evalEnv)
-	}
-	g.envs[key] = env
-	g.mu.Unlock()
-	return env, nil
-}
-
-func (g *evalGroup) Get(key string) (pod.Pod, error) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	env, ok := g.envs[key]
-	if !ok {
-		return nil, fmt.Errorf("not found")
-	}
-	return env, nil
-}
-
-func (g *evalGroup) Pods() map[string]pod.Pod {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	out := make(map[string]pod.Pod, len(g.envs))
-	for k, v := range g.envs {
-		out[k] = v
-	}
-	return out
-}
-
-func (g *evalGroup) Release(key string) error {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	delete(g.envs, key)
-	return nil
-}
-
-func (g *evalGroup) Disconnect() error {
-	g.mu.Lock()
-	envs := make([]*evalEnv, 0, len(g.envs))
-	for _, e := range g.envs {
-		envs = append(envs, e)
-	}
-	g.envs = make(map[string]*evalEnv)
-	g.mu.Unlock()
-	for _, e := range envs {
-		_ = e.Disconnect()
-	}
-	return nil
-}
-
-type evalEnv struct {
-	rt *fakeRuntime
-	id string
-}
-
-func (e *evalEnv) Key() string        { return e.id }
-func (e *evalEnv) Ref() string        { return e.id }
-func (e *evalEnv) Spec() pod.Spec     { return pod.Spec{} }
-func (e *evalEnv) Status() pod.Status { return pod.StatusActive }
-func (e *evalEnv) Exec(ctx context.Context, cmd []string, wd string) (pod.ExecResult, error) {
-	return e.rt.Exec(ctx, e.id, cmd, wd)
-}
-func (e *evalEnv) Disconnect() error {
-	_ = e.rt.Stop(context.Background(), e.id, time.Second)
-	return e.rt.Remove(context.Background(), e.id)
 }
 
 type fakeVCSRegistry struct {
@@ -736,7 +617,6 @@ type fixture struct {
 	envs        *fakeEnvRepo
 	life        *fakeLifecycle
 	boot        *stubPreviewBoot
-	provider    *evalPodDriver
 }
 
 const goodLLMResponse = `{
@@ -764,7 +644,7 @@ items_count: 1`, nil
 	}
 	t.Cleanup(func() { seedRootListDir = prevSeed })
 
-	rt := &fakeRuntime{execResult: pod.ExecResult{ExitCode: 0, Stdout: "tree-listing"}}
+	rt := &fakeRuntime{execResult: ecosystem.ExecResult{ExitCode: 0, Stdout: "tree-listing"}}
 	prov := &fakeProvider{}
 	reg := &fakeVCSRegistry{provider: prov}
 	llm := &llmStub{response: goodLLMResponse}
@@ -802,10 +682,9 @@ items_count: 1`, nil
 	resolver := promptresolver.NewService(orgAgents, &testutil.MockOrgSkillRepository{}, orgDirectives)
 	envs := newFakeEnvRepo()
 	life := &fakeLifecycle{envs: envs}
-	provider := &evalPodDriver{rt: rt}
-	boot := &stubPreviewBoot{envs: envs, provider: provider}
+	boot := &stubPreviewBoot{envs: envs, rt: rt}
 	uc := NewUseCase(evalSvc{rt: rt}, envs, life, boot, reg, loop, broadcastutil.NoopBroadcast, workeractivitylib.Noop, llm, nil, nil, tk, tr, nil, nil, ln, in, nil, nil, resolver, nil, nil)
-	return fixture{uc: uc, rt: rt, prov: prov, llm: llm, loop: loop, ticketsRepo: tk, links: ln, envs: envs, life: life, boot: boot, provider: provider}
+	return fixture{uc: uc, rt: rt, prov: prov, llm: llm, loop: loop, ticketsRepo: tk, links: ln, envs: envs, life: life, boot: boot}
 }
 
 func (f fixture) command(jobID string, ticketIDs ...string) Command {
@@ -924,7 +803,7 @@ func TestExecute_AllOrNone_BootFails(t *testing.T) {
 func TestExecute_AllOrNone_VCSInstallFails(t *testing.T) {
 	f := newFixture(t)
 	// ensureVCSToolInstalled itself fails (e.g. no network, no package manager).
-	f.rt.execResultSeq = []pod.ExecResult{
+	f.rt.execResultSeq = []ecosystem.ExecResult{
 		{ExitCode: 1, Stderr: "no supported package manager"},
 	}
 
@@ -950,12 +829,12 @@ func TestExecute_RejectsInvalidTicketCount(t *testing.T) {
 
 func TestExecute_CreateFailureIsCrashClass(t *testing.T) {
 	f := newFixture(t)
-	f.rt.createErr = pod.ErrDriverUnavailable
+	f.rt.createErr = output.ErrRuntimeUnavailable
 	_, err := f.uc.Execute(context.Background(), f.command("j3", "t-1"))
 	if err == nil {
 		t.Fatal("expected error")
 	}
-	if !errors.Is(err, pod.ErrDriverUnavailable) {
+	if !errors.Is(err, output.ErrRuntimeUnavailable) {
 		t.Errorf("error must wrap ErrRuntimeUnavailable so worker treats as crash-class, got: %v", err)
 	}
 }
@@ -991,7 +870,7 @@ func TestExecute_LLMReturnsBadJSON_BubbleAsToolError(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected parse error")
 	}
-	if errors.Is(err, pod.ErrDriverUnavailable) {
+	if errors.Is(err, output.ErrRuntimeUnavailable) {
 		t.Error("parse error must NOT be crash-class")
 	}
 }

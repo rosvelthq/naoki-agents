@@ -4,11 +4,11 @@ import (
 	"fmt"
 	"strings"
 
-	podbridge "naokiagents/service/adapters/environments/podbridge"
-	"naokiagents/service/core/ports/output/pod"
 	"naokiagents/service/presentation/service/internal/bootstrap/config"
 	"naokiagents/service/presentation/service/internal/bootstrap/dependencies"
 	"naokiagents/services/ecosystem"
+	"naokiagents/services/ecosystem/pod"
+	podbridge "naokiagents/services/ecosystem/podbridge"
 	"naokiagents/services/ecosystem/remote"
 )
 

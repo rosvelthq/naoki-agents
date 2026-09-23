@@ -16,7 +16,6 @@ replace (
 require (
 	cloud.google.com/go/compute/metadata v0.3.0 // indirect
 	naokiagents/service/core/domain v0.0.0 // indirect
-	naokiagents/services/ecosystem v0.0.0 // indirect
 )
 
 replace naokiagents/service/core/domain => ../../../core/domain

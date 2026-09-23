@@ -14,45 +14,44 @@
 // needs where it uses it. So it sits beside interfaces/, outside the library
 // scope, with exactly one dependency.
 //
-// It exists because of a measurement. core/ports/output/pod is imported by 127
-// files. Outside the drivers themselves, 99 — and they are not 99 consumers of
-// the same thing:
+// It exists because of a measurement taken when services/ecosystem/pod was
+// imported by 127 files. Outside the drivers themselves, 99 — and they were not
+// 99 consumers of the same thing:
 //
-//	34 declare pod.Pod and call no method on it at all. They carry the type.
-//	33 call Exec, 116 times between them.
-//	~25 provision: they name pod.Driver, pod.Ecosystem or pod.Spec.
-//	~6 need one of Key, Ref, Spec, Status or Disconnect.
+//	34 declared the driver handle and called no method on it at all.
+//	33 called Exec, 116 times between them.
+//	~25 provisioned: they named the driver, the ecosystem or a spec.
+//	~6 needed one of Key, Ref, Spec, Status or Disconnect.
 //
 // 41 of the Exec-only files are workspace tools — read a file, make a commit,
 // run a shell. A tool does not provision anything and cannot tear anything
 // down; it runs one command inside a workspace that already exists. Handing it
 // a six-method handle to a driver it must never drive is how the port ended up
-// threaded through the whole application layer, and why the old tree cannot be
-// retired while 69 files name its types.
+// threaded through the whole application layer. This package is what unpicked
+// that: nothing under core/application names the legacy port any more.
 package unit
 
 import (
 	"context"
 	"encoding/json"
 
-	"naokiagents/service/core/ports/output/pod"
+	"errors"
+
 	"naokiagents/services/ecosystem"
 )
 
 // Result is the outcome of a command that ran to completion. A non-zero
 // ExitCode is a result, not an error.
 //
-// It is an alias and not a struct of its own, and that is the load-bearing
-// decision in this package. Go satisfies an interface by exact signature, so an
-// existing pod.Pod can only satisfy Executor without an adapter if the return
-// type is literally the same type. The alias is therefore the seam: 60 files
-// stop naming pod today, nothing converts anything at any boundary, and the
-// compiler proves the swap changed no behaviour.
+// It is an alias and not a struct of its own, and that is what let the swap
+// happen at all. Go satisfies an interface by exact signature, so while both the
+// legacy port and the contract were live, a driver could only satisfy Executor
+// without an adapter if the return type was literally the same type. The alias
+// was the seam: nothing converted anything at any boundary, and the compiler
+// proved the swap changed no behaviour.
 //
-// That line has now changed, which is what it was written for. The definition
-// lives in the contract and the legacy port aliases it, so pod.ExecResult,
-// ecosystem.ExecResult and this are one type: the drivers keep satisfying this
-// port, and nothing converts anything anywhere.
+// The legacy port is gone from this layer now, so the alias no longer bridges
+// two worlds — it just says the outcome of a command is the contract's.
 type Result = ecosystem.ExecResult
 
 // Executor is one running unit a command can be run inside.
@@ -64,10 +63,6 @@ type Result = ecosystem.ExecResult
 type Executor interface {
 	Exec(ctx context.Context, argv []string, workdir string) (Result, error)
 }
-
-// Compile-time proof that the port this narrows is still satisfied by it. If
-// pod.Pod ever changes shape, this fails here rather than in sixty call sites.
-var _ Executor = (pod.Pod)(nil)
 
 // ToolResult is the outcome of a tool call. The contract's type, for the same
 // reason Result is.
@@ -85,17 +80,14 @@ type Tools interface {
 	RunTool(ctx context.Context, name string, args json.RawMessage) (ToolResult, error)
 }
 
-// Compile-time proof that the port this narrows is still satisfied by it.
-var _ Tools = (pod.Tools)(nil)
-
-// ErrToolUnsupported is this unit not having the named tool. It is part of the port
-// because a tool that asks for one has to be able to fall back: nkpod answers it per
-// tool name, so "this unit runs tools" and "this unit runs THIS tool" are different
-// questions and only the second one can be asked by asking.
+// ErrToolUnsupported is this unit not having the named tool. It is part of the
+// port because a tool that asks for one has to be able to fall back: nkpod
+// answers per tool name, so "this unit runs tools" and "this unit runs THIS
+// tool" are different questions and only the second can be asked by asking.
 //
-// It is the legacy sentinel itself, not a new error, so a handle obtained the old way
-// keeps matching. What does not survive is the wrapping: across a process boundary the
-// contract sends a code and not a cause, so whoever holds the contract error — the
-// tools host, which already reads the declaration — is what translates it back to
-// this. A consumer branches on its own port's sentinel and never on a code.
-var ErrToolUnsupported = pod.ErrToolUnsupported
+// It is this package's own error and not the legacy port's. Nothing compares the
+// two: a driver's refusal reaches the contract as CodeUnsupported, and the tools
+// host — the one place holding both the contract and this port — turns that code
+// back into this sentinel. The identity the alias used to provide was never what
+// made the fallback work; the code was.
+var ErrToolUnsupported = errors.New("unit: tool not supported")

@@ -51,7 +51,14 @@ func TestLive_Conformance(t *testing.T) {
 		Image: image,
 		Argv:  []string{"/bin/sh", "-c", "echo conformance"},
 		New: func(context.Context) (ecosystem.Ecosystem, func(), error) {
-			d, err := remote.New(url, remote.WithProvisionTimeout(10*time.Minute))
+			// Built the way the composition root builds it, fixed TTL included.
+			// Without that option this suite exercised a configuration no
+			// deployment runs: stage and prod both set MICROVM__TTL_MINUTES, so the
+			// declaration they get is not the one this was checking.
+			d, err := remote.New(url,
+				remote.WithProvisionTimeout(10*time.Minute),
+				remote.WithTTLMinutes(120),
+			)
 			if err != nil {
 				return nil, nil, err
 			}

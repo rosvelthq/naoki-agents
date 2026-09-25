@@ -47,11 +47,7 @@ func (stubVCSRegistry) ForInstallation(context.Context, string) (output.VCSProvi
 // workspace.Service. The whole unit battery stayed green because nothing but a
 // real boot resolves the graph; only e2e caught it, and e2e had never been run.
 func TestWireWorkers_EcosystemReachesWorkerRegistration(t *testing.T) {
-	drv, err := buildPodDriver(config.EnvironmentsConfig{ProviderMode: "mock"}, "", "localhost")
-	if err != nil {
-		t.Fatal(err)
-	}
-	eco, err := buildEcosystem(config.EnvironmentsConfig{ProviderMode: "mock"}, drv)
+	eco, err := buildEcosystem(config.EnvironmentsConfig{ProviderMode: "mock"}, "", "localhost")
 	if err != nil {
 		t.Fatal(err)
 	}

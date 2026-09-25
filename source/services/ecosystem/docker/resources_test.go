@@ -4,7 +4,7 @@ import (
 	"testing"
 
 	"github.com/docker/docker/api/types/container"
-	"naokiagents/services/ecosystem/pod"
+	"naokiagents/services/ecosystem/internal/pod"
 )
 
 func TestSetResourceLimits_AppliesCPUAndMemoryOnly(t *testing.T) {

@@ -43,13 +43,6 @@ func loadEnvironments() (EnvironmentsConfig, error) {
 	if err != nil {
 		return EnvironmentsConfig{}, err
 	}
-	microvmPollInterval, err := environmentDuration(
-		"INTERNAL:ENVIRONMENT:MICROVM:POLL_INTERVAL",
-		"2s",
-	)
-	if err != nil {
-		return EnvironmentsConfig{}, err
-	}
 	microvmProvisionTimeout, err := environmentDuration(
 		"INTERNAL:ENVIRONMENT:MICROVM:PROVISION_TIMEOUT",
 		"10m",
@@ -82,7 +75,6 @@ func loadEnvironments() (EnvironmentsConfig, error) {
 		MicroVM: MicroVMConfig{
 			NodeURL:          strings.TrimSpace(env.GetString("INTERNAL:ENVIRONMENT:MICROVM:NODE_URL").Default("")),
 			RequestTimeout:   microvmRequestTimeout,
-			PollInterval:     microvmPollInterval,
 			ProvisionTimeout: microvmProvisionTimeout,
 			DeleteTimeout:    microvmDeleteTimeout,
 			TTLMinutes:       microvmTTL,

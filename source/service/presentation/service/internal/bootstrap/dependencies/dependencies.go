@@ -22,8 +22,8 @@ type Dependencies struct {
 // Close releases database and environments provider resources.
 func (d *Dependencies) Close() error {
 	var errs []error
-	if d.Infra.PodDriver != nil {
-		if c, ok := d.Infra.PodDriver.(interface{ Close() error }); ok {
+	if d.Infra.Ecosystem != nil {
+		if c, ok := d.Infra.Ecosystem.(interface{ Close() error }); ok {
 			if err := c.Close(); err != nil {
 				errs = append(errs, err)
 			}

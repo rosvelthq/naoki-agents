@@ -5,7 +5,7 @@ import (
 	"fmt"
 
 	"github.com/docker/docker/client"
-	"naokiagents/services/ecosystem/pod"
+	"naokiagents/services/ecosystem/internal/pod"
 )
 
 // dial constructs a Docker SDK client honoring DOCKER_HOST and any explicit

@@ -3,7 +3,7 @@ package docker
 import (
 	"time"
 
-	"naokiagents/services/ecosystem/pod"
+	"naokiagents/services/ecosystem/internal/pod"
 )
 
 // containerConfig is the adapter-local create payload (not a port type).

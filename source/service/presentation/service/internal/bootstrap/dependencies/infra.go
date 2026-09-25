@@ -13,7 +13,6 @@ import (
 	"naokiagents/service/core/ports/output"
 	"naokiagents/service/presentation/service/internal/bootstrap/llmregistry"
 	"naokiagents/services/ecosystem"
-	"naokiagents/services/ecosystem/pod"
 )
 
 // EcosystemService is the widest view of the Ecosystems service this host hands
@@ -30,16 +29,15 @@ type InfraDeps struct {
 	AuthProvider       output.AuthProvider
 	BillingProvider    output.BillingProvider
 	PermissionEnforcer output.PermissionEnforcer
-	PodDriver          pod.Driver
-	// Ecosystem is the driver seen through the Ecosystems service contract, plus
-	// the optional interfaces the bridge behind it implements.
+	// Ecosystem is the configured adapter seen through the Ecosystems service
+	// contract plus its optional interfaces.
 	//
 	// It is wider than ecosystem.Ecosystem because the host is the one place that
 	// hands the service out, and different consumers need different slices: the
 	// reaper needs Maintains, the tools host needs RunsTools, most callers need
 	// neither. Each declares its own narrow port and receives this. Whether an
 	// optional part actually works is still the Declaration's answer and not this
-	// type's — a bridge implements all three for every driver behind it.
+	// type's.
 	Ecosystem                    EcosystemService
 	EnvironmentRoutingReader     output.EnvironmentRoutingReader
 	VCSRegistry                  output.VCSProviderRegistry

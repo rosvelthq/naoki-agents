@@ -11,7 +11,7 @@ import (
 	"github.com/docker/docker/api/types/network"
 	"github.com/docker/docker/api/types/strslice"
 	dockererr "github.com/docker/docker/errdefs"
-	"naokiagents/services/ecosystem/pod"
+	"naokiagents/services/ecosystem/internal/pod"
 )
 
 // DefaultResourceNamePrefix is the Docker network/container name prefix used by

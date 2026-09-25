@@ -318,8 +318,32 @@ func (b *Builder) Publish(ctx context.Context, d output.Digest, fingerprint, tag
 			return "", errors.New("microvm imagebuilder publish: ecr tag missing after push")
 		}
 		imageRef = eref
-	} else if dig := digestFromImageRef(imageRef); dig == "" || dig == string(d) {
-		return "", errors.New("microvm imagebuilder publish: missing registry manifest digest (refusing build-local Image.Id)")
+	} else {
+		dig := digestFromImageRef(imageRef)
+		if dig == "" {
+			return "", errors.New("microvm imagebuilder publish: node returned a ref with no digest")
+		}
+		// Confirm with the registry instead of inferring from d.
+		//
+		// The old test was `dig == string(d)` — read the digest as a fallback to
+		// the build-local Image.Id whenever the two matched. On a daemon backed by
+		// the containerd image store they match by construction: there the image
+		// Id IS the manifest digest, not the config digest, so a correct answer
+		// was refused. Measured on docker 29 with the containerd snapshotter, and
+		// it contradicted this function's own comment two lines up.
+		//
+		// A HEAD against the tag settles it: either the registry serves that
+		// manifest or the push did not land, and that is the question the guard
+		// was reaching for.
+		ed, _, found, err := b.Exists(ctx, fingerprint)
+		if err != nil {
+			return "", fmt.Errorf("microvm imagebuilder publish: registry confirm: %w", err)
+		}
+		if !found || string(ed) != dig {
+			return "", fmt.Errorf(
+				"microvm imagebuilder publish: registry does not serve %s after push (found=%v, registry digest %q)",
+				dig, found, ed)
+		}
 	}
 
 	b.mu.Lock()

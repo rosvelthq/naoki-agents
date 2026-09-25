@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"naokiagents/services/ecosystem/pod"
+	"naokiagents/services/ecosystem/internal/pod"
 )
 
 // TestCopyPathAlive proves the candidate-environment handoff against a live
@@ -33,7 +33,7 @@ func TestCopyPathAlive(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 
-	provider, err := NewProvider(ctx, Config{})
+	provider, err := newProvider(ctx, Config{})
 	if err != nil {
 		t.Fatalf("dial docker: %v", err)
 	}

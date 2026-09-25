@@ -494,17 +494,23 @@ func writeDockerfile(dockerfilePath, contextDir string, img naokifile.Image) err
 		sb.WriteString("\n")
 	}
 	runs, _ := naokifile.FlattenRuns(img.Build, scopes)
-	for _, run := range runs {
-		sb.WriteString("RUN ")
-		sb.WriteString(dockerfileRun(run))
+	for i, run := range runs {
+		line, err := dockerfileRun(contextDir, i, run)
+		if err != nil {
+			return err
+		}
+		sb.WriteString(line)
 		sb.WriteString("\n")
 	}
 	// git is a worker-side runtime dependency (rev-parse, diff, push,
 	// agentic-loop git tools). Inject it transparently rather than
 	// forcing every NAOKIFILE to declare it. Idempotent: short-circuits
 	// when the NAOKIFILE already installed it.
-	sb.WriteString("RUN ")
-	sb.WriteString(dockerfileRun(ensureGitScript))
+	gitLine, err := dockerfileRun(contextDir, len(runs), ensureGitScript)
+	if err != nil {
+		return err
+	}
+	sb.WriteString(gitLine)
 	sb.WriteString("\n")
 	sb.WriteString("LABEL naoki.fp=\"content-hash\"\n")
 
@@ -548,38 +554,56 @@ func workDirFromDockerContext(dir string) string {
 	return strings.TrimSpace(string(raw))
 }
 
-// dockerfileRun writes one BUILD step as a Dockerfile instruction that hands
+// dockerfileRun renders one BUILD step as a Dockerfile instruction that hands
 // /bin/sh the exact bytes the step had, newlines included.
 //
-// A single-line step is written inline. A multi-line one becomes a heredoc,
-// because there is no way to fold it that preserves meaning:
+// A single-line step is written inline. A multi-line one is written to a file in
+// the build context and COPYed in, because there is no way to express it as one
+// RUN line that is safe on every builder:
 //
-//	"\n" → "\n" (literal)   collapses the script to one line and leaves `\n`
-//	                        text in it: /bin/sh reads `set -eux\nmkdir …`
+//	"\n" → "\n" (literal)   collapses the script and leaves `\n` text in it:
+//	                        /bin/sh reads `set -eux\nmkdir …` as one command
 //	"\n" → "\\\n"           Docker's continuation, which joins the lines with
 //	                        NOTHING: `set -eux` + `mkdir` becomes `set -euxmkdir`
 //	"\n" → ";\\\n"          breaks on any line that legitimately ends in `&`,
 //	                        and dockerd is started in the background with one
+//	RUN <<'EOT' … EOT       correct under BuildKit and SILENTLY EMPTY under the
+//	                        legacy builder, which runs `RUN <<'EOT'` as a command
+//	                        with an empty heredoc, skips the body and reports
+//	                        success. Measured on docker 29: the step vanishes and
+//	                        the build passes.
 //
-// The heredoc sidesteps all three: the body is copied verbatim.
+// That last one is why this writes a file. A step that does nothing while the
+// build goes green is worse than any build error.
 //
-// This matters because stage and production never fold anything. With
-// IMAGE_BUILD_IMPL=microvm the node runs each step as `/bin/sh -c "<step>"`
-// inside the build VM, so a NAOKIFILE with a `for … ; do … done` — acme-org's
-// acme-supabase starts dockerd and waits for it that way — works there and only
-// ever broke here. Now both paths see the same script.
-func dockerfileRun(s string) string {
+// stage and production never render a Dockerfile at all: with
+// IMAGE_BUILD_IMPL=microvm the node runs each step as `/bin/sh -c "<step>"` inside
+// the build VM. This builder is the only one that has to express those steps as
+// Dockerfile lines, which is why it is the only one that could ever have dropped
+// one.
+func dockerfileRun(contextDir string, index int, s string) (string, error) {
 	s = strings.TrimSpace(s)
 	if !strings.Contains(s, "\n") {
-		return s
+		return "RUN " + s, nil
 	}
-	delim := "NAOKIRUN"
-	for strings.Contains(s, delim) {
-		delim += "X"
+	name := fmt.Sprintf("naoki-step-%d.sh", index)
+	if err := os.WriteFile(filepath.Join(contextDir, name), []byte(s+"\n"), 0o644); err != nil {
+		return "", fmt.Errorf("localregistry Dockerfile: write %s: %w", name, err)
 	}
-	// Quoted delimiter: the body is not expanded by the builder, exactly as the
-	// node passes it through untouched.
-	return "<<'" + delim + "'\n" + s + "\n" + delim
+	// The script is not deleted afterwards, and both halves of that matter.
+	//
+	// COPY lands it as root:root, and /tmp is sticky in every mainstream base
+	// image, so a non-root USER cannot unlink it: `rm -f` suppresses "no such
+	// file" but not EPERM, and the RUN fails. Measured on alpine:3.20 with a
+	// USER — the step runs, then the build dies on the cleanup.
+	//
+	// Deleting it would not have hidden anything either. COPY is its own layer,
+	// so a later rm only writes a whiteout and the file stays in the published
+	// blob. That is the same exposure a single-line step already has, since its
+	// text sits in the image history.
+	//
+	// sh -e is not added: the step says what it wants.
+	return fmt.Sprintf("COPY %s /tmp/%s\nRUN sh /tmp/%s", name, name, name), nil
 }
 
 func stringifyCmd(cmd []string) string {

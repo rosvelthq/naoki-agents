@@ -11,8 +11,8 @@ import (
 	environmentmock "naokiagents/services/ecosystem/mock"
 )
 
-func TestBuildPodDriver_Empty(t *testing.T) {
-	rt, err := buildPodDriver(config.EnvironmentsConfig{}, "", "localhost")
+func TestBuildEcosystem_Empty(t *testing.T) {
+	rt, err := buildEcosystem(config.EnvironmentsConfig{}, "", "localhost")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -21,27 +21,27 @@ func TestBuildPodDriver_Empty(t *testing.T) {
 	}
 }
 
-func TestBuildPodDriver_Mock(t *testing.T) {
-	rt, err := buildPodDriver(config.EnvironmentsConfig{ProviderMode: "mock"}, "", "localhost")
+func TestBuildEcosystem_Mock(t *testing.T) {
+	rt, err := buildEcosystem(config.EnvironmentsConfig{ProviderMode: "mock"}, "", "localhost")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := rt.(*environmentmock.Provider); !ok {
+	if _, ok := rt.(*environmentmock.Adapter); !ok {
 		t.Fatalf("got %T", rt)
 	}
 }
 
-// Metal builds no legacy driver at all: the service is the driver.
-func TestBuildPodDriver_MicroVMBuildsNoLegacyDriver(t *testing.T) {
-	rt, err := buildPodDriver(config.EnvironmentsConfig{
+// Metal builds the remote service directly.
+func TestBuildEcosystem_MicroVMBuildsRemoteDriver(t *testing.T) {
+	rt, err := buildEcosystem(config.EnvironmentsConfig{
 		ProviderMode: "microvm",
 		MicroVM:      config.MicroVMConfig{NodeURL: "http://127.0.0.1:8090"},
 	}, "", "localhost")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rt != nil {
-		t.Fatalf("expected no pod driver for metal, got %T", rt)
+	if _, ok := rt.(*remote.Driver); !ok {
+		t.Fatalf("got %T, want *remote.Driver", rt)
 	}
 }
 
@@ -49,7 +49,7 @@ func TestBuildEcosystem_MicroVMIsTheRemoteDriver(t *testing.T) {
 	svc, err := buildEcosystem(config.EnvironmentsConfig{
 		ProviderMode: "microvm",
 		MicroVM:      config.MicroVMConfig{NodeURL: "http://127.0.0.1:8090"},
-	}, nil)
+	}, "", "localhost")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,41 +62,15 @@ func TestBuildEcosystem_MicroVMIsTheRemoteDriver(t *testing.T) {
 	}
 }
 
-// The rollback arm still builds the legacy driver and still wraps it in the
-// bridge, so a deployment can go back to it by config alone.
-func TestBuildEcosystem_MicroVMLegacyIsStillTheBridge(t *testing.T) {
-	cfg := config.EnvironmentsConfig{
-		ProviderMode: "microvm-legacy",
-		MicroVM:      config.MicroVMConfig{NodeURL: "http://127.0.0.1:8090"},
-	}
-	drv, err := buildPodDriver(cfg, "", "localhost")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if drv == nil {
-		t.Fatal("expected the legacy driver to be built for the rollback arm")
-	}
-	svc, err := buildEcosystem(cfg, drv)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := svc.(*remote.Driver); ok {
-		t.Fatal("rollback arm must not be the contract driver")
-	}
-	if got := svc.Declaration().Driver; got != "microvm" {
-		t.Fatalf("declaration driver = %q, want microvm", got)
-	}
-}
-
 func TestBuildEcosystem_MicroVMRequiresNodeURL(t *testing.T) {
-	_, err := buildEcosystem(config.EnvironmentsConfig{ProviderMode: "microvm"}, nil)
+	_, err := buildEcosystem(config.EnvironmentsConfig{ProviderMode: "microvm"}, "", "localhost")
 	if err == nil {
 		t.Fatal("expected missing node URL error")
 	}
 }
 
-func TestBuildPodDriver_Unsupported(t *testing.T) {
-	_, err := buildPodDriver(config.EnvironmentsConfig{ProviderMode: "podman"}, "", "localhost")
+func TestBuildEcosystem_Unsupported(t *testing.T) {
+	_, err := buildEcosystem(config.EnvironmentsConfig{ProviderMode: "podman"}, "", "localhost")
 	if err == nil {
 		t.Fatal("expected error")
 	}

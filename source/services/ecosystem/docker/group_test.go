@@ -6,7 +6,7 @@ import (
 	"sync"
 	"testing"
 
-	"naokiagents/services/ecosystem/pod"
+	"naokiagents/services/ecosystem/internal/pod"
 )
 
 func TestEcosystem_BootRejectedAfterDisconnect(t *testing.T) {

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"naokiagents/services/ecosystem/pod"
+	"naokiagents/services/ecosystem/internal/pod"
 )
 
 func TestRuntime_StartUnknownContainer(t *testing.T) {

@@ -14,7 +14,7 @@
 // needs where it uses it. So it sits beside interfaces/, outside the library
 // scope, with exactly one dependency.
 //
-// It exists because of a measurement taken when services/ecosystem/pod was
+// It exists because of a measurement taken when the legacy in-process port was
 // imported by 127 files. Outside the drivers themselves, 99 — and they were not
 // 99 consumers of the same thing:
 //

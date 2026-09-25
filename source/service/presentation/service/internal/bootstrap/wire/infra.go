@@ -139,14 +139,7 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 		d.Infra.LLMRegistry = llmregistry.NewFromEnv(d.Infra.LLMPricing)
 	}
 
-	podDriver, err := buildPodDriver(cfg.Environments, cfg.Jobs.Eval.Image, cfg.Application.EnvironmentDomain)
-	if err != nil {
-		_ = db.Close()
-		return nil, err
-	}
-	d.Infra.PodDriver = podDriver
-
-	ecosystemSvc, err := buildEcosystem(cfg.Environments, podDriver)
+	ecosystemSvc, err := buildEcosystem(cfg.Environments, cfg.Jobs.Eval.Image, cfg.Application.EnvironmentDomain)
 	if err != nil {
 		_ = db.Close()
 		return nil, err

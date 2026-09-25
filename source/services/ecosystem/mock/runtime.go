@@ -15,7 +15,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	"naokiagents/services/ecosystem/pod"
+	ecosystemcontract "naokiagents/services/ecosystem"
+	"naokiagents/services/ecosystem/internal/pod"
 )
 
 // Runtime is an in-memory execution backend for [Provider] and unit tests.
@@ -26,7 +27,7 @@ type Runtime struct {
 	seq        atomic.Uint64
 
 	// ExecFunc scripts Exec results. When nil, Exec returns a zero exit with empty pod.
-	ExecFunc func(id string, cmd []string) (pod.ExecResult, error)
+	ExecFunc func(id string, cmd []string) (ecosystemcontract.ExecResult, error)
 	// FailOn injects errors for operation names: Create, Start, Stop, Remove, Exec, Logs.
 	FailOn map[string]error
 

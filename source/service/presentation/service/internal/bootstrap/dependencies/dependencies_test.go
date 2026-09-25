@@ -10,7 +10,7 @@ import (
 )
 
 type closeFailProvider struct {
-	*environmentmock.Provider
+	*environmentmock.Adapter
 }
 
 func (c *closeFailProvider) Close() error {
@@ -25,12 +25,16 @@ func TestDependencies_CloseNilDeps(t *testing.T) {
 }
 
 func TestDependencies_CloseJoinsRuntimeError(t *testing.T) {
+	adapter, err := environmentmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
 	d := &dependencies.Dependencies{
 		Infra: dependencies.InfraDeps{
-			PodDriver: &closeFailProvider{Provider: environmentmock.NewProvider()},
+			Ecosystem: &closeFailProvider{Adapter: adapter},
 		},
 	}
-	err := d.Close()
+	err = d.Close()
 	if err == nil {
 		t.Fatal("expected error")
 	}

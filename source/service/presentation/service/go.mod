@@ -85,9 +85,7 @@ require (
 	naokiagents/service/infrastructure/postgresql v0.0.0
 	naokiagents/services/ecosystem v0.0.0
 	naokiagents/services/ecosystem/docker v0.0.0
-	naokiagents/services/ecosystem/microvm v0.0.0
 	naokiagents/services/ecosystem/mock v0.0.0
-	naokiagents/services/ecosystem/podbridge v0.0.0-00010101000000-000000000000
 )
 
 require (
@@ -253,9 +251,7 @@ replace (
 	naokiagents/service/infrastructure/retry => ../../infrastructure/retry
 	naokiagents/services/ecosystem => ../../../services/ecosystem
 	naokiagents/services/ecosystem/docker => ../../../services/ecosystem/docker
-	naokiagents/services/ecosystem/microvm => ../../../services/ecosystem/microvm
 	naokiagents/services/ecosystem/mock => ../../../services/ecosystem/mock
-	naokiagents/services/ecosystem/podbridge => ../../../services/ecosystem/podbridge
 )
 
 replace naokiagents/service/adapters/repositories/templaterepository/postgresql => ../../adapters/repositories/templaterepository/postgresql

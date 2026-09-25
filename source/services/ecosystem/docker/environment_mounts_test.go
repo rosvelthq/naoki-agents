@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"naokiagents/services/ecosystem/pod"
+	"naokiagents/services/ecosystem/internal/pod"
 )
 
 func TestApplyEnvironmentHostBindMounts(t *testing.T) {

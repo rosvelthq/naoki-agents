@@ -5,7 +5,7 @@ import "net/http"
 // The types in this file are the nknode protocol, field for field and tag for
 // tag as it is spoken today between the control plane and nknode. They live
 // here so that there is exactly one definition: before this package they were
-// unexported in source/services/ecosystem/microvm/client.go with a
+// unexported in the legacy nknode client, now deleted, with a
 // second copy inside source/metalnode.
 //
 // The Go names use this package's vocabulary (ecosystem, unit) and the JSON

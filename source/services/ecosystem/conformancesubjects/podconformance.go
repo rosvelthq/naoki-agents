@@ -1,12 +1,11 @@
-// Package podconformance builds conformance subjects for the legacy pod
-// drivers, so the suite in services/ecosystem/conformance can run against the
+// Package podconformance builds conformance subjects for the in-process
+// adapters, so the suite in services/ecosystem/conformance can run against the
 // real thing instead of a fake.
 //
 // It exists as its own module for one reason: a subject has to construct a real
 // driver, so this is the only place in the tree that depends on docker's SDK,
-// the AWS client and the nknode client at once. Keeping that in podbridge would
-// put three substrates into the go.mod of a package whose whole job is to have
-// no substrate.
+// the AWS client and the nknode client at once. Keeping it here avoids putting
+// substrates into the go.mod of the contract package.
 //
 // Every factory answers "not available here" the way the suite asks for it — a
 // nil Ecosystem and a nil error — so a machine without docker, or without a
@@ -15,15 +14,14 @@ package podconformance
 
 import (
 	"context"
+	"errors"
 	"os"
 	"strings"
 
 	"naokiagents/services/ecosystem"
 	"naokiagents/services/ecosystem/conformance"
 	"naokiagents/services/ecosystem/docker"
-	"naokiagents/services/ecosystem/microvm"
 	"naokiagents/services/ecosystem/mock"
-	"naokiagents/services/ecosystem/podbridge"
 )
 
 // DefaultImage is what the subjects boot when NAOKI_CONFORMANCE_IMAGE is unset.
@@ -41,78 +39,47 @@ func Image() string {
 }
 
 // Mock is the subject that needs nothing. It is not a substitute for a real
-// driver — it proves the bridge and the declaration agree, and it is the one
+// driver — it proves the adapter and the declaration agree, and it is the one
 // subject that runs on a machine with no docker and no node.
 func Mock() conformance.Subject {
 	return conformance.Subject{
-		Name:  "mock/podbridge",
+		Name:  "mock",
 		Image: Image(),
 		Argv:  []string{"/bin/true"},
 		New: func(context.Context) (ecosystem.Ecosystem, func(), error) {
-			driver := mock.NewProvider()
-			bridge, err := podbridge.New(driver, podbridge.Mock)
+			adapter, err := mock.New()
 			if err != nil {
 				return nil, nil, err
 			}
-			return bridge, func() { _ = driver.Close() }, nil
+			return adapter, func() { _ = adapter.Close() }, nil
 		},
 	}
 }
 
-// Docker is the subject that needs a running daemon. NewProvider dials it, so a
+// Docker is the subject that needs a running daemon. New dials it, so a
 // machine without docker fails there and the subject reports unavailable rather
 // than failing the suite: "no docker here" is not a conformance verdict.
 func Docker() conformance.Subject {
 	return conformance.Subject{
-		Name:  "docker/podbridge",
+		Name:  "docker",
 		Image: Image(),
 		Argv:  []string{"/bin/true"},
 		New: func(ctx context.Context) (ecosystem.Ecosystem, func(), error) {
-			driver, err := docker.NewProvider(ctx, docker.Config{
+			adapter, err := docker.New(ctx, docker.Config{
 				ResourceNamePrefix: "nkconf-",
 				Labels:             map[string]string{"naoki.phase": "conformance"},
 			})
-			if err != nil {
+			if errors.Is(err, docker.ErrUnavailable) {
+				// No daemon here. That is not a conformance verdict.
 				return nil, nil, nil
 			}
-			bridge, buildErr := podbridge.New(driver, podbridge.Docker)
-			if buildErr != nil {
-				_ = driver.Close()
-				return nil, nil, buildErr
-			}
-			return bridge, func() { _ = driver.Close() }, nil
-		},
-	}
-}
-
-// MicroVM is the subject for the legacy nknode client, and it is the one worth
-// running for a reason that has nothing to do with the legacy driver's own
-// quality: services/ecosystem/remote speaks the same protocol to the same node.
-// Pointing both at one node through one suite is how "the new driver is a
-// faithful replacement" stops being an assertion.
-//
-// It needs a node. NAOKI_CONFORMANCE_NKNODE names it, and without that the
-// subject reports unavailable.
-func MicroVM() conformance.Subject {
-	return conformance.Subject{
-		Name:  "microvm/podbridge",
-		Image: Image(),
-		Argv:  []string{"/bin/true"},
-		New: func(context.Context) (ecosystem.Ecosystem, func(), error) {
-			url := strings.TrimSpace(os.Getenv("NAOKI_CONFORMANCE_NKNODE"))
-			if url == "" {
-				return nil, nil, nil
-			}
-			driver, err := microvm.NewProvider(microvm.Config{NodeURL: url})
 			if err != nil {
+				// Anything else — a declaration the bridge refuses, say — is a
+				// defect, and reporting it as unavailable would make the suite go
+				// green on exactly the kind of bug it exists to catch.
 				return nil, nil, err
 			}
-			bridge, buildErr := podbridge.New(driver, podbridge.MicroVM)
-			if buildErr != nil {
-				_ = driver.Close()
-				return nil, nil, buildErr
-			}
-			return bridge, func() { _ = driver.Close() }, nil
+			return adapter, func() { _ = adapter.Close() }, nil
 		},
 	}
 }

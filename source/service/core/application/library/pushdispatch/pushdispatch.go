@@ -42,7 +42,7 @@ func (q *GitHubPushQueue) Dispatch(ctx context.Context, cmd push.Command) error 
 
 // StartPushWorker processes GitHub push commands until ctx is cancelled.
 //
-// It took a pod.Driver it never used — the body was a literal `_ = provider` — held
+// It took a legacy driver it never used — the body was a literal `_ = provider` — held
 // for isolation work that a later ticket would add. The parameter is gone rather than
 // retyped: whatever that work needs, it will name then, and a dependency nothing calls
 // is not a head start on it. It is the last thing in this library naming the driver.

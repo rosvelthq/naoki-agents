@@ -26,12 +26,3 @@ func TestDocker(t *testing.T) {
 	defer cancel()
 	conformance.Run(ctx, t, podconformance.Docker())
 }
-
-// TestMicroVM runs the suite against a real nknode through the legacy client.
-// It boots a microVM, so it is gated on NAOKI_CONFORMANCE_NKNODE and reports
-// nothing without it.
-func TestMicroVM(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
-	defer cancel()
-	conformance.Run(ctx, t, podconformance.MicroVM())
-}

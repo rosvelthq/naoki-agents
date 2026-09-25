@@ -1,10 +1,10 @@
-package podbridge
+package bridge
 
 import (
 	"errors"
 
 	"naokiagents/services/ecosystem"
-	"naokiagents/services/ecosystem/pod"
+	"naokiagents/services/ecosystem/internal/pod"
 )
 
 // mapErr classifies a driver error using the sentinels that are the only

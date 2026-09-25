@@ -4,12 +4,12 @@ import (
 	"context"
 	"testing"
 
-	"naokiagents/services/ecosystem/pod"
+	"naokiagents/services/ecosystem/internal/pod"
 )
 
 func TestMockEnvironment_StatusAfterDisconnect(t *testing.T) {
 	rt := &Runtime{}
-	g := NewEcosystem(rt)
+	g := newEcosystem(rt, "")
 	env, err := g.Boot(context.Background(), "ws", pod.Spec{
 		Image:   "img",
 		NetMode: pod.NetNone,

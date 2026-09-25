@@ -1,4 +1,4 @@
-package podbridge
+package bridge
 
 import (
 	"context"
@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"naokiagents/services/ecosystem"
-	"naokiagents/services/ecosystem/pod"
+	"naokiagents/services/ecosystem/internal/pod"
 )
 
 func TestNewRejectsInvalidInputsAndUnrepresentableDeclarations(t *testing.T) {
@@ -859,30 +859,6 @@ func (p *fakeToolPod) RunTool(context.Context, string, json.RawMessage) (pod.Too
 	p.driver.mu.Lock()
 	defer p.driver.mu.Unlock()
 	return p.driver.toolResult, p.driver.toolErr
-}
-
-// TestShippedDeclarationsAreUsable: the four declarations this package ships
-// are data, and data goes stale. A declaration that New refuses, or that names
-// a capability twice, or that has no driver name, would only be discovered the
-// next time somebody wired that driver, which could be months.
-func TestShippedDeclarationsAreUsable(t *testing.T) {
-	for _, decl := range []ecosystem.Declaration{Docker, MicroVM, Mock} {
-		t.Run(decl.Driver, func(t *testing.T) {
-			if _, err := New(&fakeDriver{}, decl); err != nil {
-				t.Fatalf("New() error = %v", err)
-			}
-			seen := make(map[ecosystem.Capability]bool, len(decl.Capabilities))
-			for _, capability := range decl.Capabilities {
-				if capability == "" {
-					t.Error("declares an empty capability")
-				}
-				if seen[capability] {
-					t.Errorf("declares %q twice", capability)
-				}
-				seen[capability] = true
-			}
-		})
-	}
 }
 
 // TestStableRefsUseTheNameAndStopClaimingIncarnations is the addressing the

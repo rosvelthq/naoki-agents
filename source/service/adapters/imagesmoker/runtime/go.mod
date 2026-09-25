@@ -8,7 +8,6 @@ require (
 	naokiagents/service/core/ports v0.0.0
 	naokiagents/services/ecosystem v0.0.0
 	naokiagents/services/ecosystem/mock v0.0.0
-	naokiagents/services/ecosystem/podbridge v0.0.0-00010101000000-000000000000
 )
 
 replace (
@@ -19,7 +18,5 @@ replace (
 )
 
 replace naokiagents/services/ecosystem => ../../../../services/ecosystem
-
-replace naokiagents/services/ecosystem/podbridge => ../../../../services/ecosystem/podbridge
 
 replace naokiagents/service/core/application/services/currentorganization => ../../../core/application/services/currentorganization

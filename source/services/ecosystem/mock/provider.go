@@ -6,7 +6,7 @@ import (
 	"strings"
 	"sync"
 
-	"naokiagents/services/ecosystem/pod"
+	"naokiagents/services/ecosystem/internal/pod"
 )
 
 // Provider implements [pod.Driver] in memory.
@@ -15,11 +15,6 @@ type Provider struct {
 }
 
 var _ pod.Driver = (*Provider)(nil)
-
-// NewProvider returns an in-memory provider.
-func NewProvider() *Provider {
-	return &Provider{rt: &Runtime{}}
-}
 
 func (p *Provider) NewEcosystem(id pod.EcosystemID) pod.Ecosystem {
 	return newEcosystem(p.rt, id)
@@ -241,10 +236,4 @@ func specToCreate(spec pod.Spec, ecosystemID string) createConfig {
 		Env: spec.Variables, WorkingDir: spec.WorkingDir, Resources: spec.Resources,
 		NetworkMode: spec.NetMode, Labels: spec.Labels, JobID: ecosystemID,
 	}
-}
-
-// NewEcosystem keeps tests that still construct groups directly.
-// Deprecated: use Provider.NewEcosystem.
-func NewEcosystem(rt *Runtime) pod.Ecosystem {
-	return newEcosystem(rt, "")
 }

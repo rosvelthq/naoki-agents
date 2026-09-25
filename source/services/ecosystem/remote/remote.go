@@ -17,13 +17,7 @@ import (
 	"naokiagents/services/ecosystem/internal/transport"
 )
 
-// Doer is the one thing Driver needs from an HTTP client.
-type Doer interface {
-	Do(req *http.Request) (*http.Response, error)
-}
-
 type config struct {
-	doer             Doer
 	provisionTimeout time.Duration
 	requestTimeout   time.Duration
 	destroyTimeout   time.Duration
@@ -34,15 +28,6 @@ type config struct {
 
 // Option configures a remote ecosystem driver.
 type Option func(*config)
-
-// WithDoer replaces the default client. Give it one with a timeout.
-func WithDoer(d Doer) Option {
-	return func(c *config) {
-		if d != nil {
-			c.doer = d
-		}
-	}
-}
 
 // WithProvisionTimeout bounds Provision, which boots machines and takes far
 // longer than every other call. Zero leaves it to the context alone.
@@ -120,7 +105,10 @@ func New(baseURL string, opts ...Option) (*Driver, error) {
 		opt(&config)
 	}
 	return &Driver{
-		client:           transport.New(config.doer),
+		// No injection point on purpose: the tests drive this against an
+		// httptest server over real HTTP, which exercises the transport instead of
+		// replacing it. The client this builds is described in transport.New.
+		client:           transport.New(nil),
 		baseURL:          trimmed,
 		provisionTimeout: config.provisionTimeout,
 		requestTimeout:   config.requestTimeout,
@@ -128,6 +116,7 @@ func New(baseURL string, opts ...Option) (*Driver, error) {
 		ttlMinutes:       config.ttlMinutes,
 		pullHost:         config.pullHost,
 		pullRepo:         config.pullRepo,
+		decl:             effectiveDeclaration(config.ttlMinutes),
 	}, nil
 }
 
@@ -160,6 +149,12 @@ type Driver struct {
 	ttlMinutes       int
 	pullHost         string
 	pullRepo         string
+
+	// decl is what this driver actually honours, given its configuration. Every
+	// Require below reads it rather than the package-level declaration: a gate
+	// that checked a capability the adapter does not report would accept what
+	// the declaration says it refuses.
+	decl ecosystem.Declaration
 }
 
 // pullRef qualifies a bare sha256 digest against the configured registry base.
@@ -233,7 +228,32 @@ var remoteDeclaration = ecosystem.Declaration{
 }
 
 // Declaration reports what this driver honours.
-func (r *Driver) Declaration() ecosystem.Declaration { return remoteDeclaration }
+//
+// CapTTL drops out when a fixed TTL is configured, and that is not a detail: the
+// contract defines CapTTL as "honours Spec.TTL", so a driver that replaces the
+// caller's value must not claim it. Declaring it anyway is the exact failure this
+// whole contract exists to remove — a capability that reads as supported and
+// silently does something else. The conformance suite would not have caught it
+// either: its CapTTL probe checks that a spec carrying a TTL is accepted, not
+// that the number survives.
+func (r *Driver) Declaration() ecosystem.Declaration { return r.decl }
+
+// effectiveDeclaration drops CapTTL when a fixed TTL is configured. The contract
+// defines CapTTL as "honours Spec.TTL", and a driver that replaces the caller's
+// value does not.
+func effectiveDeclaration(ttlMinutes int) ecosystem.Declaration {
+	if ttlMinutes <= 0 {
+		return remoteDeclaration
+	}
+	decl := remoteDeclaration
+	decl.Capabilities = make([]ecosystem.Capability, 0, len(remoteDeclaration.Capabilities))
+	for _, c := range remoteDeclaration.Capabilities {
+		if c != ecosystem.CapTTL {
+			decl.Capabilities = append(decl.Capabilities, c)
+		}
+	}
+	return decl
+}
 
 // Provision brings up every unit in spec under spec.Name.
 //
@@ -450,17 +470,17 @@ func (r *Driver) RunTool(ctx context.Context, ref ecosystem.UnitRef, name string
 // method set.
 func (r *Driver) List(context.Context, map[string]string) ([]ecosystem.Listed, error) {
 	const op = "List"
-	return nil, remoteDeclaration.Require(ecosystem.CapMaintenance, op)
+	return nil, r.decl.Require(ecosystem.CapMaintenance, op)
 }
 
 func (r *Driver) Remove(context.Context, ecosystem.UnitRef) error {
 	const op = "Remove"
-	return remoteDeclaration.Require(ecosystem.CapMaintenance, op)
+	return r.decl.Require(ecosystem.CapMaintenance, op)
 }
 
 func (r *Driver) PruneOrphanNets(context.Context) error {
 	const op = "PruneOrphanNets"
-	return remoteDeclaration.Require(ecosystem.CapMaintenance, op)
+	return r.decl.Require(ecosystem.CapMaintenance, op)
 }
 
 // provisionRequest translates a Spec, refusing everything this protocol cannot
@@ -475,7 +495,7 @@ func (r *Driver) provisionRequest(spec ecosystem.Spec) (ecosystem.WireProvisionR
 		return ecosystem.WireProvisionRequest{}, ecosystem.Errorf(ecosystem.CodeInvalid, op, "spec has no units")
 	}
 	if len(spec.Labels) > 0 {
-		if err := remoteDeclaration.Require(ecosystem.CapLabels, op); err != nil {
+		if err := r.decl.Require(ecosystem.CapLabels, op); err != nil {
 			return ecosystem.WireProvisionRequest{}, err
 		}
 	}
@@ -484,6 +504,16 @@ func (r *Driver) provisionRequest(spec ecosystem.Spec) (ecosystem.WireProvisionR
 		return ecosystem.WireProvisionRequest{}, err
 	}
 	if r.ttlMinutes > 0 {
+		// The declaration drops CapTTL in this configuration, and the contract says
+		// an undeclared capability is refused rather than dropped — "a capability
+		// that is silently dropped is worse than one that is missing", in the
+		// conformance suite's own words. So a caller that states a TTL is told no
+		// instead of being handed a different number without being told.
+		if spec.TTL != 0 {
+			if err := r.decl.Require(ecosystem.CapTTL, op); err != nil {
+				return ecosystem.WireProvisionRequest{}, err
+			}
+		}
 		minutes = r.ttlMinutes
 	}
 
@@ -517,26 +547,26 @@ func (r *Driver) unitSpec(op string, unit ecosystem.Unit) (ecosystem.WireUnitSpe
 	switch unit.Net {
 	case ecosystem.NetBridge:
 	case ecosystem.NetNone:
-		if err := remoteDeclaration.Require(ecosystem.CapNoNet, op); err != nil {
+		if err := r.decl.Require(ecosystem.CapNoNet, op); err != nil {
 			return ecosystem.WireUnitSpec{}, err
 		}
 	case ecosystem.NetHost:
-		if err := remoteDeclaration.Require(ecosystem.CapHostNet, op); err != nil {
+		if err := r.decl.Require(ecosystem.CapHostNet, op); err != nil {
 			return ecosystem.WireUnitSpec{}, err
 		}
 	}
 	if len(unit.Aliases) > 0 {
-		if err := remoteDeclaration.Require(ecosystem.CapAliases, op); err != nil {
+		if err := r.decl.Require(ecosystem.CapAliases, op); err != nil {
 			return ecosystem.WireUnitSpec{}, err
 		}
 	}
 	if len(unit.Command) > 0 || strings.TrimSpace(unit.WorkingDir) != "" {
-		if err := remoteDeclaration.Require(ecosystem.CapBootCommand, op); err != nil {
+		if err := r.decl.Require(ecosystem.CapBootCommand, op); err != nil {
 			return ecosystem.WireUnitSpec{}, err
 		}
 	}
 	if len(unit.Labels) > 0 {
-		if err := remoteDeclaration.Require(ecosystem.CapLabels, op); err != nil {
+		if err := r.decl.Require(ecosystem.CapLabels, op); err != nil {
 			return ecosystem.WireUnitSpec{}, err
 		}
 	}
@@ -547,7 +577,7 @@ func (r *Driver) unitSpec(op string, unit ecosystem.Unit) (ecosystem.WireUnitSpe
 			return ecosystem.WireUnitSpec{}, ecosystem.Errorf(ecosystem.CodeInvalid, op, "unit %q declares port 0", unit.Name)
 		}
 		if p.PublishedPort != 0 {
-			if err := remoteDeclaration.Require(ecosystem.CapFixedPublishedPorts, op); err != nil {
+			if err := r.decl.Require(ecosystem.CapFixedPublishedPorts, op); err != nil {
 				return ecosystem.WireUnitSpec{}, err
 			}
 		}
@@ -557,7 +587,7 @@ func (r *Driver) unitSpec(op string, unit ecosystem.Unit) (ecosystem.WireUnitSpe
 	mounts := make([]ecosystem.WireMount, 0, len(unit.Mounts))
 	for _, m := range unit.Mounts {
 		if strings.TrimSpace(m.HostPath) != "" {
-			if err := remoteDeclaration.Require(ecosystem.CapHostMounts, op); err != nil {
+			if err := r.decl.Require(ecosystem.CapHostMounts, op); err != nil {
 				return ecosystem.WireUnitSpec{}, err
 			}
 		}
@@ -567,7 +597,7 @@ func (r *Driver) unitSpec(op string, unit ecosystem.Unit) (ecosystem.WireUnitSpe
 		mounts = append(mounts, ecosystem.WireMount{Path: m.Path, Ephemeral: m.Ephemeral, ReadOnly: m.ReadOnly})
 	}
 
-	cpu, memory, disk, err := limits(op, unit)
+	cpu, memory, disk, err := r.limits(op, unit)
 	if err != nil {
 		return ecosystem.WireUnitSpec{}, err
 	}
@@ -591,7 +621,7 @@ func (r *Driver) unitSpec(op string, unit ecosystem.Unit) (ecosystem.WireUnitSpe
 // silently round. The node truncates memory to whole MiB and cores to whole
 // integers, so a value that is not already whole becomes less than was asked
 // for, and nothing in the response says so.
-func limits(op string, unit ecosystem.Unit) (cpu, memory, disk int, err error) {
+func (r *Driver) limits(op string, unit ecosystem.Unit) (cpu, memory, disk int, err error) {
 	l := unit.Limits
 	if l.CPUMillis < 0 || l.MemoryMiB < 0 || l.DiskMiB < 0 {
 		return 0, 0, 0, ecosystem.Errorf(ecosystem.CodeInvalid, op,
@@ -602,7 +632,7 @@ func limits(op string, unit ecosystem.Unit) (cpu, memory, disk int, err error) {
 			// Not CodeInvalid: docker serves this spec exactly. What is missing
 			// is a capability, and saying so tells the caller another driver
 			// would do it.
-			if err := remoteDeclaration.Require(ecosystem.CapFractionalCPU, op); err != nil {
+			if err := r.decl.Require(ecosystem.CapFractionalCPU, op); err != nil {
 				return 0, 0, 0, ecosystem.Errorf(ecosystem.CodeUnsupported, op,
 					"unit %q asks for %dm of CPU: this driver's number is a count of whole "+
 						"virtual CPUs, so a fraction has no meaning and it will not round",

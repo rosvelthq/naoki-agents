@@ -18,7 +18,7 @@ import (
 	"github.com/docker/docker/client"
 	"github.com/docker/docker/pkg/stdcopy"
 	"github.com/docker/go-connections/nat"
-	"naokiagents/services/ecosystem/pod"
+	"naokiagents/services/ecosystem/internal/pod"
 )
 
 // Runtime is a Docker-daemon-backed execution backend for [Provider].
@@ -27,8 +27,8 @@ type Runtime struct {
 	cfg Config
 }
 
-// New returns [pod.ErrDriverUnavailable] (wrapped) when the daemon is unreachable.
-func New(ctx context.Context, cfg Config) (*Runtime, error) {
+// newRuntime returns [pod.ErrDriverUnavailable] (wrapped) when the daemon is unreachable.
+func newRuntime(ctx context.Context, cfg Config) (*Runtime, error) {
 	cfg = cfg.withDefaults()
 	cli, err := dial(ctx, cfg)
 	if err != nil {

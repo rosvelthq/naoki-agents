@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"naokiagents/services/ecosystem/pod"
+	"naokiagents/services/ecosystem/internal/pod"
 )
 
 const dockerDesktopServiceName = "jobs"
@@ -26,8 +26,8 @@ var _ pod.Ecosystem = (*Ecosystem)(nil)
 
 func (g *Ecosystem) ID() pod.EcosystemID { return g.id }
 
-// NewEcosystem returns a session-scoped group over rt.
-func NewEcosystem(rt *Runtime, id pod.EcosystemID) *Ecosystem {
+// newEcosystem returns a session-scoped group over rt.
+func newEcosystem(rt *Runtime, id pod.EcosystemID) *Ecosystem {
 	return &Ecosystem{
 		rt:    rt,
 		id:    id,

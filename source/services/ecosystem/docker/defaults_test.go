@@ -1,7 +1,7 @@
 package docker
 
 import (
-	"naokiagents/services/ecosystem/pod"
+	"naokiagents/services/ecosystem/internal/pod"
 	"testing"
 )
 

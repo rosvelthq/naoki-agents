@@ -7,17 +7,13 @@ replace (
 	naokiagents/service/core/ports => ../../../service/core/ports
 	naokiagents/services/ecosystem => ..
 	naokiagents/services/ecosystem/docker => ../docker
-	naokiagents/services/ecosystem/microvm => ../microvm
 	naokiagents/services/ecosystem/mock => ../mock
-	naokiagents/services/ecosystem/podbridge => ../podbridge
 )
 
 require (
 	naokiagents/services/ecosystem v0.0.0
 	naokiagents/services/ecosystem/docker v0.0.0-00010101000000-000000000000
-	naokiagents/services/ecosystem/microvm v0.0.0-00010101000000-000000000000
 	naokiagents/services/ecosystem/mock v0.0.0-00010101000000-000000000000
-	naokiagents/services/ecosystem/podbridge v0.0.0-00010101000000-000000000000
 )
 
 require (

@@ -1,6 +1,6 @@
-// Package podbridge adapts the legacy in-process pod driver to the ecosystem
+// Package bridge adapts the legacy in-process pod driver to the ecosystem
 // service contract while the two trees coexist during migration.
-package podbridge
+package bridge
 
 import (
 	"context"
@@ -14,7 +14,7 @@ import (
 	"sync"
 
 	"naokiagents/services/ecosystem"
-	"naokiagents/services/ecosystem/pod"
+	"naokiagents/services/ecosystem/internal/pod"
 )
 
 const bytesPerMiB = 1024 * 1024

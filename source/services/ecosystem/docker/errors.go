@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	dockererr "github.com/docker/docker/errdefs"
-	"naokiagents/services/ecosystem/pod"
+	"naokiagents/services/ecosystem/internal/pod"
 )
 
 // translateError maps a Docker SDK error to a port-level sentinel where the

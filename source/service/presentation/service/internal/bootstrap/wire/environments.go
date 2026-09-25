@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"strings"
-	"time"
 
 	"naokiagents/service/presentation/service/internal/bootstrap/config"
 	"naokiagents/service/presentation/service/internal/bootstrap/env"
@@ -16,58 +15,7 @@ import (
 	imagebuildermicrovm "naokiagents/service/adapters/imagebuilder/microvm"
 	"naokiagents/service/core/ports/output"
 	dockerruntime "naokiagents/services/ecosystem/docker"
-	environmentmicrovm "naokiagents/services/ecosystem/microvm"
-	environmentmock "naokiagents/services/ecosystem/mock"
-	"naokiagents/services/ecosystem/pod"
 )
-
-func buildPodDriver(envCfg config.EnvironmentsConfig, defaultWorkspaceImage, environmentDomain string) (pod.Driver, error) {
-	switch strings.TrimSpace(strings.ToLower(envCfg.ProviderMode)) {
-	case "":
-		return nil, nil
-	case "docker":
-		mountDaemonSocket := env.GetBool("INTERNAL:ENVIRONMENT:MOUNT_DOCKER_SOCKET").Default(false)
-		if mountDaemonSocket {
-			if err := guardEnvironmentDaemonSocketMount(environmentDomain); err != nil {
-				return nil, err
-			}
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-		defer cancel()
-		p, err := dockerruntime.NewProvider(ctx, dockerProviderConfig(envCfg, defaultWorkspaceImage, mountDaemonSocket))
-		if err != nil {
-			return nil, fmt.Errorf("docker environments provider: %w", err)
-		}
-		return p, nil
-	case "mock":
-		return environmentmock.NewProvider(), nil
-	case "microvm":
-		// Metal has no legacy driver any more: buildEcosystem builds
-		// services/ecosystem/remote against the same node and hands it out as the
-		// service itself. Nothing here to construct, and nothing to Close.
-		return nil, nil
-	case "microvm-legacy":
-		// The rollback arm. See buildEcosystem: this exists until prod has run on
-		// the contract driver, and goes away with the legacy package.
-		host, repo := microvmPullRefBase(envCfg.OCI)
-		provider, err := environmentmicrovm.NewProvider(environmentmicrovm.Config{
-			NodeURL:             envCfg.MicroVM.NodeURL,
-			RequestTimeout:      envCfg.MicroVM.RequestTimeout,
-			PollInterval:        envCfg.MicroVM.PollInterval,
-			ProvisionTimeout:    envCfg.MicroVM.ProvisionTimeout,
-			DeleteTimeout:       envCfg.MicroVM.DeleteTimeout,
-			TTLMinutes:          envCfg.MicroVM.TTLMinutes,
-			OCIPullRegistryHost: host,
-			OCIPullRepository:   repo,
-		})
-		if err != nil {
-			return nil, fmt.Errorf("microvm environments provider: %w", err)
-		}
-		return provider, nil
-	default:
-		return nil, fmt.Errorf("unsupported INTERNAL__POD__DRIVER %q (want docker, microvm, microvm-legacy, mock, or empty)", envCfg.ProviderMode)
-	}
-}
 
 // guardEnvironmentDaemonSocketMount fails bootstrap when the docker.sock bind is
 // enabled outside local development. A read-only bind does not limit the Docker API:

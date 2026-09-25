@@ -308,7 +308,7 @@ type RegisterDeps struct {
 	MCPOAuthRedirectURI string
 
 	// Ecosystem is the configured driver through the Ecosystems service contract.
-	// The pod.Driver that used to sit beside it was retired here when the last
+	// The legacy driver that used to sit beside it was retired here when the last
 	// consumer moved: nothing this package registers names the legacy port now.
 	Ecosystem                     ecosystem.Ecosystem
 	EnvironmentDomain             string

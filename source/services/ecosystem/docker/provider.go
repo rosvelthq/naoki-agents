@@ -3,7 +3,7 @@ package docker
 import (
 	"context"
 
-	"naokiagents/services/ecosystem/pod"
+	"naokiagents/services/ecosystem/internal/pod"
 )
 
 // Provider implements [pod.Driver] against the Docker daemon.
@@ -13,9 +13,9 @@ type Provider struct {
 
 var _ pod.Driver = (*Provider)(nil)
 
-// NewProvider dials Docker and returns a provider.
-func NewProvider(ctx context.Context, cfg Config) (*Provider, error) {
-	rt, err := New(ctx, cfg)
+// newProvider dials Docker and returns a provider.
+func newProvider(ctx context.Context, cfg Config) (*Provider, error) {
+	rt, err := newRuntime(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -23,7 +23,7 @@ func NewProvider(ctx context.Context, cfg Config) (*Provider, error) {
 }
 
 func (p *Provider) NewEcosystem(id pod.EcosystemID) pod.Ecosystem {
-	return NewEcosystem(p.rt, id)
+	return newEcosystem(p.rt, id)
 }
 
 func (p *Provider) List(ctx context.Context, selector map[string]string) ([]pod.Listed, error) {

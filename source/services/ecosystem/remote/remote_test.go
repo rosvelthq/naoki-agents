@@ -1079,12 +1079,16 @@ func isUnsupported(err error) bool {
 	return errors.As(err, &e) && e.Code == ecosystem.CodeUnsupported
 }
 
-// The legacy driver on this substrate sent one configured TTL for every
-// ecosystem and ignored Spec.TTL. Honouring the Spec instead would hand the
-// node the product's 24h where it used to get 120 minutes — a twelvefold change
-// in how long a project holds its /24, arriving as a side effect of a refactor.
-// So the configured number still wins while it is set.
-func TestWithTTLMinutesOverridesTheSpec(t *testing.T) {
+// The legacy driver on this substrate sent one configured TTL for every ecosystem
+// and ignored Spec.TTL. Keeping that number is deliberate — honouring the Spec
+// would take the product's 24h to a node whose dnsmasq leak retains a /24 per
+// project for as long as the ecosystem lives.
+//
+// What is NOT kept is the silent part. With a fixed TTL the driver does not
+// declare CapTTL, and the contract says an undeclared capability is refused, not
+// dropped. So a spec that states a TTL is answered UNSUPPORTED, and a spec that
+// states none gets the configured number.
+func TestWithTTLMinutes(t *testing.T) {
 	var got ecosystem.WireProvisionRequest
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewDecoder(r.Body).Decode(&got)
@@ -1092,32 +1096,69 @@ func TestWithTTLMinutesOverridesTheSpec(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	spec := ecosystem.Spec{
-		Name:  "e",
-		TTL:   24 * time.Hour,
-		Units: []ecosystem.Unit{{Name: "u", Image: "img", Net: ecosystem.NetBridge}},
+	spec := func(ttl time.Duration) ecosystem.Spec {
+		return ecosystem.Spec{
+			Name:  "e",
+			TTL:   ttl,
+			Units: []ecosystem.Unit{{Name: "u", Image: "img", Net: ecosystem.NetBridge}},
+		}
 	}
 
-	d, err := New(srv.URL, WithTTLMinutes(120))
+	fixed, err := New(srv.URL, WithTTLMinutes(120))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := d.Provision(context.Background(), spec); err != nil {
+	if _, err := fixed.Provision(context.Background(), spec(24*time.Hour)); !isUnsupported(err) {
+		t.Fatalf("a stated TTL with a fixed one configured: err = %v, want UNSUPPORTED", err)
+	}
+	if _, err := fixed.Provision(context.Background(), spec(0)); err != nil {
 		t.Fatal(err)
 	}
 	if got.TTLMinutes != 120 {
-		t.Fatalf("TTLMinutes = %d, want the configured 120 rather than the Spec's 1440", got.TTLMinutes)
+		t.Fatalf("TTLMinutes = %d, want the configured 120", got.TTLMinutes)
 	}
 
-	// Zero hands the decision back to the caller, which is what CapTTL means.
-	d2, err := New(srv.URL)
+	// Without the option the driver honours the Spec, and says so.
+	free, err := New(srv.URL)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := d2.Provision(context.Background(), spec); err != nil {
+	if _, err := free.Provision(context.Background(), spec(24*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	if got.TTLMinutes != 1440 {
-		t.Fatalf("TTLMinutes = %d, want the Spec's 1440 when no override is set", got.TTLMinutes)
+		t.Fatalf("TTLMinutes = %d, want the Spec's 1440", got.TTLMinutes)
+	}
+}
+
+// A declaration that claims a capability the driver does not honour is the exact
+// failure this contract exists to remove. With a fixed TTL configured, Spec.TTL is
+// replaced, so CapTTL must not be claimed — and the conformance suite would not
+// notice, because its CapTTL probe checks that a spec carrying a TTL is accepted,
+// not that the number survives the trip.
+func TestDeclarationDropsCapTTLWhenTheTTLIsFixed(t *testing.T) {
+	fixed, err := New("http://127.0.0.1:1", WithTTLMinutes(120))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fixed.Declaration().Supports(ecosystem.CapTTL) {
+		t.Fatal("declares CapTTL while replacing the caller's Spec.TTL")
+	}
+	// Everything else it honours is still declared.
+	for _, c := range []ecosystem.Capability{
+		ecosystem.CapBridgeNet, ecosystem.CapPublishedPorts, ecosystem.CapDiskLimit,
+		ecosystem.CapTools, ecosystem.CapDialAddress, ecosystem.CapExistenceCheck,
+	} {
+		if !fixed.Declaration().Supports(c) {
+			t.Fatalf("dropped %q along with CapTTL", c)
+		}
+	}
+
+	free, err := New("http://127.0.0.1:1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !free.Declaration().Supports(ecosystem.CapTTL) {
+		t.Fatal("without a fixed TTL the driver does honour Spec.TTL and must say so")
 	}
 }

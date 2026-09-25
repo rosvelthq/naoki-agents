@@ -3,7 +3,7 @@ package mock
 import (
 	"time"
 
-	"naokiagents/services/ecosystem/pod"
+	"naokiagents/services/ecosystem/internal/pod"
 )
 
 type createConfig struct {

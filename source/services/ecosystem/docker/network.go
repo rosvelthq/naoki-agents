@@ -2,7 +2,7 @@ package docker
 
 import (
 	"github.com/docker/docker/api/types/container"
-	"naokiagents/services/ecosystem/pod"
+	"naokiagents/services/ecosystem/internal/pod"
 )
 
 // dockerNetworkMode translates the port-level NetworkMode into the value

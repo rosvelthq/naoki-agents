@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"naokiagents/services/ecosystem/pod"
+	"naokiagents/services/ecosystem/internal/pod"
 )
 
 const platformWorkspaceMount = "/workspace"

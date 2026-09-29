@@ -353,7 +353,15 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 				return nil, fmt.Errorf("mcp oauth signer: %w", err)
 			}
 			mcpOAuthSigner = signer
-			mcpOAuthClient = mcpoauthhttp.New(cfg.MCP.AllowPrivate)
+			var static []mcpoauthhttp.StaticClient
+			if id := strings.TrimSpace(cfg.MCP.GoogleOAuthClientID); id != "" {
+				static = append(static, mcpoauthhttp.StaticClient{
+					IssuerHost:   "accounts.google.com",
+					ClientID:     id,
+					ClientSecret: strings.TrimSpace(cfg.MCP.GoogleOAuthClientSecret),
+				})
+			}
+			mcpOAuthClient = mcpoauthhttp.New(cfg.MCP.AllowPrivate, static...)
 		}
 	}
 	d.Infra.MCP = mcpProvider

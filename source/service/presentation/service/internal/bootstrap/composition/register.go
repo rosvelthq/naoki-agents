@@ -923,11 +923,19 @@ func registerProjectUseCases(app *App, deps RegisterDeps) {
 		})
 	}
 	AddScoped(app, func(r di.Resolver) (*mcpupsert.UseCase, error) {
-		return mcpupsert.NewUseCase(
+		uc := mcpupsert.NewUseCase(
 			di.MustGet[output.MCPServerRepository](r),
 			di.MustGet[input.CurrentOrganization](r),
 			di.MustGet[interfaces.EntitlementsService](r),
-		), nil
+		)
+		// The discovery probe needs both ports; without OAuth wired, upsert
+		// stays I/O-free.
+		if deps.MCPOAuthClient != nil {
+			if store, err := di.Get[output.MCPConnectionStore](r); err == nil {
+				uc = uc.WithOAuthProbe(deps.MCPOAuthClient, store)
+			}
+		}
+		return uc, nil
 	})
 	AddScoped(app, func(r di.Resolver) (*mcpdelete.UseCase, error) {
 		return mcpdelete.NewUseCase(di.MustGet[output.MCPServerRepository](r)), nil

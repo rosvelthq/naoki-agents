@@ -23,28 +23,66 @@ import (
 
 const maxBodyBytes = 256 * 1024
 
+// StaticClient is a pre-registered OAuth client for an authorization server
+// that does not advertise a registration_endpoint (e.g. Google).
+type StaticClient struct {
+	// IssuerHost is the AS host, compared case-insensitively to the discovered
+	// issuer host (e.g. "accounts.google.com").
+	IssuerHost string
+	ClientID   string
+	// ClientSecret is optional; when set it is sent on token exchange
+	// (confidential clients). Public clients leave it empty and rely on PKCE.
+	ClientSecret string
+}
+
 // Client implements output.MCPOAuthClient.
 type Client struct {
 	http *http.Client
+	// staticByHost maps lowercase issuer host → static client.
+	staticByHost map[string]StaticClient
+	// secretByClientID maps client_id → secret for token exchange.
+	secretByClientID map[string]string
 }
 
 var _ output.MCPOAuthClient = (*Client)(nil)
 
 // New builds the client. allowPrivate disables the SSRF private-range denial
-// (dev only).
-func New(allowPrivate bool) *Client {
-	return &Client{http: guardedClient(allowPrivate)}
+// (dev only). staticClients supply pre-registered clients for ASes without DCR.
+func New(allowPrivate bool, staticClients ...StaticClient) *Client {
+	c := &Client{
+		http:             guardedClient(allowPrivate),
+		staticByHost:     map[string]StaticClient{},
+		secretByClientID: map[string]string{},
+	}
+	for _, sc := range staticClients {
+		host := strings.ToLower(strings.TrimSpace(sc.IssuerHost))
+		id := strings.TrimSpace(sc.ClientID)
+		if host == "" || id == "" {
+			continue
+		}
+		sc.IssuerHost = host
+		sc.ClientID = id
+		sc.ClientSecret = strings.TrimSpace(sc.ClientSecret)
+		c.staticByHost[host] = sc
+		if sc.ClientSecret != "" {
+			c.secretByClientID[id] = sc.ClientSecret
+		}
+	}
+	return c
 }
 
 // newWithHTTPClient injects a custom http.Client (tests: TLS fixture trust).
-func newWithHTTPClient(hc *http.Client) *Client {
-	return &Client{http: hc}
+func newWithHTTPClient(hc *http.Client, staticClients ...StaticClient) *Client {
+	c := New(true, staticClients...)
+	c.http = hc
+	return c
 }
 
 // protectedResourceMeta is the subset of RFC 9728 we consume.
 type protectedResourceMeta struct {
 	Resource             string   `json:"resource"`
 	AuthorizationServers []string `json:"authorization_servers"`
+	ScopesSupported      []string `json:"scopes_supported"`
 }
 
 // asMeta is the subset of authorization-server metadata (RFC 8414) we use.
@@ -62,12 +100,8 @@ func (c *Client) Discover(ctx context.Context, serverURL string) (output.MCPDisc
 	}
 
 	// 1. Protected-resource metadata (RFC 9728) at /.well-known.
-	prURL, err := wellKnown(serverURL, "oauth-protected-resource")
-	if err != nil {
-		return output.MCPDiscovery{}, err
-	}
 	var pr protectedResourceMeta
-	if err := c.getJSON(ctx, prURL, &pr); err != nil {
+	if err := c.getJSONFirst(ctx, wellKnownCandidates(serverURL, "oauth-protected-resource"), &pr); err != nil {
 		return output.MCPDiscovery{}, err
 	}
 	if len(pr.AuthorizationServers) == 0 {
@@ -83,12 +117,8 @@ func (c *Client) Discover(ctx context.Context, serverURL string) (output.MCPDisc
 	if err := requireHTTPS(asBase); err != nil {
 		return output.MCPDiscovery{}, err
 	}
-	asURL, err := wellKnown(asBase, "oauth-authorization-server")
-	if err != nil {
-		return output.MCPDiscovery{}, err
-	}
 	var as asMeta
-	if err := c.getJSON(ctx, asURL, &as); err != nil {
+	if err := c.getJSONFirst(ctx, wellKnownCandidates(asBase, "oauth-authorization-server"), &as); err != nil {
 		return output.MCPDiscovery{}, err
 	}
 	if err := requireHTTPS(as.AuthorizationEndpoint); err != nil {
@@ -103,6 +133,11 @@ func (c *Client) Discover(ctx context.Context, serverURL string) (output.MCPDisc
 		}
 	}
 
+	scopes := pr.ScopesSupported
+	if len(scopes) == 0 {
+		scopes = as.ScopesSupported
+	}
+
 	raw, _ := json.Marshal(as)
 	return output.MCPDiscovery{
 		Issuer:                as.Issuer,
@@ -110,7 +145,7 @@ func (c *Client) Discover(ctx context.Context, serverURL string) (output.MCPDisc
 		TokenEndpoint:         as.TokenEndpoint,
 		RegistrationEndpoint:  as.RegistrationEndpoint,
 		Resource:              resource,
-		ScopesSupported:       as.ScopesSupported,
+		ScopesSupported:       scopes,
 		Raw:                   raw,
 	}, nil
 }
@@ -129,6 +164,9 @@ type dcrResponse struct {
 
 func (c *Client) Register(ctx context.Context, d output.MCPDiscovery, redirectURI string) (string, error) {
 	if d.RegistrationEndpoint == "" {
+		if sc, ok := c.lookupStatic(d.Issuer); ok {
+			return sc.ClientID, nil
+		}
 		return "", fmt.Errorf("mcp oauth: server has no registration endpoint")
 	}
 	body, _ := json.Marshal(dcrRequest{
@@ -165,6 +203,11 @@ func (c *Client) AuthorizeURL(d output.MCPDiscovery, clientID, state, codeChalle
 	if len(d.ScopesSupported) > 0 {
 		q.Set("scope", strings.Join(d.ScopesSupported, " "))
 	}
+	// Google requires offline access + consent to issue a refresh token.
+	if host, err := url.Parse(d.Issuer); err == nil && strings.EqualFold(host.Host, "accounts.google.com") {
+		q.Set("access_type", "offline")
+		q.Set("prompt", "consent")
+	}
 	sep := "?"
 	if strings.Contains(d.AuthorizationEndpoint, "?") {
 		sep = "&"
@@ -187,6 +230,7 @@ func (c *Client) ExchangeCode(ctx context.Context, d output.MCPDiscovery, client
 	form.Set("client_id", clientID)
 	form.Set("code_verifier", codeVerifier)
 	form.Set("resource", d.Resource)
+	c.attachClientSecret(form, clientID)
 	return c.tokenRequest(ctx, d.TokenEndpoint, form)
 }
 
@@ -196,7 +240,29 @@ func (c *Client) Refresh(ctx context.Context, d output.MCPDiscovery, clientID, r
 	form.Set("refresh_token", refreshToken)
 	form.Set("client_id", clientID)
 	form.Set("resource", d.Resource)
+	c.attachClientSecret(form, clientID)
 	return c.tokenRequest(ctx, d.TokenEndpoint, form)
+}
+
+func (c *Client) attachClientSecret(form url.Values, clientID string) {
+	if c == nil || clientID == "" {
+		return
+	}
+	if secret := c.secretByClientID[clientID]; secret != "" {
+		form.Set("client_secret", secret)
+	}
+}
+
+func (c *Client) lookupStatic(issuer string) (StaticClient, bool) {
+	u, err := url.Parse(strings.TrimSpace(issuer))
+	if err != nil || u.Host == "" {
+		// Issuer may be host-only in misconfigured metadata.
+		host := strings.ToLower(strings.TrimSpace(issuer))
+		sc, ok := c.staticByHost[host]
+		return sc, ok
+	}
+	sc, ok := c.staticByHost[strings.ToLower(u.Host)]
+	return sc, ok
 }
 
 func (c *Client) tokenRequest(ctx context.Context, endpoint string, form url.Values) (output.MCPOAuthTokens, error) {
@@ -222,6 +288,24 @@ func (c *Client) tokenRequest(ctx context.Context, endpoint string, form url.Val
 		out.ExpiresAt = &exp
 	}
 	return out, nil
+}
+
+func (c *Client) getJSONFirst(ctx context.Context, urls []string, v any) error {
+	var last error
+	for _, u := range urls {
+		if u == "" {
+			continue
+		}
+		err := c.getJSON(ctx, u, v)
+		if err == nil {
+			return nil
+		}
+		last = err
+	}
+	if last == nil {
+		return fmt.Errorf("mcp oauth: no well-known urls")
+	}
+	return last
 }
 
 func (c *Client) getJSON(ctx context.Context, u string, v any) error {
@@ -263,16 +347,51 @@ func requireHTTPS(raw string) error {
 	return nil
 }
 
-// wellKnown builds base's /.well-known/<suffix> URL, preserving base host.
+// wellKnown builds the RFC 8414 / RFC 9728 well-known URL for base.
+// When base has a path (e.g. https://host/mcp/v1), it becomes
+// https://host/.well-known/<suffix>/mcp/v1 — not a root-only
+// /.well-known/<suffix> that drops the path.
 func wellKnown(base, suffix string) (string, error) {
 	u, err := url.Parse(strings.TrimSpace(base))
 	if err != nil {
 		return "", fmt.Errorf("mcp oauth: invalid base url")
 	}
-	u.Path = "/.well-known/" + suffix
+	path := strings.TrimSuffix(u.Path, "/")
 	u.RawQuery = ""
 	u.Fragment = ""
+	if path == "" {
+		u.Path = "/.well-known/" + suffix
+	} else {
+		u.Path = "/.well-known/" + suffix + path
+	}
 	return u.String(), nil
+}
+
+// wellKnownCandidates returns the RFC insert-path URL first, then the
+// path-preserving alternate (https://host/auth/v1/.well-known/<suffix>)
+// used by some authorization servers (e.g. Supabase Auth).
+func wellKnownCandidates(base, suffix string) []string {
+	primary, err := wellKnown(base, suffix)
+	if err != nil {
+		return nil
+	}
+	out := []string{primary}
+	u, err := url.Parse(strings.TrimSpace(base))
+	if err != nil {
+		return out
+	}
+	path := strings.TrimSuffix(u.Path, "/")
+	if path == "" {
+		return out
+	}
+	u.RawQuery = ""
+	u.Fragment = ""
+	u.Path = path + "/.well-known/" + suffix
+	alt := u.String()
+	if alt != primary {
+		out = append(out, alt)
+	}
+	return out
 }
 
 func canonicalResource(serverURL string) string {

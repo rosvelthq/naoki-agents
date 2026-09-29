@@ -58,19 +58,19 @@ type FakeOAuthClient struct {
 	ExchangeErr error
 }
 
-func (f FakeOAuthClient) Discover(context.Context, string) (output.MCPDiscovery, error) {
+func (f *FakeOAuthClient) Discover(context.Context, string) (output.MCPDiscovery, error) {
 	return f.Discovery, f.DiscoverErr
 }
-func (f FakeOAuthClient) Register(context.Context, output.MCPDiscovery, string) (string, error) {
+func (f *FakeOAuthClient) Register(context.Context, output.MCPDiscovery, string) (string, error) {
 	return f.ClientID, nil
 }
-func (f FakeOAuthClient) AuthorizeURL(_ output.MCPDiscovery, _, state, _, _ string) string {
+func (f *FakeOAuthClient) AuthorizeURL(_ output.MCPDiscovery, _, state, _, _ string) string {
 	return "https://as.example/authorize?state=" + state
 }
-func (f FakeOAuthClient) ExchangeCode(context.Context, output.MCPDiscovery, string, string, string, string) (output.MCPOAuthTokens, error) {
+func (f *FakeOAuthClient) ExchangeCode(context.Context, output.MCPDiscovery, string, string, string, string) (output.MCPOAuthTokens, error) {
 	return f.Tokens, f.ExchangeErr
 }
-func (f FakeOAuthClient) Refresh(context.Context, output.MCPDiscovery, string, string) (output.MCPOAuthTokens, error) {
+func (f *FakeOAuthClient) Refresh(context.Context, output.MCPDiscovery, string, string) (output.MCPOAuthTokens, error) {
 	return f.Tokens, nil
 }
 

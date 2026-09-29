@@ -16,7 +16,7 @@ func TestStart_PersistsHandshakeAndReturnsURL(t *testing.T) {
 	uc := start.NewUseCase(
 		mcpoauthtest.FakeProjects{},
 		mcpoauthtest.FakeServers{Server: &mcpserver.MCPServer{ID: "s1", Name: "api", URL: "https://mcp.example/"}},
-		mcpoauthtest.FakeOAuthClient{
+		&mcpoauthtest.FakeOAuthClient{
 			Discovery: output.MCPDiscovery{AuthorizationEndpoint: "https://as.example/authorize", TokenEndpoint: "https://as.example/token"},
 			ClientID:  "client-1",
 		},
@@ -46,7 +46,7 @@ func TestStart_UnknownServer(t *testing.T) {
 	uc := start.NewUseCase(
 		mcpoauthtest.FakeProjects{},
 		mcpoauthtest.FakeServers{Server: nil},
-		mcpoauthtest.FakeOAuthClient{},
+		&mcpoauthtest.FakeOAuthClient{},
 		&mcpoauthtest.FakeStore{},
 		mcpoauthtest.StaticSigner{},
 		"https://naoki.example/callback",

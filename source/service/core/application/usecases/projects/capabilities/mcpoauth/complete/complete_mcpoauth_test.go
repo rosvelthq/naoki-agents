@@ -14,7 +14,7 @@ func newUC(store *mcpoauthtest.FakeStore, signer mcpoauthtest.StaticSigner) *com
 	return complete.NewUseCase(
 		mcpoauthtest.FakeProjects{},
 		mcpoauthtest.FakeServers{Server: &mcpserver.MCPServer{ID: "s1", Name: "api", URL: "https://mcp.example/"}},
-		mcpoauthtest.FakeOAuthClient{
+		&mcpoauthtest.FakeOAuthClient{
 			Discovery: output.MCPDiscovery{TokenEndpoint: "https://as.example/token"},
 			Tokens:    output.MCPOAuthTokens{AccessToken: "access-1", RefreshToken: "refresh-1"},
 		},

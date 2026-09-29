@@ -53,7 +53,8 @@ type MCPOAuthClient interface {
 
 	// Register performs dynamic client registration against the discovery's
 	// registration endpoint and returns a client_id. When the discovery has
-	// no registration endpoint, implementations may return an error.
+	// no registration endpoint, implementations may fall back to a
+	// pre-registered static client for that issuer, or return an error.
 	Register(ctx context.Context, d MCPDiscovery, redirectURI string) (clientID string, err error)
 
 	// AuthorizeURL builds the browser authorization URL, binding the PKCE

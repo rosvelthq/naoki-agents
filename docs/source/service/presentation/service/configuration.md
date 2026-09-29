@@ -203,6 +203,17 @@ Session tickets (`INTERNAL__SESSIONS__ENABLED=true`). After each turn a sync per
 | `INTERNAL__AGENTIC__MAX_MINUTES_TIMEOUT` | `60` | Agent wall-clock cap per turn (1h; same watchdog as sessions). Overridable via `apv_entries`. |
 | `INTERNAL__AGENTIC__MAX_MINUTES_LEASE` | `65` | Turn lease expiry (minutes). Must cover the turn (≥ wall-clock). |
 
+## MCP (external servers + OAuth)
+
+| Variable | Default | Notes |
+|----------|---------|-------|
+| `EXTERNALS__MCP__ENABLED` | `true` | Master switch for remote MCP clients. |
+| `EXTERNALS__MCP__ALLOW_PRIVATE` | `false` | When `true`, MCP/OAuth HTTP clients may dial private/loopback addresses (local only). |
+| `EXTERNALS__MCP__OAUTH__STATE_SECRET` | empty | Empty → MCP OAuth start/complete disabled (static/header servers still work). |
+| `EXTERNALS__MCP__OAUTH__CALLBACK_REDIRECT_URL` | empty | Workbench page the public API callback bounces to after consent. |
+| `EXTERNALS__MCP__OAUTH__GOOGLE__CLIENT_ID` | empty | Pre-registered Google OAuth client for Drive MCP (AS has no DCR). |
+| `EXTERNALS__MCP__OAUTH__GOOGLE__CLIENT_SECRET` | empty | Pair with `CLIENT_ID`; prefer Secrets Manager in stage/prod. |
+
 ## Project encryption (`wsp_variables` sensitive + MCP headers)
 
 | Variable | Default | Notes |

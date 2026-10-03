@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"naokiagents/service/core/application/interfaces"
+	"naokiagents/service/core/application/library/threadwindow"
 	sessionlib "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/library"
 	messagebroadcast "naokiagents/service/core/application/usecases/tickets/resources/messages/create/library"
 	domainlog "naokiagents/service/core/domain/log"
@@ -71,7 +72,7 @@ func (r Runtime) PrepareTurn(ctx context.Context, tk *ticket.Ticket, agent *orga
 	if err != nil {
 		return PreparedTurn{}, fmt.Errorf("resolve system prompt: %w", err)
 	}
-	rows, _, err := r.Tickets.ListMessages(ctx, threadID, 0, r.MaxMessages)
+	rows, err := threadwindow.Tail(ctx, r.Tickets, threadID, r.MaxMessages)
 	if err != nil {
 		return PreparedTurn{}, fmt.Errorf("list messages: %w", err)
 	}

@@ -7,6 +7,7 @@ import (
 
 	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/application/library/askuser"
+	"naokiagents/service/core/application/library/threadwindow"
 	sessionlib "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/library"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/ports/input"
@@ -32,7 +33,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, err
 	}
 
-	rows, _, err := u.tickets.ListMessages(ctx, *state.ChatThreadID, 0, u.maxMessages)
+	rows, err := threadwindow.Tail(ctx, u.tickets, *state.ChatThreadID, u.maxMessages)
 	if err != nil {
 		return Response{}, fmt.Errorf("list messages: %w", err)
 	}

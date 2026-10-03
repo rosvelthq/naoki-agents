@@ -11,6 +11,7 @@ import (
 
 	"naokiagents/service/core/application/interfaces"
 	envshared "naokiagents/service/core/application/library/environments"
+	"naokiagents/service/core/application/library/threadwindow"
 	domainenvironment "naokiagents/service/core/domain/environment"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/ports/output"
@@ -120,7 +121,7 @@ func (r Runtime) PrepareRun(ctx context.Context, accountID, content, model strin
 }
 
 func (r Runtime) PrepareHistory(ctx context.Context, model string, tk *ticket.Ticket, state *ticket.SessionState) (PreparedRun, error) {
-	rows, _, err := r.Tickets.ListMessages(ctx, *state.ChatThreadID, 0, r.MaxMessages)
+	rows, err := threadwindow.Tail(ctx, r.Tickets, *state.ChatThreadID, r.MaxMessages)
 	if err != nil {
 		return PreparedRun{}, err
 	}
@@ -615,7 +616,7 @@ func (r Runtime) HealToolHistory(ctx context.Context, threadID string, rows []ti
 			_ = row
 		}
 	}
-	reloaded, _, err := r.Tickets.ListMessages(ctx, threadID, 0, r.MaxMessages)
+	reloaded, err := threadwindow.Tail(ctx, r.Tickets, threadID, r.MaxMessages)
 	if err != nil {
 		return RepairToolHistory(history)
 	}

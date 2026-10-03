@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"naokiagents/service/core/application/library/askuser"
+	"naokiagents/service/core/application/library/threadwindow"
 	sessionlib "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/library"
 	"naokiagents/service/core/domain/ticket"
 )
@@ -28,7 +29,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, err
 	}
 
-	rows, _, err := u.tickets.ListMessages(ctx, *state.ChatThreadID, 0, u.maxMessages)
+	rows, err := threadwindow.Tail(ctx, u.tickets, *state.ChatThreadID, u.maxMessages)
 	if err != nil {
 		return Response{}, fmt.Errorf("list messages: %w", err)
 	}
@@ -110,7 +111,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 func (u *UseCase) closeLeftoverPendingAsks(ctx context.Context, threadID string) error {
 	const max = 8
 	for range max {
-		rows, _, err := u.tickets.ListMessages(ctx, threadID, 0, u.maxMessages)
+		rows, err := threadwindow.Tail(ctx, u.tickets, threadID, u.maxMessages)
 		if err != nil {
 			return fmt.Errorf("list messages: %w", err)
 		}

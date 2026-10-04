@@ -39,15 +39,15 @@ func (r *Repository) CreateMessage(ctx context.Context, m ticket.Message) (strin
 	}
 	var llm any
 	if m.LLMContent != nil {
-		llm = *m.LLMContent
+		llm = utf8Text(*m.LLMContent)
 	}
 	var toolCallID any
 	if m.ToolCallID != nil {
-		toolCallID = *m.ToolCallID
+		toolCallID = utf8Text(*m.ToolCallID)
 	}
 	var toolName any
 	if m.ToolName != nil {
-		toolName = *m.ToolName
+		toolName = utf8Text(*m.ToolName)
 	}
 	var publishedAtArg any
 	switch {
@@ -62,7 +62,7 @@ func (r *Repository) CreateMessage(ctx context.Context, m ticket.Message) (strin
 	}
 
 	args := []any{
-		r.org.ID(), m.ThreadID, parent, account, agent, string(m.Author), m.Message,
+		r.org.ID(), m.ThreadID, parent, account, agent, string(m.Author), utf8Text(m.Message),
 		string(kind), llm, toolCallID, toolName, string(significance), createdAtArg,
 		m.DeferPublish, publishedAtArg,
 	}
@@ -106,7 +106,7 @@ func (r *Repository) UpdateMessageContent(ctx context.Context, messageID, conten
 		SET message = $3
 		WHERE organization_id = $1
 		  AND id = $2
-	`, r.org.ID(), messageID, content)
+	`, r.org.ID(), messageID, utf8Text(content))
 	if err != nil {
 		return fmt.Errorf("update message content: %w", err)
 	}
@@ -124,7 +124,7 @@ func (r *Repository) UpdateUserMessageContent(ctx context.Context, messageID, co
 		WHERE organization_id = $1
 		  AND id = $2
 		  AND author = $4
-	`, r.org.ID(), messageID, content, string(ticket.AuthorUser))
+	`, r.org.ID(), messageID, utf8Text(content), string(ticket.AuthorUser))
 	if err != nil {
 		return fmt.Errorf("update user message content: %w", err)
 	}
@@ -203,7 +203,9 @@ func (r *Repository) insertMessageWithCalls(
 			`INSERT INTO thr_message_tool_calls (
 				organization_id, message_id, tool_call_id, name, arguments, human_preview, position, thought_signature
 			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-			r.org.ID(), id, tc.ToolCallID, tc.Name, tc.Arguments, preview, tc.Position, tc.ThoughtSignature,
+			r.org.ID(), id,
+			utf8Text(tc.ToolCallID), utf8Text(tc.Name), utf8Text(tc.Arguments),
+			utf8Text(preview), tc.Position, utf8Text(tc.ThoughtSignature),
 		); err != nil {
 			return "", time.Time{}, fmt.Errorf("insert message tool call: %w", err)
 		}

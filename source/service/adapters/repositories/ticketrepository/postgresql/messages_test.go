@@ -97,6 +97,52 @@ func TestCreateMessage_WithToolCalls_UsesLocalTx(t *testing.T) {
 	}
 }
 
+func TestCreateMessage_WithToolCalls_SanitizesInvalidUTF8(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	r := repo.NewRepository(pg.New(db), currentorganization.New(testOrgID))
+	now := time.Date(2026, 7, 15, 12, 0, 0, 0, time.UTC)
+	bad := string([]byte{0xc3, 0xe2})
+	sanitized := "\uFFFD"
+
+	mock.ExpectBegin()
+	mock.ExpectQuery(`INSERT INTO thr_messages`).
+		WithArgs(testOrgID, "th-1", nil, nil, nil, "AGENT", "", "assistant", nil, nil, nil, "TURN", nil, false, nil).
+		WillReturnRows(sqlmock.NewRows([]string{"id", "created_at"}).AddRow("msg-utf8", now))
+	mock.ExpectExec(`INSERT INTO thr_message_tool_calls`).
+		WithArgs(testOrgID, "msg-utf8", "c1", "shell_run", `{"cmd":"`+sanitized+`"}`, sanitized, 0, sanitized).
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+
+	id, _, err := r.CreateMessage(context.Background(), ticket.Message{
+		ThreadID: "th-1",
+		Author:   ticket.AuthorAgent,
+		Kind:     ticket.MessageKindAssistant,
+		Message:  "",
+		ToolCalls: []ticket.MessageToolCall{{
+			ToolCallID:       "c1",
+			Name:             "shell_run",
+			Arguments:        `{"cmd":"` + bad + `"}`,
+			HumanPreview:     bad,
+			Position:         0,
+			ThoughtSignature: bad,
+		}},
+	})
+	if err != nil {
+		t.Fatalf("CreateMessage: %v", err)
+	}
+	if id != "msg-utf8" {
+		t.Fatalf("id = %q", id)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Errorf("unmet: %v", err)
+	}
+}
+
 func TestListMessages_ReadsParentAndAgent(t *testing.T) {
 	db, mock, err := sqlmock.New()
 	if err != nil {

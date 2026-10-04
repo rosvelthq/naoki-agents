@@ -18,7 +18,7 @@ func TestNewUseCase_PanicsOnNilRequired(t *testing.T) {
 			t.Fatal("expected panic")
 		}
 	}()
-	_ = interruptsession.NewUseCase(nil, &testutil.MockTicketMemberRepository{}, &testutil.MockSessionStateRepository{}, nil)
+	_ = interruptsession.NewUseCase(nil, &testutil.MockTicketMemberRepository{}, &testutil.MockSessionStateRepository{}, &testutil.MockConversationHistory{}, nil)
 }
 
 func TestExecute_InterruptsActiveTurn(t *testing.T) {
@@ -43,7 +43,7 @@ func TestExecute_InterruptsActiveTurn(t *testing.T) {
 			}, nil
 		},
 	}
-	uc := interruptsession.NewUseCase(tickets, &testutil.MockTicketMemberRepository{}, state, gate)
+	uc := interruptsession.NewUseCase(tickets, &testutil.MockTicketMemberRepository{}, state, &testutil.MockConversationHistory{}, gate)
 	resp, err := uc.Execute(context.Background(), interruptsession.Command{AccountID: "a", TicketID: "t1"})
 	if err != nil {
 		t.Fatalf("unexpected err: %v", err)

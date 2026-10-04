@@ -12,6 +12,8 @@ type Command struct {
 	LeaseID        string
 	// ProjectID optionally scopes MCP tools to a project (its visible
 	// servers). Empty uses org scope (is_org_scoped servers only).
-	ProjectID     string
-	AttachmentIDs []string
+	ProjectID       string
+	AttachmentIDs   []string
+	ClientMessageID string
+	Detach          bool
 }

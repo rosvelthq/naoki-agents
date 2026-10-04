@@ -8,6 +8,7 @@ import (
 type Response struct {
 	interfaces.UseCaseBaseResponse
 	ToolResultMessageID string
+	TurnID              string
 	AgentID             string
 	AgentName           string
 	ToolCallID          string

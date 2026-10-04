@@ -191,6 +191,7 @@ import (
 	"naokiagents/service/infrastructure/postgresql"
 	"naokiagents/service/presentation/service/internal/bootstrap/config"
 	"naokiagents/service/presentation/service/internal/bootstrap/llmregistry"
+	"naokiagents/services/conversations"
 	"naokiagents/services/ecosystem"
 )
 
@@ -258,11 +259,12 @@ type AgenticConfig struct {
 
 // RegisterDeps holds bootstrap dependencies needed to register the org-scoped graph.
 type RegisterDeps struct {
-	PG          *postgresql.Client
-	TxMgr       output.TxManager
-	Logger      output.Logger
-	Broadcast   interfaces.BroadcastService
-	JobDispatch interfaces.JobDispatchService
+	PG            *postgresql.Client
+	Conversations conversations.Conversations
+	TxMgr         output.TxManager
+	Logger        output.Logger
+	Broadcast     interfaces.BroadcastService
+	JobDispatch   interfaces.JobDispatchService
 
 	Platform PlatformRepos
 
@@ -364,13 +366,25 @@ func RegisterAll(app *App, deps RegisterDeps) error {
 		return trackerrepo.NewRepository(deps.PG, org(r)), nil
 	})
 	AddScoped(app, func(r di.Resolver) (output.TicketRepository, error) {
-		return ticketrepo.NewRepository(deps.PG, org(r)), nil
+		currentOrg, err := di.Get[input.CurrentOrganization](r)
+		if err != nil {
+			return nil, err
+		}
+		return ticketrepo.NewRepository(deps.PG, currentOrg, deps.Conversations), nil
 	})
 	AddScoped(app, func(r di.Resolver) (output.AgenticThreadLeaseRepository, error) {
-		return ticketrepo.NewRepository(deps.PG, org(r)), nil
+		currentOrg, err := di.Get[input.CurrentOrganization](r)
+		if err != nil {
+			return nil, err
+		}
+		return ticketrepo.NewRepository(deps.PG, currentOrg, deps.Conversations), nil
 	})
 	AddScoped(app, func(r di.Resolver) (output.CommentPinRepository, error) {
-		return ticketrepo.NewRepository(deps.PG, org(r)), nil
+		currentOrg, err := di.Get[input.CurrentOrganization](r)
+		if err != nil {
+			return nil, err
+		}
+		return ticketrepo.NewRepository(deps.PG, currentOrg, deps.Conversations), nil
 	})
 	AddScoped(app, func(r di.Resolver) (output.TicketEventRepository, error) {
 		return tkteventrepo.NewRepository(deps.PG, org(r)), nil
@@ -421,7 +435,11 @@ func RegisterAll(app *App, deps RegisterDeps) error {
 		return svc, nil
 	})
 	AddScoped(app, func(r di.Resolver) (output.ChatRepository, error) {
-		return chatrepo.NewRepository(deps.PG, org(r)), nil
+		currentOrg, err := di.Get[input.CurrentOrganization](r)
+		if err != nil {
+			return nil, err
+		}
+		return chatrepo.NewRepository(currentOrg, deps.Conversations), nil
 	})
 	AddSingleton(app, func(r di.Resolver) (output.LLMUsageRepository, error) {
 		return llmusagerepo.NewRepository(deps.PG), nil
@@ -1352,6 +1370,7 @@ func registerChatUseCases(app *App, deps RegisterDeps) {
 		}
 		return sendchatmessage.NewUseCase(
 			di.MustGet[output.ChatRepository](r),
+			conversationHistory{deps.Conversations},
 			newTrackedAgentLoop(agentloophatsu.Config{
 				MaxIterations: deps.Chat.MaxIterations,
 				MaxWallClock:  wallClock,
@@ -1521,6 +1540,7 @@ func registerSessionUseCases(app *App, deps RegisterDeps) {
 		}
 		return sendsessionmessage.NewUseCase(
 			di.MustGet[output.TicketRepository](r),
+			conversationHistory{deps.Conversations},
 			di.MustGet[output.TicketMemberRepository](r),
 			di.MustGet[output.SessionStateRepository](r),
 			di.MustGet[output.TicketTrackerRepository](r),
@@ -1551,6 +1571,7 @@ func registerSessionUseCases(app *App, deps RegisterDeps) {
 		}
 		return answersessionmessage.NewUseCase(
 			di.MustGet[output.TicketRepository](r),
+			conversationHistory{deps.Conversations},
 			di.MustGet[output.TicketMemberRepository](r),
 			di.MustGet[output.SessionStateRepository](r),
 			di.MustGet[output.TicketTrackerRepository](r),
@@ -1575,6 +1596,7 @@ func registerSessionUseCases(app *App, deps RegisterDeps) {
 			di.MustGet[output.TicketRepository](r),
 			di.MustGet[output.TicketMemberRepository](r),
 			di.MustGet[output.SessionStateRepository](r),
+			conversationHistory{deps.Conversations},
 			di.MustGet[interfaces.TurngateService](r),
 		), nil
 	})
@@ -1677,6 +1699,7 @@ func registerAgenticUseCases(app *App, deps RegisterDeps) {
 		}
 		return sendagenticmessage.NewUseCase(
 			di.MustGet[output.TicketRepository](r),
+			conversationHistory{deps.Conversations},
 			di.MustGet[output.TicketTrackerRepository](r),
 			di.MustGet[output.VCSRepositoryLinkRepository](r),
 			di.MustGet[output.OrgAgentRepository](r),
@@ -1711,6 +1734,7 @@ func registerAgenticUseCases(app *App, deps RegisterDeps) {
 		}
 		return answeragenticmessage.NewUseCase(
 			di.MustGet[output.TicketRepository](r),
+			conversationHistory{deps.Conversations},
 			di.MustGet[output.TicketTrackerRepository](r),
 			di.MustGet[output.VCSRepositoryLinkRepository](r),
 			di.MustGet[output.OrgAgentRepository](r),

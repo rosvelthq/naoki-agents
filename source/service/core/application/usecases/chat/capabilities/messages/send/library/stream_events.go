@@ -27,21 +27,29 @@ const (
 	EventToolCallFinished
 	EventDone
 	EventError
+	EventMessageCommitted
+	EventTurnEnded
+	EventStreamEnd
 )
 
 type StreamEvent struct {
 	Kind             EventKind
+	TurnID           string
+	MessageID        string
+	Position         int64
 	Delta            string
 	ToolCallStarted  ToolCallStartedPayload
 	ToolCallFinished ToolCallFinishedPayload
 	Done             DonePayload
 	Error            ErrorPayload
+	TurnEnded        TurnEndedPayload
 }
 
 type ToolCallStartedPayload struct {
-	CallID string
-	Name   string
-	Args   json.RawMessage
+	CallID  string
+	Name    string
+	Args    json.RawMessage
+	Preview string
 }
 
 type ToolCallFinishedPayload struct {
@@ -62,6 +70,11 @@ type DonePayload struct {
 type ErrorPayload struct {
 	Code    string
 	Message string
+}
+
+type TurnEndedPayload struct {
+	Status     string
+	StopReason string
 }
 
 func ErrorStreamEvent(err error) StreamEvent {

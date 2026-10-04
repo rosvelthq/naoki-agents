@@ -4,24 +4,33 @@ import (
 	"context"
 	"fmt"
 
+	"naokiagents/service/adapters/repositories/conversationsbridge"
 	"naokiagents/service/core/domain/chat"
+	"naokiagents/services/conversations"
 )
 
 func (r *Repository) GetMessage(ctx context.Context, conversationID, messageID string) (chat.Message, error) {
-	msg, err := scanMessage(r.pg.Conn(ctx).QueryRowContext(ctx, `
-		SELECT m.id, m.organization_id, m.thread_id, m.position, m.chat_role, m.account_id,
-		       m.chat_content, m.created_at, m.interrupted
-		FROM thr_messages m
-		JOIN thr_threads t
-		  ON t.organization_id = m.organization_id AND t.id = m.thread_id
-		WHERE m.organization_id = $1 AND m.thread_id = $2 AND m.id = $3
-		  AND t.type = 'ASSISTANT'
-	`, r.org.ID(), conversationID, messageID))
-	if err := mapNoRows(err); err != nil {
-		if err == chat.ErrNotFound {
-			return chat.Message{}, err
-		}
+	row, err := r.conversations.GetMessage(ctx, conversations.GetMessage{
+		OrganizationID: r.org.ID(), ThreadID: conversationID, MessageID: messageID,
+	})
+	if err != nil {
+		return chat.Message{}, fmt.Errorf("get assistant message: %w", mapConversationError(err))
+	}
+	if row.Type == conversations.TypeEvent {
+		return chat.Message{}, chat.ErrNotFound
+	}
+	rows, err := r.publishedRows(ctx, conversationID, 0)
+	if err != nil {
+		return chat.Message{}, err
+	}
+	projected, err := conversationsbridge.ChatRows(rows)
+	if err != nil {
 		return chat.Message{}, fmt.Errorf("get assistant message: %w", err)
 	}
-	return msg, nil
+	for _, message := range projected {
+		if message.ID == messageID {
+			return message, nil
+		}
+	}
+	return chat.Message{}, chat.ErrNotFound
 }

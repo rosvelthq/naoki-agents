@@ -55,6 +55,29 @@ func TestExecute_HappyPath(t *testing.T) {
 
 func ptr(s string) *string { return &s }
 
+// The human author of a row reaches /v1 as accountId (E8): message_author
+// alone could not tell two users apart.
+func TestExecute_CarriesAccountID(t *testing.T) {
+	tickets := &testutil.MockTicketRepository{
+		ListMessagesFn: func(context.Context, string, int, int) ([]ticket.Message, int, error) {
+			return []ticket.Message{
+				{ID: "u", Author: ticket.AuthorUser, AccountID: ptr("acct-7")},
+				{ID: "a", Author: ticket.AuthorAgent},
+			}, 2, nil
+		},
+	}
+	resp, err := listmessages.NewUseCase(tickets, nil).Execute(context.Background(), listmessages.Command{ThreadID: "thread-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := resp.Items[0].AccountID; got == nil || *got != "acct-7" {
+		t.Fatalf("Items[0].AccountID = %v, want acct-7", got)
+	}
+	if resp.Items[1].AccountID != nil {
+		t.Fatalf("Items[1].AccountID = %v, want nil", *resp.Items[1].AccountID)
+	}
+}
+
 func TestExecute_RepoError(t *testing.T) {
 	tickets := &testutil.MockTicketRepository{
 		ListMessagesFn: func(_ context.Context, _ string, _, _ int) ([]ticket.Message, int, error) {

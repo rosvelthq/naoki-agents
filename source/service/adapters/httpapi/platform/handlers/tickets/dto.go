@@ -259,6 +259,7 @@ type MessageDTO struct {
 	ID              string                  `json:"id"`
 	OrganizationID  string                  `json:"organizationId"`
 	ParentMessageID *string                 `json:"parentMessageId,omitempty"`
+	AccountID       *string                 `json:"accountId,omitempty"`
 	AgentID         *string                 `json:"agentId,omitempty"`
 	Author          string                  `json:"author"`
 	Message         string                  `json:"message"`

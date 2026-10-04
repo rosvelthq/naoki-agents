@@ -82,6 +82,7 @@ func (t *usageTrackedLoop) Run(ctx context.Context, in RunInput) (RunResult, err
 		OnToolCall:           orig.OnToolCall,
 		OnToolResult:         orig.OnToolResult,
 		PullInboundMessages:  orig.PullInboundMessages,
+		ShouldStop:           orig.ShouldStop,
 		OnTurn: func(c context.Context, ev TurnEvent) {
 			messageModel := attr.Model
 			msg := llmusage.Message{

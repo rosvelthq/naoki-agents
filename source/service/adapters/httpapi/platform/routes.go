@@ -566,3 +566,23 @@ func handleHealth(w http.ResponseWriter, r *http.Request) {
 	}
 	httputil.WriteJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
+
+// RegisterV2Routes mounts /v2: one thread resource for every thread type
+// (CONTRACT.md §13.2). It sits behind the same auth, scope and organization
+// middleware as the org-scoped /v1 routes; each handler then applies the
+// read permissions of the old route for the thread's type. A nil handler
+// leaves /v2 unmounted.
+func RegisterV2Routes(mux *http.ServeMux, container *di.Container, orgs output.OrganizationRepository, threadsH *ThreadsV2Handler, authMw func(http.Handler) http.Handler) {
+	if threadsH == nil {
+		return
+	}
+	v2 := http.NewServeMux()
+	v2.HandleFunc("GET /v2/threads/{threadId}", threadsH.GetThread)
+	v2.HandleFunc("GET /v2/threads/{threadId}/messages", threadsH.ListMessages)
+	v2.HandleFunc("POST /v2/threads/{threadId}/messages", threadsH.SendMessage)
+	v2.HandleFunc("POST /v2/threads/{threadId}/messages/{messageId}/answer", threadsH.Answer)
+	v2.HandleFunc("POST /v2/threads/{threadId}/interrupt", threadsH.Interrupt)
+	scopeMw := middleware.Scope(container)
+	orgMw := middleware.Organization(orgs)
+	mux.Handle("/v2/", middleware.Recovery()(authMw(scopeMw(orgMw(v2)))))
+}

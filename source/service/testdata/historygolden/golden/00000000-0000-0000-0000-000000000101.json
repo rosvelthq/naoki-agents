@@ -1,0 +1,47 @@
+[
+  {
+    "content": "[Attached image (objectId=00000000-0000-0000-0000-000000000121). Model historygolden-no-vision does not support vision; visual content cannot be analyzed.]\nLook at this diagram",
+    "content_parts": [],
+    "reasoning_content": "",
+    "role": "user",
+    "tool_calls": []
+  },
+  {
+    "content": "I will inspect it.",
+    "content_parts": [],
+    "reasoning_content": "Need both files.",
+    "role": "assistant",
+    "tool_calls": [
+      {
+        "arguments": {
+          "path": "diagram.png"
+        },
+        "id": "chat-call-a",
+        "name": "read_file",
+        "thought_signature": "gemini-signature-a"
+      },
+      {
+        "arguments": {
+          "object_id": "00000000-0000-0000-0000-000000000121"
+        },
+        "id": "chat-call-b",
+        "name": "describe_image",
+        "thought_signature": ""
+      }
+    ]
+  },
+  {
+    "content": "{\"size\":42}",
+    "content_parts": [],
+    "reasoning_content": "",
+    "role": "tool:chat-call-a",
+    "tool_calls": []
+  },
+  {
+    "content": "{\"ok\":false,\"error\":\"missing tool result in chat history (interrupted turn)\"}",
+    "content_parts": [],
+    "reasoning_content": "",
+    "role": "tool:chat-call-b",
+    "tool_calls": []
+  }
+]

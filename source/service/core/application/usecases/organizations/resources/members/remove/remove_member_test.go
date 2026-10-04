@@ -2,8 +2,8 @@ package remove_test
 
 import (
 	"context"
-	currentorganization "naokiagents/service/core/application/services/currentorganization"
 	"errors"
+	currentorganization "naokiagents/service/core/application/services/currentorganization"
 	"testing"
 
 	"naokiagents/service/core/application/usecases/organizations/resources/members/remove"

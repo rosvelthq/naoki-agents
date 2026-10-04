@@ -8,6 +8,7 @@ import (
 type MessageItem struct {
 	ID              string
 	ParentMessageID *string
+	AccountID       *string // the human who wrote the row, when one did
 	AgentID         *string
 	Author          string
 	Message         string

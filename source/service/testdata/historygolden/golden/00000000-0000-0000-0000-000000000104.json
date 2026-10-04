@@ -1,0 +1,47 @@
+[
+  {
+    "content": "Compare the two files",
+    "content_parts": [],
+    "reasoning_content": "",
+    "role": "user",
+    "tool_calls": []
+  },
+  {
+    "content": "I will compare them.",
+    "content_parts": [],
+    "reasoning_content": "Read both before answering.",
+    "role": "assistant",
+    "tool_calls": [
+      {
+        "arguments": {
+          "path": "a.go"
+        },
+        "id": "real-chat-a",
+        "name": "read_file",
+        "thought_signature": "sig-a"
+      },
+      {
+        "arguments": {
+          "path": "b.go"
+        },
+        "id": "real-chat-b",
+        "name": "read_file",
+        "thought_signature": "sig-b"
+      }
+    ]
+  },
+  {
+    "content": "contents a",
+    "content_parts": [],
+    "reasoning_content": "",
+    "role": "tool:real-chat-a",
+    "tool_calls": []
+  },
+  {
+    "content": "{\"ok\":false,\"error\":\"missing tool result in chat history (interrupted turn)\"}",
+    "content_parts": [],
+    "reasoning_content": "",
+    "role": "tool:real-chat-b",
+    "tool_calls": []
+  }
+]

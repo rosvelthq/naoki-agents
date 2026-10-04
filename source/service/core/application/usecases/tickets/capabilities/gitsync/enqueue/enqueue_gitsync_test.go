@@ -5,8 +5,8 @@ import (
 	"testing"
 
 	"naokiagents/service/core/application/interfaces"
-	"naokiagents/service/core/application/usecases/tickets/capabilities/gitsync/enqueue"
 	"naokiagents/service/core/application/usecases/testutil"
+	"naokiagents/service/core/application/usecases/tickets/capabilities/gitsync/enqueue"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/tickettracker"

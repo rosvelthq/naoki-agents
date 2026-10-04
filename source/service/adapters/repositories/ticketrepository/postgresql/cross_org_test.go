@@ -24,7 +24,7 @@ func setupOrg(t *testing.T, orgID string) (*repo.Repository, sqlmock.Sqlmock, fu
 	if err != nil {
 		t.Fatal(err)
 	}
-	return repo.NewRepository(pg.New(db), currentorganization.New(orgID)), mock, func() { db.Close() }
+	return repo.NewRepository(pg.New(db), currentorganization.New(orgID), &fakeConversations{}), mock, func() { db.Close() }
 }
 
 func TestGetByID_ScopedToCurrentOrganization(t *testing.T) {

@@ -38,6 +38,8 @@ type RunEvents struct {
 	// PullInboundMessages returns user messages to inject before the next LLM
 	// call (session steering). Called once per iteration after cancel/budget checks.
 	PullInboundMessages func(ctx context.Context) ([]output.LLMMessage, error)
+	// ShouldStop observes durable user interruption between loop iterations.
+	ShouldStop func(ctx context.Context) (bool, error)
 }
 
 // TurnEvent is one LLM SendMessage attempt (success or failure).
@@ -107,6 +109,7 @@ const (
 	StopProviderError    StopReason = "PROVIDER_ERROR"
 	StopPersistenceError StopReason = "PERSISTENCE_ERROR"
 	StopCancelled        StopReason = "CANCELLED"
+	StopInterrupted      StopReason = "INTERRUPTED"
 )
 
 type RunResult struct {
@@ -122,15 +125,15 @@ type RunResult struct {
 	// CostScaled / Currency are this turn after FX (product canonical = USD).
 	// CostUSD is the same catalog-derived amount represented for ticket-execution records.
 	// Client SSE exposes credits only; cost fields stay server-side.
-	CostScaled int64
-	Currency   string
+	CostScaled         int64
+	Currency           string
 	CreditsScaled      int64
 	CreditsScaleFactor int64
 	// Plate* are cumulative totals for Usage.PlateKind/PlateID after this turn
 	// (filled by [TrackUsage] when metering is enabled).
-	UsageTurnID          string
-	PlateTokensUsed      int
-	PlateCostScaled      int64
-	PlateCurrency        string
-	PlateCreditsScaled   int64
+	UsageTurnID        string
+	PlateTokensUsed    int
+	PlateCostScaled    int64
+	PlateCurrency      string
+	PlateCreditsScaled int64
 }

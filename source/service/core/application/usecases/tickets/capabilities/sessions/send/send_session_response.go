@@ -7,5 +7,7 @@ import (
 
 type Response struct {
 	interfaces.UseCaseBaseResponse
-	Events sendlib.Stream
+	MessageID string
+	TurnID    string
+	Events    sendlib.Stream
 }

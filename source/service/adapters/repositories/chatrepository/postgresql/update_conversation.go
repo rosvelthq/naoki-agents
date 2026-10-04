@@ -5,21 +5,19 @@ import (
 	"fmt"
 
 	"naokiagents/service/core/domain/chat"
+	"naokiagents/services/conversations"
 )
 
 func (r *Repository) UpdateConversation(ctx context.Context, conv chat.Conversation) error {
-	res, err := r.pg.Conn(ctx).ExecContext(ctx, `
-		UPDATE thr_threads
-		SET title = $3,
-		    archived_at = $4,
-		    updated_at = now()
-		WHERE organization_id = $1 AND id = $2 AND type = 'ASSISTANT'
-	`, r.org.ID(), conv.ID, nullableString(conv.Title), nullableTime(conv.ArchivedAt))
-	if err := rowsAffectedErr(res, err); err != nil {
-		if err == chat.ErrNotFound {
-			return err
-		}
-		return fmt.Errorf("update assistant thread: %w", err)
+	archived := conv.ArchivedAt != nil
+	updated, err := r.conversations.UpdateThread(ctx, conversations.UpdateThread{
+		OrganizationID: r.org.ID(), ThreadID: conv.ID, Title: conv.Title, Archived: &archived,
+	})
+	if err != nil {
+		return fmt.Errorf("update assistant thread: %w", mapConversationError(err))
+	}
+	if updated.Type != conversations.ThreadAssistant {
+		return chat.ErrNotFound
 	}
 	return nil
 }

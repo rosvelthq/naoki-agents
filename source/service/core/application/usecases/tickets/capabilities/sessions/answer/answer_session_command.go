@@ -10,4 +10,5 @@ type Command struct {
 	Content    string
 	Model      string
 	LeaseID    string
+	MessageID  string
 }

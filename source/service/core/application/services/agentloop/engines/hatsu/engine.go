@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"naokiagents/service/core/application/services/agentloop"
+	domainlog "naokiagents/service/core/domain/log"
 	"naokiagents/service/core/ports/output"
 )
 
@@ -114,6 +115,23 @@ func (s *loopState) injectInbound(ctx context.Context) error {
 		s.messages = append(s.messages, msg)
 	}
 	return nil
+}
+
+// shouldStop asks whether a user interrupted the turn from any replica. It is
+// best-effort: a failed check is logged and the turn goes on, because losing a
+// running turn to a read blip is worse than noticing an interrupt one
+// iteration late.
+func (s *loopState) shouldStop(ctx context.Context) bool {
+	if s.events == nil || s.events.ShouldStop == nil {
+		return false
+	}
+	stop, err := s.events.ShouldStop(context.WithoutCancel(ctx))
+	if err != nil {
+		s.logger.Log(domainlog.NewWarn("agentloop: interrupt check failed",
+			domainlog.Fields("iteration", s.iterations, "err", err.Error())))
+		return false
+	}
+	return stop
 }
 
 func (s *loopState) iterate() { s.iterations++ }

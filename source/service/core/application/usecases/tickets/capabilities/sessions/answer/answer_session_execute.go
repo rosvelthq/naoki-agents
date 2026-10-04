@@ -9,7 +9,6 @@ import (
 	"naokiagents/service/core/application/library/threadwindow"
 	sessionlib "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/library"
 	"naokiagents/service/core/domain/ticket"
-	"naokiagents/services/conversations"
 )
 
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
@@ -37,9 +36,6 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	pending, ok := askuser.FindPendingAskUser(rows)
 	if !ok {
 		return Response{}, ticket.ErrNoPendingAskUser
-	}
-	if wantMessageID := strings.TrimSpace(cmd.MessageID); wantMessageID != "" && wantMessageID != pending.AskMessageID {
-		return Response{}, fmt.Errorf("%w: message id does not match pending ask", ticket.ErrNoPendingAskUser)
 	}
 	wantID := strings.TrimSpace(cmd.ToolCallID)
 	if wantID != "" && wantID != pending.ToolCallID {
@@ -72,7 +68,6 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	llm := content
 	resultMsg := ticket.Message{
 		ThreadID:     *state.ChatThreadID,
-		AccountID:    &cmd.AccountID,
 		Author:       ticket.AuthorSystem,
 		Kind:         ticket.MessageKindToolResult,
 		Message:      content,
@@ -81,8 +76,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		ToolName:     &toolName,
 		Significance: ticket.SignificanceTurn,
 	}
-	resultID, _, err := u.tickets.CreateMessage(ctx, resultMsg)
-	if err != nil {
+	if _, _, err := u.tickets.CreateMessage(ctx, resultMsg); err != nil {
 		_ = u.sessionState.ReleaseSendLease(context.Background(), cmd.TicketID, leaseID)
 		return Response{}, fmt.Errorf("create tool result: %w", err)
 	}
@@ -105,23 +99,8 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, err
 	}
 	prepared.PreclaimedInbound = preclaimed
-	resultRow, err := u.runtime.Conversations.GetMessage(ctx, conversations.GetMessage{
-		OrganizationID: tk.OrganizationID, ThreadID: *state.ChatThreadID, MessageID: resultID,
-	})
-	if err != nil {
-		_ = u.sessionState.ReleaseSendLease(context.Background(), cmd.TicketID, leaseID)
-		return Response{}, err
-	}
-	prepared.InitialCommitted = []conversations.Message{resultRow}
 
-	threadState, err := u.runtime.Conversations.ThreadState(ctx, conversations.GetThread{
-		OrganizationID: tk.OrganizationID, ThreadID: *state.ChatThreadID,
-	})
-	if err != nil {
-		_ = u.sessionState.ReleaseSendLease(context.Background(), cmd.TicketID, leaseID)
-		return Response{}, err
-	}
-	return Response{MessageID: resultID, TurnID: threadState.OpenTurnID, Events: u.runtime.StreamAgentRun(ctx, sessionlib.TurnInput{
+	return Response{Events: u.runtime.StreamAgentRun(ctx, sessionlib.TurnInput{
 		AccountID: cmd.AccountID,
 		TicketID:  cmd.TicketID,
 		Model:     model,

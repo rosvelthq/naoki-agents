@@ -5,7 +5,6 @@ import (
 
 	"naokiagents/service/core/application/interfaces"
 	agenticlib "naokiagents/service/core/application/usecases/tickets/capabilities/agentic/library"
-	sessionlib "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/library"
 	"naokiagents/service/core/ports/output"
 )
 
@@ -46,14 +45,8 @@ func (u *UseCase) WithEntitlements(entitlements interfaces.EntitlementsService) 
 	return u
 }
 
-func (u *UseCase) WithTurnGate(turnGate interfaces.TurngateService) *UseCase {
-	u.runtime.TurnGate = turnGate
-	return u
-}
-
 func NewUseCase(
 	tickets output.TicketRepository,
-	conversations sessionlib.ConversationHistory,
 	trackers output.TicketTrackerRepository,
 	links output.VCSRepositoryLinkRepository,
 	orgAgents output.OrgAgentRepository,
@@ -65,7 +58,7 @@ func NewUseCase(
 	logger output.Logger,
 	opts Options,
 ) *UseCase {
-	if tickets == nil || conversations == nil || trackers == nil || orgAgents == nil || resolveSystem == nil || agent == nil || leases == nil || llm == nil {
+	if tickets == nil || trackers == nil || orgAgents == nil || resolveSystem == nil || agent == nil || leases == nil || llm == nil {
 		panic("send agentic: required dependency is nil")
 	}
 	if opts.MaxMessages <= 0 {
@@ -84,7 +77,6 @@ func NewUseCase(
 		leaseTimeout: opts.LeaseTimeout,
 		runtime: agenticlib.Runtime{
 			Tickets:          tickets,
-			Conversations:    conversations,
 			Trackers:         trackers,
 			Links:            links,
 			ResolveSystem:    resolveSystem,

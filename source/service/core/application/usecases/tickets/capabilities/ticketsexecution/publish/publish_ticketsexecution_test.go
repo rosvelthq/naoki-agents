@@ -86,7 +86,7 @@ func (f *fakeTickets) CreateMessage(_ context.Context, m ticket.Message) (string
 func (*fakeTickets) GetMessageByID(context.Context, string) (*ticket.Message, error) {
 	return nil, nil
 }
-func (*fakeTickets) UpdateMessageContent(context.Context, string, string) error     { panic("unused") }
+func (*fakeTickets) UpdateMessageContent(context.Context, string, string) error { panic("unused") }
 func (*fakeTickets) UpdateUserMessageContent(context.Context, string, string) error { panic("unused") }
 func (*fakeTickets) DeleteUserMessage(context.Context, string) error                { panic("unused") }
 func (*fakeTickets) PublishMessages(context.Context, []string, time.Time) error     { panic("unused") }
@@ -235,9 +235,7 @@ func (*fakeProvider) GetFileContent(context.Context, string, string, string, str
 func (*fakeProvider) TarballAt(context.Context, string, string, string) (io.ReadCloser, error) {
 	panic("unused")
 }
-func (*fakeProvider) ArchiveURLAt(context.Context, string, string, string) (string, error) {
-	return "", nil
-}
+func (*fakeProvider) ArchiveURLAt(context.Context, string, string, string) (string, error) { return "", nil }
 
 func (*fakeProvider) CreateRepository(context.Context, string, vcs.CreateRepoInput) (*vcs.CreatedRepo, error) {
 	panic("unused")
@@ -312,7 +310,7 @@ func (*fakeQueue) GetByIDs(context.Context, []string) (map[string]*job.Job, erro
 func (*fakeQueue) Snooze(context.Context, string, string, time.Time) error {
 	panic("unused")
 }
-func (*fakeQueue) UpdateMessageContent(context.Context, string, string) error     { return nil }
+func (*fakeQueue) UpdateMessageContent(context.Context, string, string) error { return nil }
 func (*fakeQueue) UpdateUserMessageContent(context.Context, string, string) error { return nil }
 func (*fakeQueue) DeleteUserMessage(context.Context, string) error                { return nil }
 func (*fakeQueue) PublishMessages(context.Context, []string, time.Time) error     { return nil }

@@ -42,6 +42,7 @@ func (f *fakeChatRepo) GetMessage(context.Context, string, string) (chat.Message
 	}
 	return f.message, nil
 }
+func (f *fakeChatRepo) MarkLastAssistantInterrupted(context.Context, string) error { return nil }
 func (f *fakeChatRepo) AcquireSendLease(_ context.Context, _, _, _ string, _ time.Duration) (chat.LeaseAcquireResult, error) {
 	return chat.LeaseAcquired, nil
 }

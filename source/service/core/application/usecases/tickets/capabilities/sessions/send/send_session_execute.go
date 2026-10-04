@@ -68,15 +68,14 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, fmt.Errorf("drain stranded inbound: %w", err)
 	}
 
-	prepared, err := u.runtime.PrepareRun(ctx, cmd.AccountID, cmd.Content, model, cmd.AttachmentIDs, cmd.ClientMessageID, tk, state)
+	prepared, err := u.runtime.PrepareRun(ctx, cmd.AccountID, cmd.Content, model, cmd.AttachmentIDs, tk, state)
 	if err != nil {
 		_ = u.sessionState.ReleaseSendLease(context.Background(), cmd.TicketID, leaseID)
 		return Response{}, err
 	}
 	prepared.PreclaimedInbound = preclaimed
 
-	messageID := prepared.InitialCommitted[0].ID
-	return Response{MessageID: messageID, TurnID: messageID, Events: u.runtime.StreamAgentRun(ctx, sessionlib.TurnInput{
+	return Response{Events: u.runtime.StreamAgentRun(ctx, sessionlib.TurnInput{
 		AccountID: cmd.AccountID,
 		TicketID:  cmd.TicketID,
 		Model:     model,

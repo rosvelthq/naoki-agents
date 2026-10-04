@@ -117,12 +117,6 @@ func ConfigureHTTPMux(mux *http.ServeMux, d *dependencies.Dependencies) {
 		agenticHandler = platform.NewAgenticHandler()
 	}
 
-	// /v2 threads read straight from the conversations service.
-	var threadsV2Handler *platform.ThreadsV2Handler
-	if d.Infra.Conversations != nil {
-		threadsV2Handler = platform.NewThreadsV2Handler(d.Infra.Conversations, d.Repos.Account, d.Infra.Logger)
-	}
-
 	// Storage handlers are wired only when image storage is enabled.
 	var avatarsHandler *platform.AvatarsHandler
 	if uc.SetAvatar != nil {
@@ -155,5 +149,4 @@ func ConfigureHTTPMux(mux *http.ServeMux, d *dependencies.Dependencies) {
 		SignupEnabled:        d.Config.Auth.SignupEnabled,
 		PasswordLoginEnabled: d.Config.Auth.PasswordLoginEnabled,
 	}, projectsHandler, projectRuntimeHandler, ticketsHandler, environmentsHandler, webhooksHandler, integrationsHandler, supabaseIntegrationsHandler, repositoriesHandler, orgsHandler, prjMembersHandler, rolesHandler, catalogHandler, chatHandler, sessionsHandler, agenticHandler, avatarsHandler, orgStorageHandler, billingHandler, authMw, requirePerm, requirePrjPerm, internalHandler)
-	platform.RegisterV2Routes(mux, d.App.Container(), d.Repos.Organization, threadsV2Handler, authMw)
 }

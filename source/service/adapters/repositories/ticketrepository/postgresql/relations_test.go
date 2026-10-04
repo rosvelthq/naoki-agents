@@ -21,7 +21,7 @@ func setup(t *testing.T) (*repo.Repository, sqlmock.Sqlmock, func()) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return repo.NewRepository(pg.New(db), currentorganization.New(testOrgID), &fakeConversations{}), mock, func() { db.Close() }
+	return repo.NewRepository(pg.New(db), currentorganization.New(testOrgID)), mock, func() { db.Close() }
 }
 
 func TestLinkChildren_InsertsCHILD_OF(t *testing.T) {

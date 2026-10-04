@@ -46,7 +46,6 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		item := MessageItem{
 			ID:              m.ID,
 			ParentMessageID: m.ParentMessageID,
-			AccountID:       m.AccountID,
 			AgentID:         m.AgentID,
 			Author:          string(m.Author),
 			Message:         m.Message, // human-facing only (no llm_content)

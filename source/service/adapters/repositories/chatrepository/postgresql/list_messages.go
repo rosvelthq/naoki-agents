@@ -4,15 +4,12 @@ import (
 	"context"
 	"fmt"
 
-	"naokiagents/service/adapters/repositories/conversationsbridge"
 	"naokiagents/service/core/domain/chat"
-	"naokiagents/services/conversations"
 )
 
 const (
 	defaultMessageLimit = 50
 	maxMessageLimit     = 200
-	messagePageRows     = 200
 )
 
 func (r *Repository) ListMessages(ctx context.Context, conversationID string, cursor int64, limit int) ([]chat.Message, error) {
@@ -22,33 +19,32 @@ func (r *Repository) ListMessages(ctx context.Context, conversationID string, cu
 	if limit > maxMessageLimit {
 		limit = maxMessageLimit
 	}
-	rows, err := r.publishedRows(ctx, conversationID, cursor)
-	if err != nil {
-		return nil, err
-	}
-	projected, err := conversationsbridge.ChatRows(rows)
+	rows, err := r.pg.Conn(ctx).QueryContext(ctx, `
+		SELECT m.id, m.organization_id, m.thread_id, m.position, m.chat_role, m.account_id,
+		       m.chat_content, m.created_at, m.interrupted
+		FROM thr_messages m
+		JOIN thr_threads t
+		  ON t.organization_id = m.organization_id AND t.id = m.thread_id
+		WHERE m.organization_id = $1 AND m.thread_id = $2 AND m.position > $3
+		  AND t.type = 'ASSISTANT'
+		ORDER BY m.position ASC
+		LIMIT $4
+	`, r.org.ID(), conversationID, cursor, limit)
 	if err != nil {
 		return nil, fmt.Errorf("list assistant messages: %w", err)
 	}
-	if len(projected) > limit {
-		projected = projected[:limit]
-	}
-	return projected, nil
-}
+	defer rows.Close()
 
-func (r *Repository) publishedRows(ctx context.Context, threadID string, after int64) ([]conversations.Message, error) {
-	var out []conversations.Message
-	for {
-		page, err := r.conversations.List(ctx, conversations.List{
-			OrganizationID: r.org.ID(), ThreadID: threadID, AfterPosition: after, Limit: messagePageRows,
-		})
+	var out []chat.Message
+	for rows.Next() {
+		msg, err := scanMessage(rows)
 		if err != nil {
-			return nil, fmt.Errorf("list assistant messages: %w", mapConversationError(err))
+			return nil, fmt.Errorf("scan assistant message: %w", err)
 		}
-		out = append(out, page.Messages...)
-		if page.Next == 0 {
-			return out, nil
-		}
-		after = page.Next
+		out = append(out, msg)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate assistant messages: %w", err)
+	}
+	return out, nil
 }

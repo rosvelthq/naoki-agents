@@ -16,7 +16,6 @@ import (
 	"naokiagents/service/presentation/service/internal/bootstrap/composition"
 	"naokiagents/service/presentation/service/internal/bootstrap/config"
 	"naokiagents/service/presentation/service/internal/bootstrap/dependencies"
-	conversationspg "naokiagents/services/conversations/postgres"
 )
 
 func TestConfigureHTTPMux_CoreRoutesRegistered(t *testing.T) {
@@ -128,29 +127,6 @@ func TestConfigureHTTPMux_PasswordAuthRoutesWhenEnabled(t *testing.T) {
 		_, pattern := mux.Handler(req)
 		if pattern == "" {
 			t.Errorf("route not registered: %s %s", r.method, r.path)
-		}
-	}
-}
-
-// /v2 is mounted when the conversations service is wired, and not otherwise.
-func TestConfigureHTTPMux_V2ThreadRoutes(t *testing.T) {
-	v2 := []string{"/v2/threads/0190a000-0000-7000-8000-000000000001", "/v2/threads/0190a000-0000-7000-8000-000000000001/messages"}
-
-	deps := minimalDepsForMux()
-	deps.Infra.Conversations = conversationspg.New(nil)
-	mux := http.NewServeMux()
-	bootstrap.ConfigureHTTPMux(mux, deps)
-	for _, path := range v2 {
-		if _, pattern := mux.Handler(httptest.NewRequest(http.MethodGet, path, nil)); pattern != "/v2/" {
-			t.Errorf("GET %s: pattern %q, want /v2/", path, pattern)
-		}
-	}
-
-	mux = http.NewServeMux()
-	bootstrap.ConfigureHTTPMux(mux, minimalDepsForMux())
-	for _, path := range v2 {
-		if _, pattern := mux.Handler(httptest.NewRequest(http.MethodGet, path, nil)); pattern != "" {
-			t.Errorf("GET %s: pattern %q without conversations, want none", path, pattern)
 		}
 	}
 }

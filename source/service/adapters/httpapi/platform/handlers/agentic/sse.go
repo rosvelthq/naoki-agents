@@ -47,46 +47,28 @@ func writeSSEFrame(w http.ResponseWriter, flusher http.Flusher, ev sendlib.Strea
 	return nil
 }
 
-func WriteEventStream(w http.ResponseWriter, events sendlib.Stream) error {
-	flusher, err := beginSSE(w)
-	if err != nil {
-		return err
-	}
-	for ev := range events {
-		if err := writeSSEFrame(w, flusher, ev); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 func sseEventData(ev sendlib.StreamEvent) (string, map[string]any, error) {
-	var name string
-	var data map[string]any
 	switch ev.Kind {
 	case sendlib.EventTextDelta:
-		name, data = "text_delta", map[string]any{"delta": ev.Delta, "message_id": ev.MessageID}
+		return "text_delta", map[string]any{"delta": ev.Delta}, nil
 	case sendlib.EventToolCallStarted:
-		name, data = "tool_call_started", map[string]any{
-			"call_id":    ev.ToolCallStarted.CallID,
-			"name":       ev.ToolCallStarted.Name,
-			"args":       ev.ToolCallStarted.Args,
-			"message_id": ev.MessageID,
-			"preview":    ev.ToolCallStarted.Preview,
-		}
+		return "tool_call_started", map[string]any{
+			"call_id": ev.ToolCallStarted.CallID,
+			"name":    ev.ToolCallStarted.Name,
+			"args":    ev.ToolCallStarted.Args,
+		}, nil
 	case sendlib.EventToolCallFinished:
-		name, data = "tool_call_finished", map[string]any{
-			"call_id":    ev.ToolCallFinished.CallID,
-			"status":     ev.ToolCallFinished.Status,
-			"preview":    ev.ToolCallFinished.Preview,
-			"message_id": ev.MessageID,
-		}
+		return "tool_call_finished", map[string]any{
+			"call_id": ev.ToolCallFinished.CallID,
+			"status":  ev.ToolCallFinished.Status,
+			"preview": ev.ToolCallFinished.Preview,
+		}, nil
 	case sendlib.EventDone:
 		scale := ev.Done.CreditsScaleFactor
 		if scale <= 0 {
 			scale = llmusage.DefaultCreditsScaleFactor
 		}
-		data = map[string]any{
+		data := map[string]any{
 			"stop_reason":          ev.Done.StopReason,
 			"tokens":               ev.Done.Tokens,
 			"credits_scaled":       ev.Done.CreditsScaled,
@@ -97,23 +79,15 @@ func sseEventData(ev sendlib.StreamEvent) (string, map[string]any, error) {
 		if ev.Done.Message != "" {
 			data["message"] = ev.Done.Message
 		}
-		name = "done"
+		return "done", data, nil
 	case sendlib.EventError:
-		name, data = "error", map[string]any{
+		return "error", map[string]any{
 			"code":    ev.Error.Code,
 			"message": ev.Error.Message,
-		}
+		}, nil
 	case sendlib.EventKeepalive:
-		name, data = "keepalive", map[string]any{}
-	case sendlib.EventMessageCommitted:
-		name, data = "message_committed", map[string]any{"message_id": ev.MessageID, "position": ev.Position}
-	case sendlib.EventTurnEnded:
-		name, data = "turn_ended", map[string]any{"status": ev.TurnEnded.Status, "stop_reason": ev.TurnEnded.StopReason}
-	case sendlib.EventStreamEnd:
-		return "stream_end", map[string]any{}, nil
+		return "keepalive", map[string]any{}, nil
 	default:
 		return "", nil, fmt.Errorf("unknown stream event kind %d", ev.Kind)
 	}
-	data["turn_id"] = ev.TurnID
-	return name, data, nil
 }

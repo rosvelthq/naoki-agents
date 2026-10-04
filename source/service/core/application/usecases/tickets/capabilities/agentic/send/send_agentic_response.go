@@ -10,7 +10,6 @@ import (
 type Response struct {
 	interfaces.UseCaseBaseResponse
 	UserMessageID string
-	TurnID        string
 	AgentID       string
 	AgentName     string
 	Events        sessionlib.Stream

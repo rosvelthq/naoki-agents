@@ -6,7 +6,6 @@ type Command struct {
 	interfaces.UseCaseBaseCommand
 	AccountID  string
 	ThreadID   string
-	MessageID  string
 	ToolCallID string
 	Content    string
 	Model      string

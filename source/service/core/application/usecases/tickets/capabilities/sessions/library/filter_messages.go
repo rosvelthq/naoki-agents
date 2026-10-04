@@ -10,7 +10,6 @@ import (
 	messagebroadcast "naokiagents/service/core/application/usecases/tickets/resources/messages/create/library"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/ports/output"
-	"naokiagents/services/conversations"
 )
 
 // FilterOutMessageIDs drops rows whose IDs appear in skip (e.g. retracted inbound).
@@ -33,27 +32,6 @@ func FilterOutMessageIDs(rows []ticket.Message, skipIDs []string) []ticket.Messa
 			continue
 		}
 		out = append(out, m)
-	}
-	return out
-}
-
-// FilterOutConversationRows keeps queued or cancelled inbound rows out of the
-// provider history until the session state machine publishes them.
-func FilterOutConversationRows(rows []conversations.Message, skipIDs []string) []conversations.Message {
-	if len(rows) == 0 || len(skipIDs) == 0 {
-		return rows
-	}
-	skip := make(map[string]struct{}, len(skipIDs))
-	for _, id := range skipIDs {
-		if id != "" {
-			skip[id] = struct{}{}
-		}
-	}
-	out := make([]conversations.Message, 0, len(rows))
-	for _, row := range rows {
-		if _, hidden := skip[row.ID]; !hidden {
-			out = append(out, row)
-		}
 	}
 	return out
 }
@@ -147,16 +125,15 @@ func publishSessionMessage(ctx context.Context, broadcast interfaces.BroadcastSe
 	if broadcast == nil || ticketID == "" || m.ID == "" {
 		return
 	}
-	author, accountID := string(m.Author), ""
+	author := string(m.Author)
 	if m.AccountID != nil && *m.AccountID != "" {
-		author, accountID = *m.AccountID, *m.AccountID
+		author = *m.AccountID
 	}
 	envelope := messagebroadcast.MessageUpsert{
 		TicketID:         ticketID,
 		ThreadID:         m.ThreadID,
 		MessageID:        m.ID,
 		MessageAuthor:    author,
-		AccountID:        accountID,
 		MessageContent:   m.Message,
 		MessageCreatedAt: m.CreatedAt.UTC().Format(time.RFC3339),
 		Significance:     string(m.Significance),

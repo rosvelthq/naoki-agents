@@ -12,7 +12,6 @@ import (
 	push "naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/push"
 	"naokiagents/service/core/ports/output"
 	"naokiagents/service/presentation/service/internal/bootstrap/llmregistry"
-	"naokiagents/services/conversations"
 	"naokiagents/services/ecosystem"
 )
 
@@ -27,13 +26,6 @@ type EcosystemService interface {
 }
 
 type InfraDeps struct {
-	// Conversations is the conversations service. Handlers that read threads
-	// directly (/v2) take it by constructor; the org-scoped graph gets it
-	// through composition.RegisterDeps.
-	Conversations conversations.Conversations
-	// Logger is the structured application logger.
-	Logger output.Logger
-
 	AuthProvider       output.AuthProvider
 	BillingProvider    output.BillingProvider
 	PermissionEnforcer output.PermissionEnforcer

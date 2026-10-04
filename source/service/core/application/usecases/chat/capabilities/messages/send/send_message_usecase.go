@@ -8,8 +8,6 @@ import (
 	"naokiagents/service/core/ports/output"
 )
 
-type conversationHistory = interfaces.ConversationHistory
-
 // LLMClient is the chat-specific LLM contract: the standard output port plus
 // an explicit PreflightModel hook so the send use case can validate routing
 // before opening SSE without runtime type assertions.
@@ -20,7 +18,6 @@ type LLMClient interface {
 
 type UseCase struct {
 	chats            output.ChatRepository
-	conversations    conversationHistory
 	loop             agentloop.AgentLoop
 	llm              LLMClient
 	assistantReads   interfaces.AssistantReadsService
@@ -31,7 +28,6 @@ type UseCase struct {
 	mcpServers       interfaces.MCPServersService      // optional; nil disables the MCP meta-tools
 	entitlements     interfaces.EntitlementsService    // optional; nil skips over-quota freeze
 	attachments      interfaces.MessageAttachmentsService
-	turnGate         interfaces.TurngateService
 	defaultModel     string
 	leaseTimeout     time.Duration
 	maxMessages      int
@@ -66,14 +62,8 @@ func (u *UseCase) WithAttachments(attachments interfaces.MessageAttachmentsServi
 	return u
 }
 
-func (u *UseCase) WithTurnGate(turnGate interfaces.TurngateService) *UseCase {
-	u.turnGate = turnGate
-	return u
-}
-
 func NewUseCase(
 	chats output.ChatRepository,
-	conversations conversationHistory,
 	loop agentloop.AgentLoop,
 	llm LLMClient,
 	assistantReads interfaces.AssistantReadsService,
@@ -85,9 +75,6 @@ func NewUseCase(
 ) *UseCase {
 	if chats == nil {
 		panic("send chat message: chat repository is required")
-	}
-	if conversations == nil {
-		panic("send chat message: conversations service is required")
 	}
 	if loop == nil {
 		panic("send chat message: agent loop is required")
@@ -106,7 +93,6 @@ func NewUseCase(
 	}
 	return &UseCase{
 		chats:            chats,
-		conversations:    conversations,
 		loop:             loop,
 		llm:              llm,
 		assistantReads:   assistantReads,

@@ -12,9 +12,6 @@ require (
 )
 
 replace (
-	naokiagents/service/adapters/repositories/chatrepository/postgresql => ../../chatrepository/postgresql
-	naokiagents/service/adapters/repositories/conversationsbridge => ../../conversationsbridge
-	naokiagents/service/adapters/repositories/ticketrepository/postgresql => ../../ticketrepository/postgresql
 	naokiagents/service/core/application => ../../../../core/application
 	naokiagents/service/core/application/services/currentorganization => ../../../../core/application/services/currentorganization
 	naokiagents/service/core/domain => ../../../../core/domain
@@ -23,5 +20,3 @@ replace (
 )
 
 replace naokiagents/services/ecosystem => ../../../../../services/ecosystem
-
-replace naokiagents/services/conversations => ../../../../../services/conversations

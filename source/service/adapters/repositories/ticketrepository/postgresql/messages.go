@@ -2,198 +2,381 @@ package postgresql
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"time"
 
-	"naokiagents/service/adapters/repositories/conversationsbridge"
-	"naokiagents/service/core/domain/ticket"
-	"naokiagents/services/conversations"
-)
+	"github.com/lib/pq"
 
-const (
-	legacyPageRows = 200
+	"naokiagents/service/core/domain/ticket"
 )
 
 func (r *Repository) CreateMessage(ctx context.Context, m ticket.Message) (string, time.Time, error) {
-	if r.conversations == nil {
-		return "", time.Time{}, fmt.Errorf("create message: conversations service is required")
+	var account any
+	if m.AccountID != nil {
+		account = *m.AccountID
 	}
-	// One indexed lookup of the open turn, not the history: this runs on every
-	// agent write.
-	state, err := r.conversations.ThreadState(ctx, conversations.GetThread{
-		OrganizationID: r.org.ID(), ThreadID: m.ThreadID,
-	})
+	var parent any
+	if m.ParentMessageID != nil {
+		parent = *m.ParentMessageID
+	}
+	var agent any
+	if m.AgentID != nil {
+		agent = *m.AgentID
+	}
+	var createdAtArg any
+	if !m.CreatedAt.IsZero() {
+		createdAtArg = m.CreatedAt.UTC()
+	}
+	significance := m.Significance
+	if significance == "" {
+		significance = ticket.SignificanceTurn
+	}
+	kind := m.Kind
+	if kind == "" {
+		kind = ticket.MessageKindProse
+	}
+	var llm any
+	if m.LLMContent != nil {
+		llm = utf8Text(*m.LLMContent)
+	}
+	var toolCallID any
+	if m.ToolCallID != nil {
+		toolCallID = utf8Text(*m.ToolCallID)
+	}
+	var toolName any
+	if m.ToolName != nil {
+		toolName = utf8Text(*m.ToolName)
+	}
+	var publishedAtArg any
+	switch {
+	case m.DeferPublish:
+		publishedAtArg = nil
+	case m.PublishedAt != nil && !m.PublishedAt.IsZero():
+		publishedAtArg = m.PublishedAt.UTC()
+	case !m.CreatedAt.IsZero():
+		publishedAtArg = m.CreatedAt.UTC()
+	default:
+		publishedAtArg = nil // COALESCE with created_at/now in SQL
+	}
+
+	args := []any{
+		r.org.ID(), m.ThreadID, parent, account, agent, string(m.Author), utf8Text(m.Message),
+		string(kind), llm, toolCallID, toolName, string(significance), createdAtArg,
+		m.DeferPublish, publishedAtArg,
+	}
+
+	// Prefer ambient tx from ctx (TxManager / WithTx). Otherwise open a local
+	// tx only when tool_calls need atomicity with the parent row.
+	if ambient, ok := r.pg.Conn(ctx).(*sql.Tx); ok {
+		return r.insertMessageWithCalls(ctx, ambient, m.ToolCalls, args)
+	}
+	if len(m.ToolCalls) == 0 {
+		var id string
+		var createdAt time.Time
+		err := r.pg.Conn(ctx).QueryRowContext(ctx,
+			insertMessageSQL, args...,
+		).Scan(&id, &createdAt)
+		if err != nil {
+			return "", time.Time{}, fmt.Errorf("insert message: %w", err)
+		}
+		return id, createdAt, nil
+	}
+
+	tx, err := r.pg.DB.BeginTx(ctx, nil)
 	if err != nil {
-		return "", time.Time{}, fmt.Errorf("create message thread state: %w", err)
+		return "", time.Time{}, fmt.Errorf("begin message tx: %w", err)
 	}
-	row, err := conversationsbridge.TicketToNew(m, conversationsbridge.TurnID(m.ParentMessageID, state.OpenTurnID))
+	defer func() { _ = tx.Rollback() }()
+
+	id, createdAt, err := r.insertMessageWithCalls(ctx, tx, m.ToolCalls, args)
 	if err != nil {
-		return "", time.Time{}, fmt.Errorf("create message: %w", err)
+		return "", time.Time{}, err
 	}
-	created, err := r.conversations.Append(ctx, conversations.Append{
-		OrganizationID: r.org.ID(), ThreadID: m.ThreadID,
-		Messages: []conversations.NewMessage{row}, Queue: m.DeferPublish,
-	})
-	if err != nil {
-		return "", time.Time{}, fmt.Errorf("create message: %w", err)
+	if err := tx.Commit(); err != nil {
+		return "", time.Time{}, fmt.Errorf("commit message: %w", err)
 	}
-	if len(created) != 1 {
-		return "", time.Time{}, fmt.Errorf("create message: append returned %d rows", len(created))
-	}
-	return created[0].ID, created[0].CreatedAt, nil
+	return id, createdAt, nil
 }
 
 func (r *Repository) UpdateMessageContent(ctx context.Context, messageID, content string) error {
-	row, err := r.message(ctx, messageID)
+	res, err := r.pg.Conn(ctx).ExecContext(ctx, `
+		UPDATE thr_messages
+		SET message = $3
+		WHERE organization_id = $1
+		  AND id = $2
+	`, r.org.ID(), messageID, utf8Text(content))
 	if err != nil {
 		return fmt.Errorf("update message content: %w", err)
 	}
-	payload, err := conversationsbridge.ReplaceText(row, content)
-	if err != nil {
-		return fmt.Errorf("update message content: %w", err)
-	}
-	_, err = r.conversations.ReplacePayload(ctx, conversations.ReplacePayload{
-		OrganizationID: r.org.ID(), MessageID: messageID, Payload: payload,
-	})
-	if err != nil {
-		return fmt.Errorf("update message content: %w", err)
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return fmt.Errorf("update message content: not found")
 	}
 	return nil
 }
 
 func (r *Repository) UpdateUserMessageContent(ctx context.Context, messageID, content string) error {
-	row, err := r.message(ctx, messageID)
+	res, err := r.pg.Conn(ctx).ExecContext(ctx, `
+		UPDATE thr_messages
+		SET message = $3
+		WHERE organization_id = $1
+		  AND id = $2
+		  AND author = $4
+	`, r.org.ID(), messageID, utf8Text(content), string(ticket.AuthorUser))
 	if err != nil {
 		return fmt.Errorf("update user message content: %w", err)
 	}
-	if row.AccountID == nil || *row.AccountID == "" {
-		return fmt.Errorf("update user message content: message has no account author")
-	}
-	_, err = r.conversations.EditUserMessage(ctx, conversations.EditUserMessage{
-		OrganizationID: r.org.ID(), MessageID: messageID, AccountID: *row.AccountID, Text: content,
-	})
-	if err != nil {
-		return fmt.Errorf("update user message content: %w", err)
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return fmt.Errorf("update user message content: not found or not user author")
 	}
 	return nil
 }
 
 func (r *Repository) DeleteUserMessage(ctx context.Context, messageID string) error {
-	row, err := r.message(ctx, messageID)
+	res, err := r.pg.Conn(ctx).ExecContext(ctx, `
+		DELETE FROM thr_messages
+		WHERE organization_id = $1
+		  AND id = $2
+		  AND author = $3
+	`, r.org.ID(), messageID, string(ticket.AuthorUser))
 	if err != nil {
 		return fmt.Errorf("delete user message: %w", err)
 	}
-	if row.AccountID == nil || *row.AccountID == "" {
-		return fmt.Errorf("delete user message: message has no account author")
-	}
-	if err := r.conversations.DeleteUserMessage(ctx, conversations.DeleteUserMessage{
-		OrganizationID: r.org.ID(), MessageID: messageID, AccountID: *row.AccountID,
-	}); err != nil {
-		return fmt.Errorf("delete user message: %w", err)
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return fmt.Errorf("delete user message: not found or not user author")
 	}
 	return nil
 }
 
-func (r *Repository) PublishMessages(ctx context.Context, messageIDs []string, _ time.Time) error {
+func (r *Repository) PublishMessages(ctx context.Context, messageIDs []string, at time.Time) error {
 	if len(messageIDs) == 0 {
 		return nil
 	}
-	first, err := r.message(ctx, messageIDs[0])
-	if err != nil {
-		return fmt.Errorf("publish messages: %w", err)
+	if at.IsZero() {
+		at = time.Now().UTC()
 	}
-	if _, err := r.conversations.Publish(ctx, conversations.Publish{
-		OrganizationID: r.org.ID(), ThreadID: first.ThreadID, MessageIDs: messageIDs,
-	}); err != nil {
+	if _, err := r.pg.Conn(ctx).ExecContext(ctx, `
+		UPDATE thr_messages
+		SET published_at = $3
+		WHERE organization_id = $1
+		  AND id = ANY($2::uuid[])
+	`, r.org.ID(), pq.Array(messageIDs), at.UTC()); err != nil {
 		return fmt.Errorf("publish messages: %w", err)
 	}
 	return nil
 }
 
+const insertMessageSQL = `INSERT INTO thr_messages (
+	organization_id, thread_id, parent_message_id, account_id, agent_id,
+	author, message, kind, llm_content, tool_call_id, tool_name, significance, created_at, published_at
+) VALUES (
+	$1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
+	COALESCE($13::timestamptz, now()),
+	CASE
+		WHEN $14::boolean THEN NULL
+		ELSE COALESCE($15::timestamptz, COALESCE($13::timestamptz, now()))
+	END
+)
+ RETURNING id, created_at`
+
+func (r *Repository) insertMessageWithCalls(
+	ctx context.Context,
+	tx *sql.Tx,
+	calls []ticket.MessageToolCall,
+	args []any,
+) (string, time.Time, error) {
+	var id string
+	var createdAt time.Time
+	if err := tx.QueryRowContext(ctx, insertMessageSQL, args...).Scan(&id, &createdAt); err != nil {
+		return "", time.Time{}, fmt.Errorf("insert message: %w", err)
+	}
+	for _, tc := range calls {
+		preview := tc.HumanPreview
+		if preview == "" {
+			preview = tc.Name
+		}
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO thr_message_tool_calls (
+				organization_id, message_id, tool_call_id, name, arguments, human_preview, position, thought_signature
+			) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+			r.org.ID(), id,
+			utf8Text(tc.ToolCallID), utf8Text(tc.Name), utf8Text(tc.Arguments),
+			utf8Text(preview), tc.Position, utf8Text(tc.ThoughtSignature),
+		); err != nil {
+			return "", time.Time{}, fmt.Errorf("insert message tool call: %w", err)
+		}
+	}
+	return id, createdAt, nil
+}
+
 func (r *Repository) GetMessageByID(ctx context.Context, id string) (*ticket.Message, error) {
-	row, err := r.message(ctx, id)
-	if errors.Is(err, conversations.ErrNotFound) {
+	var (
+		msg          ticket.Message
+		parent       sql.NullString
+		account      sql.NullString
+		agent        sql.NullString
+		author       string
+		kind         string
+		llm          sql.NullString
+		toolCallID   sql.NullString
+		toolName     sql.NullString
+		significance string
+		published    sql.NullTime
+	)
+	err := r.pg.Conn(ctx).QueryRowContext(ctx,
+		`SELECT id, organization_id, thread_id, parent_message_id, account_id, agent_id,
+		        author, message, kind, llm_content, tool_call_id, tool_name, significance, created_at, published_at
+		 FROM thr_messages
+		 WHERE organization_id = $1 AND id = $2`,
+		r.org.ID(), id,
+	).Scan(
+		&msg.ID, &msg.OrganizationID, &msg.ThreadID, &parent, &account, &agent,
+		&author, &msg.Message, &kind, &llm, &toolCallID, &toolName, &significance, &msg.CreatedAt, &published,
+	)
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("get message: %w", err)
 	}
-	rows, threadType, err := r.allRows(ctx, row.ThreadID)
+	msg.Author = ticket.Author(author)
+	msg.Kind = ticket.MessageKind(kind)
+	msg.Significance = ticket.Significance(significance)
+	if published.Valid {
+		t := published.Time.UTC()
+		msg.PublishedAt = &t
+	}
+	scanMessageOptionals(&msg, parent, account, agent, llm, toolCallID, toolName)
+	calls, err := r.listToolCalls(ctx, []string{msg.ID})
 	if err != nil {
 		return nil, err
 	}
-	projected, err := conversationsbridge.TicketRows(rows, threadType)
-	if err != nil {
-		return nil, fmt.Errorf("get message: %w", err)
-	}
-	for i := range projected {
-		if projected[i].ID == id {
-			return &projected[i], nil
-		}
-	}
-	return nil, nil
+	msg.ToolCalls = calls[msg.ID]
+	return &msg, nil
 }
 
 func (r *Repository) ListMessages(ctx context.Context, threadID string, offset, limit int) ([]ticket.Message, int, error) {
-	rows, threadType, err := r.allRows(ctx, threadID)
+	rows, err := r.pg.Conn(ctx).QueryContext(ctx,
+		`SELECT id, organization_id, thread_id, parent_message_id, account_id, agent_id,
+		        author, message, kind, llm_content, tool_call_id, tool_name, significance, created_at, published_at,
+		        count(*) OVER() AS total
+		 FROM thr_messages
+		 WHERE organization_id = $1 AND thread_id = $2
+		 ORDER BY published_at ASC NULLS LAST, id ASC
+		 OFFSET $3 LIMIT NULLIF($4, 0)`,
+		r.org.ID(), threadID, offset, limit,
+	)
+	if err != nil {
+		return nil, 0, fmt.Errorf("query messages: %w", err)
+	}
+	defer rows.Close()
+
+	var items []ticket.Message
+	var ids []string
+	var total int
+	for rows.Next() {
+		var (
+			msg          ticket.Message
+			parent       sql.NullString
+			account      sql.NullString
+			agent        sql.NullString
+			author       string
+			kind         string
+			llm          sql.NullString
+			toolCallID   sql.NullString
+			toolName     sql.NullString
+			significance string
+			published    sql.NullTime
+		)
+		if err := rows.Scan(
+			&msg.ID, &msg.OrganizationID, &msg.ThreadID, &parent, &account, &agent,
+			&author, &msg.Message, &kind, &llm, &toolCallID, &toolName, &significance, &msg.CreatedAt, &published, &total,
+		); err != nil {
+			return nil, 0, fmt.Errorf("scan message: %w", err)
+		}
+		msg.Author = ticket.Author(author)
+		msg.Kind = ticket.MessageKind(kind)
+		msg.Significance = ticket.Significance(significance)
+		if published.Valid {
+			t := published.Time.UTC()
+			msg.PublishedAt = &t
+		}
+		scanMessageOptionals(&msg, parent, account, agent, llm, toolCallID, toolName)
+		items = append(items, msg)
+		ids = append(ids, msg.ID)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, err
+	}
+	calls, err := r.listToolCalls(ctx, ids)
 	if err != nil {
 		return nil, 0, err
 	}
-	projected, err := conversationsbridge.TicketRows(rows, threadType)
-	if err != nil {
-		return nil, 0, fmt.Errorf("list messages: %w", err)
+	for i := range items {
+		items[i].ToolCalls = calls[items[i].ID]
 	}
-	// Offset and total belong to the legacy projection, not flat rows. This
-	// transition path therefore projects the whole thread before slicing.
-	total := len(projected)
-	if offset < 0 {
-		offset = 0
-	}
-	if offset >= total {
-		return nil, total, nil
-	}
-	end := total
-	if limit > 0 && offset+limit < end {
-		end = offset + limit
-	}
-	return projected[offset:end], total, nil
+	return items, total, nil
 }
 
-func (r *Repository) message(ctx context.Context, id string) (conversations.Message, error) {
-	if r.conversations == nil {
-		return conversations.Message{}, fmt.Errorf("conversations service is required")
+func (r *Repository) listToolCalls(ctx context.Context, messageIDs []string) (map[string][]ticket.MessageToolCall, error) {
+	out := make(map[string][]ticket.MessageToolCall)
+	if len(messageIDs) == 0 {
+		return out, nil
 	}
-	return r.conversations.GetMessage(ctx, conversations.GetMessage{OrganizationID: r.org.ID(), MessageID: id})
+	rows, err := r.pg.Conn(ctx).QueryContext(ctx,
+		`SELECT message_id, tool_call_id, name, arguments, human_preview, position, thought_signature
+		 FROM thr_message_tool_calls
+		 WHERE organization_id = $1 AND message_id = ANY($2)
+		 ORDER BY message_id, position, tool_call_id`,
+		r.org.ID(), pq.Array(messageIDs),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("query message tool calls: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var (
+			messageID string
+			tc        ticket.MessageToolCall
+		)
+		if err := rows.Scan(&messageID, &tc.ToolCallID, &tc.Name, &tc.Arguments, &tc.HumanPreview, &tc.Position, &tc.ThoughtSignature); err != nil {
+			return nil, fmt.Errorf("scan message tool call: %w", err)
+		}
+		out[messageID] = append(out[messageID], tc)
+	}
+	return out, rows.Err()
 }
 
-func (r *Repository) allRows(ctx context.Context, threadID string) ([]conversations.Message, conversations.ThreadType, error) {
-	if r.conversations == nil {
-		return nil, "", fmt.Errorf("conversations service is required")
+func scanMessageOptionals(
+	msg *ticket.Message,
+	parent, account, agent, llm, toolCallID, toolName sql.NullString,
+) {
+	if parent.Valid {
+		s := parent.String
+		msg.ParentMessageID = &s
 	}
-	thread, err := r.conversations.GetThread(ctx, conversations.GetThread{OrganizationID: r.org.ID(), ThreadID: threadID})
-	if err != nil {
-		return nil, "", fmt.Errorf("get message thread: %w", err)
+	if account.Valid {
+		s := account.String
+		msg.AccountID = &s
 	}
-	var rows []conversations.Message
-	var after int64
-	for {
-		page, err := r.conversations.List(ctx, conversations.List{
-			OrganizationID: r.org.ID(), ThreadID: threadID, AfterPosition: after, Limit: legacyPageRows,
-		})
-		if err != nil {
-			return nil, "", fmt.Errorf("list messages: %w", err)
-		}
-		rows = append(rows, page.Messages...)
-		if page.Next == 0 {
-			break
-		}
-		after = page.Next
+	if agent.Valid {
+		s := agent.String
+		msg.AgentID = &s
 	}
-	queued, err := r.conversations.Queued(ctx, conversations.Queued{OrganizationID: r.org.ID(), ThreadID: threadID})
-	if err != nil {
-		return nil, "", fmt.Errorf("list queued messages: %w", err)
+	if llm.Valid {
+		s := llm.String
+		msg.LLMContent = &s
 	}
-	rows = append(rows, queued...)
-	return rows, thread.Type, nil
+	if toolCallID.Valid {
+		s := toolCallID.String
+		msg.ToolCallID = &s
+	}
+	if toolName.Valid {
+		s := toolName.String
+		msg.ToolName = &s
+	}
 }

@@ -96,7 +96,6 @@ import (
 	"naokiagents/service/presentation/service/internal/bootstrap/dependencies"
 	"naokiagents/service/presentation/service/internal/bootstrap/llmregistry"
 	"naokiagents/service/presentation/service/internal/bootstrap/logging"
-	conversationspg "naokiagents/services/conversations/postgres"
 )
 
 func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) {
@@ -126,8 +125,16 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 			fmt.Printf("cleared %d expired interactive-session send lease(s) on boot\n", n)
 		}
 	}
+	if cfg.Agentic.Enabled {
+		leaseTimeout := time.Duration(cfg.Agentic.MaxMinutesLease) * time.Minute
+		if n, err := ticketrepo.ClearExpiredAgenticSendLeases(context.Background(), db, leaseTimeout); err != nil {
+			fmt.Fprintf(os.Stderr, "clear expired agentic send leases on boot: %v\n", err)
+		} else if n > 0 {
+			fmt.Printf("cleared %d expired agentic send lease(s) on boot\n", n)
+		}
+	}
+
 	logger := logging.BuildLogger(cfg, db)
-	d.Infra.Logger = logger
 	if d.Infra.LLMRegistry == nil {
 		d.Infra.LLMRegistry = llmregistry.NewFromEnv(d.Infra.LLMPricing)
 	}
@@ -161,8 +168,6 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 		}
 	}
 	pg := postgresql.New(db)
-	conversationsService := conversationspg.New(db)
-	d.Infra.Conversations = conversationsService
 	d.Infra.LLMUsageReaper = llmusagereaper.NewReaper(llmusagerepo.NewRepository(pg), llmusagereaper.Config{}, logger)
 	d.Infra.EnvironmentRoutingReader = environmentrepo.NewRoutingReader(pg)
 	txMgr := pgtx.NewTxManager(pg)
@@ -268,7 +273,7 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 		r.Organization,
 		projectrepo.NewRepository(pg, countOrg),
 		linkrepo.NewRepository(pg, countOrg),
-		ticketrepo.NewRepository(pg, countOrg, conversationsService),
+		ticketrepo.NewRepository(pg, countOrg),
 		r.Thread,
 		mcpserverrepo.NewRepository(pg, countOrg, cfg.Secrets.ProjectKey),
 	))
@@ -363,12 +368,11 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 
 	app := composition.NewApp()
 	if err := composition.RegisterAll(app, composition.RegisterDeps{
-		PG:            pg,
-		Conversations: conversationsService,
-		TxMgr:         txMgr,
-		Logger:        logger,
-		Broadcast:     d.Services.Broadcast,
-		JobDispatch:   d.Services.JobDispatch,
+		PG:          pg,
+		TxMgr:       txMgr,
+		Logger:      logger,
+		Broadcast:   d.Services.Broadcast,
+		JobDispatch: d.Services.JobDispatch,
 		Platform: composition.PlatformRepos{
 			Account:             r.Account,
 			Organization:        r.Organization,

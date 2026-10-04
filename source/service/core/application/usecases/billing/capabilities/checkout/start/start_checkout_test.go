@@ -139,9 +139,7 @@ func (f *fakePlans) GetByID(context.Context, string) (*billing.Package, error)  
 func (f *fakePlans) GetByCodeAndInterval(context.Context, string, billing.Interval) (*billing.Package, error) {
 	return f.pkg, nil
 }
-func (f *fakePlans) GetByPriceRID(context.Context, string) (*billing.Package, error) {
-	return f.pkg, nil
-}
+func (f *fakePlans) GetByPriceRID(context.Context, string) (*billing.Package, error) { return f.pkg, nil }
 
 type fakeSubs struct {
 	sub             *billing.Subscription

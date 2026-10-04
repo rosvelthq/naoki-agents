@@ -17,7 +17,7 @@ func TestCountByOrganization(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	r := repo.NewRepository(pg.New(db), currentorganization.New(testOrgID), &fakeConversations{})
+	r := repo.NewRepository(pg.New(db), currentorganization.New(testOrgID))
 	mock.ExpectQuery("SELECT COUNT").
 		WithArgs(testOrgID).
 		WillReturnRows(sqlmock.NewRows([]string{"count"}).AddRow(7))

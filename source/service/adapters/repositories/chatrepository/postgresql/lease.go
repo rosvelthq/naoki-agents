@@ -2,13 +2,11 @@ package postgresql
 
 import (
 	"context"
-	"errors"
+	"database/sql"
 	"fmt"
 	"time"
 
-	"naokiagents/service/adapters/repositories/conversationsbridge"
 	"naokiagents/service/core/domain/chat"
-	"naokiagents/services/conversations"
 )
 
 func (r *Repository) AcquireSendLease(
@@ -18,51 +16,99 @@ func (r *Repository) AcquireSendLease(
 	leaseID string,
 	timeout time.Duration,
 ) (chat.LeaseAcquireResult, error) {
-	_, err := r.conversations.AcquireLease(ctx, conversations.AcquireLease{
-		OrganizationID: r.org.ID(), ThreadID: conversationID, Kind: conversations.LeaseSend,
-		AccountID: accountID, LeaseID: leaseID, Timeout: timeout,
-	})
-	switch {
-	case err == nil:
-		return chat.LeaseAcquired, nil
-	case errors.Is(err, conversations.ErrLeaseBusy):
-		return chat.LeaseBusy, nil
-	case errors.Is(err, conversations.ErrNotFound):
-		return chat.LeaseNotFound, nil
-	default:
-		return "", fmt.Errorf("acquire assistant lease: %w", mapConversationError(err))
+	tx, err := r.pg.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return "", fmt.Errorf("begin assistant lease acquire: %w", err)
 	}
+	committed := false
+	defer func() {
+		if !committed {
+			_ = tx.Rollback()
+		}
+	}()
+
+	var currentSendID sql.NullString
+	var currentStartedAt sql.NullTime
+	err = tx.QueryRowContext(ctx, `
+		SELECT current_send_id, current_send_started_at
+		FROM thr_threads
+		WHERE id = $1 AND organization_id = $2 AND created_by = $3 AND type = 'ASSISTANT'
+		FOR UPDATE
+	`, conversationID, r.org.ID(), accountID).Scan(&currentSendID, &currentStartedAt)
+	if err == sql.ErrNoRows {
+		return chat.LeaseNotFound, nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("select assistant lease: %w", err)
+	}
+
+	expired := currentStartedAt.Valid && timeout > 0 && time.Since(currentStartedAt.Time) > timeout
+	if currentSendID.Valid && currentStartedAt.Valid && !expired {
+		return chat.LeaseBusy, nil
+	}
+
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE thr_threads
+		SET current_send_id = $4,
+		    current_send_account_id = $3,
+		    current_send_started_at = now()
+		WHERE id = $1 AND organization_id = $2 AND created_by = $3 AND type = 'ASSISTANT'
+	`, conversationID, r.org.ID(), accountID, leaseID); err != nil {
+		return "", fmt.Errorf("update assistant lease: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return "", fmt.Errorf("commit assistant lease acquire: %w", err)
+	}
+	committed = true
+	return chat.LeaseAcquired, nil
 }
 
 func (r *Repository) ReleaseSendLease(ctx context.Context, conversationID, leaseID string, markInterrupted bool) error {
-	if err := r.conversations.ReleaseLease(ctx, conversations.ReleaseLease{
-		OrganizationID: r.org.ID(), ThreadID: conversationID, Kind: conversations.LeaseSend, LeaseID: leaseID,
-	}); err != nil {
-		return fmt.Errorf("release assistant lease: %w", mapConversationError(err))
-	}
-	if !markInterrupted {
-		return nil
-	}
-	state, err := r.conversations.ThreadState(ctx, conversations.GetThread{
-		OrganizationID: r.org.ID(), ThreadID: conversationID,
-	})
+	tx, err := r.pg.DB.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("append assistant interruption thread state: %w", mapConversationError(err))
+		return fmt.Errorf("begin assistant lease release: %w", err)
 	}
-	payload, err := conversations.NewPayload(conversations.EventView{
-		Kind: conversations.EventTurnEnded, Status: conversations.TurnInterrupted, StopReason: "legacy_release",
-	}, nil)
-	if err != nil {
-		return err
+	committed := false
+	defer func() {
+		if !committed {
+			_ = tx.Rollback()
+		}
+	}()
+
+	if markInterrupted {
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE thr_messages
+			SET interrupted = true
+			WHERE id = (
+				SELECT m.id
+				FROM thr_messages m
+				JOIN thr_threads t
+				  ON t.organization_id = m.organization_id AND t.id = m.thread_id
+				WHERE t.id = $1
+				  AND t.organization_id = $2
+				  AND t.type = 'ASSISTANT'
+				  AND t.current_send_id = $3
+				  AND m.chat_role = 'assistant'
+				ORDER BY m.position DESC
+				LIMIT 1
+			)
+		`, conversationID, r.org.ID(), leaseID); err != nil {
+			return fmt.Errorf("mark assistant interrupted on release: %w", err)
+		}
 	}
-	_, err = r.conversations.Append(ctx, conversations.Append{
-		OrganizationID: r.org.ID(), ThreadID: conversationID,
-		Messages: []conversations.NewMessage{{
-			Type: conversations.TypeEvent, TurnID: conversationsbridge.TurnID(nil, state.OpenTurnID), Payload: payload,
-		}},
-	})
-	if err != nil {
-		return fmt.Errorf("append assistant interruption: %w", mapConversationError(err))
+
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE thr_threads
+		SET current_send_id = NULL,
+		    current_send_account_id = NULL,
+		    current_send_started_at = NULL
+		WHERE id = $1 AND organization_id = $2 AND current_send_id = $3 AND type = 'ASSISTANT'
+	`, conversationID, r.org.ID(), leaseID); err != nil {
+		return fmt.Errorf("clear assistant lease: %w", err)
 	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit assistant lease release: %w", err)
+	}
+	committed = true
 	return nil
 }

@@ -6,7 +6,6 @@ type Command struct {
 	interfaces.UseCaseBaseCommand
 	AccountID       string
 	ThreadID        string
-	ClientMessageID string
 	Content         string
 	AttachmentIDs   []string
 	ParentMessageID *string

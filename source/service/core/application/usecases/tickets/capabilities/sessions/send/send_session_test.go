@@ -44,7 +44,7 @@ func newSendUC(
 		state = &testutil.MockSessionStateRepository{}
 	}
 	return sendsession.NewUseCase(
-		tickets, &testutil.MockConversationHistory{}, members, state, nil, nil, nil, stubSessionAgent{}, stubLLM{}, nil, sendsession.Options{},
+		tickets, members, state, nil, nil, nil, stubSessionAgent{}, stubLLM{}, nil, sendsession.Options{},
 	)
 }
 
@@ -55,7 +55,7 @@ func TestNewUseCase_PanicsOnNilRequired(t *testing.T) {
 			t.Fatal("expected panic")
 		}
 	}()
-	_ = sendsession.NewUseCase(nil, &testutil.MockConversationHistory{}, &testutil.MockTicketMemberRepository{}, &testutil.MockSessionStateRepository{}, nil, nil, nil, stubSessionAgent{}, stubLLM{}, nil, sendsession.Options{})
+	_ = sendsession.NewUseCase(nil, &testutil.MockTicketMemberRepository{}, &testutil.MockSessionStateRepository{}, nil, nil, nil, stubSessionAgent{}, stubLLM{}, nil, sendsession.Options{})
 }
 
 func TestExecute_RejectsEmptyContent(t *testing.T) {

@@ -46,7 +46,6 @@ func (u *UseCase) WithBroadcast(broadcast interfaces.BroadcastService) *UseCase 
 
 func NewUseCase(
 	tickets output.TicketRepository,
-	conversations sessionlib.ConversationHistory,
 	ticketMembers output.TicketMemberRepository,
 	sessionState output.SessionStateRepository,
 	trackers output.TicketTrackerRepository,
@@ -57,7 +56,7 @@ func NewUseCase(
 	turnGate interfaces.TurngateService,
 	opts Options,
 ) *UseCase {
-	if tickets == nil || conversations == nil || ticketMembers == nil || sessionState == nil || sessionAgent == nil || llm == nil {
+	if tickets == nil || ticketMembers == nil || sessionState == nil || sessionAgent == nil || llm == nil {
 		panic("answer session: required dependency is nil")
 	}
 	if opts.LeaseTimeout <= 0 {
@@ -75,7 +74,6 @@ func NewUseCase(
 		maxMessages:  opts.MaxMessages,
 		runtime: sessionlib.Runtime{
 			Tickets:           tickets,
-			Conversations:     conversations,
 			TicketMembers:     ticketMembers,
 			SessionState:      sessionState,
 			Trackers:          trackers,

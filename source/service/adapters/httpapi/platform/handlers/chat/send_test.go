@@ -15,7 +15,6 @@ import (
 	"naokiagents/service/adapters/httpapi/platform/internal/testorgscope"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	sendmessage "naokiagents/service/core/application/usecases/chat/capabilities/messages/send"
-	"naokiagents/service/core/application/usecases/testutil"
 	"naokiagents/service/core/domain/auth"
 	"naokiagents/service/core/domain/chat"
 	"naokiagents/service/core/ports/output"
@@ -52,7 +51,7 @@ func TestSendMessage_MissingAccept_Returns400(t *testing.T) {
 		conv:        chat.Conversation{ID: "conv-1", OrganizationID: "org-1", CreatedBy: "acct-1"},
 		leaseResult: chat.LeaseAcquired,
 	}
-	uc := sendmessage.NewUseCase(repo, &testutil.MockConversationHistory{}, handlerFakeLoop{}, handlerFakeLLM{}, handlerStubAssistantReads{}, nil, nil, nil, nil, sendmessage.Options{
+	uc := sendmessage.NewUseCase(repo, handlerFakeLoop{}, handlerFakeLLM{}, handlerStubAssistantReads{}, nil, nil, nil, nil, sendmessage.Options{
 		DefaultModel: "deepseek/deepseek-v4-flash",
 		LeaseTimeout: 10 * time.Minute,
 		MaxMessages:  50,
@@ -76,7 +75,7 @@ func TestSendMessage_HappyPath_StreamsSSE(t *testing.T) {
 		conv:        chat.Conversation{ID: "conv-1", OrganizationID: "org-1", CreatedBy: "acct-1"},
 		leaseResult: chat.LeaseAcquired,
 	}
-	uc := sendmessage.NewUseCase(repo, &testutil.MockConversationHistory{}, handlerFakeLoop{}, handlerFakeLLM{}, handlerStubAssistantReads{}, nil, nil, nil, nil, sendmessage.Options{
+	uc := sendmessage.NewUseCase(repo, handlerFakeLoop{}, handlerFakeLLM{}, handlerStubAssistantReads{}, nil, nil, nil, nil, sendmessage.Options{
 		DefaultModel: "deepseek/deepseek-v4-flash",
 		LeaseTimeout: 10 * time.Minute,
 		MaxMessages:  50,
@@ -113,7 +112,7 @@ func TestSendMessage_ArchivedPreflight_Returns404(t *testing.T) {
 		},
 		leaseResult: chat.LeaseAcquired,
 	}
-	uc := sendmessage.NewUseCase(repo, &testutil.MockConversationHistory{}, handlerFakeLoop{}, handlerFakeLLM{}, handlerStubAssistantReads{}, nil, nil, nil, nil, sendmessage.Options{
+	uc := sendmessage.NewUseCase(repo, handlerFakeLoop{}, handlerFakeLLM{}, handlerStubAssistantReads{}, nil, nil, nil, nil, sendmessage.Options{
 		DefaultModel: "deepseek/deepseek-v4-flash",
 		LeaseTimeout: 10 * time.Minute,
 		MaxMessages:  50,
@@ -163,6 +162,7 @@ func (f *handlerFakeChatRepo) ListMessages(context.Context, string, int64, int) 
 func (f *handlerFakeChatRepo) GetMessage(context.Context, string, string) (chat.Message, error) {
 	return chat.Message{}, nil
 }
+func (f *handlerFakeChatRepo) MarkLastAssistantInterrupted(context.Context, string) error { return nil }
 func (f *handlerFakeChatRepo) AcquireSendLease(context.Context, string, string, string, time.Duration) (chat.LeaseAcquireResult, error) {
 	return f.leaseResult, nil
 }

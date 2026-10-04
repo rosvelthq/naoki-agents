@@ -5,8 +5,8 @@ import (
 	"testing"
 
 	"naokiagents/service/core/application/interfaces"
-	currentorganization "naokiagents/service/core/application/services/currentorganization"
 	getentitlement "naokiagents/service/core/application/usecases/billing/resources/entitlements/get"
+	currentorganization "naokiagents/service/core/application/services/currentorganization"
 	"naokiagents/service/core/domain/billing"
 )
 

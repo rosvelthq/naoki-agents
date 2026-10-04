@@ -150,7 +150,6 @@ func (s *service) RunTurn(ctx context.Context, req interfaces.SessionAgentTurnRe
 	events := &agentloopsvc.RunEvents{
 		OnContentDelta:      req.Events.OnContentDelta,
 		PullInboundMessages: req.Events.PullInboundMessages,
-		ShouldStop:          req.Events.ShouldStop,
 	}
 	toolIndex := make(map[string]messageappend.ToolPreviewer, len(tools))
 	for _, t := range tools {
@@ -170,13 +169,7 @@ func (s *service) RunTurn(ctx context.Context, req interfaces.SessionAgentTurnRe
 		// that paints act→speak. Speak (content flush) must land first; chips
 		// appear when execution starts via OnToolCall.
 		events.OnToolCall = func(c context.Context, ev agentloopsvc.ToolCallEvent) {
-			preview := ev.Call.Name
-			if ev.Tool != nil {
-				if value := strings.TrimSpace(ev.Tool.ToHumanString(ev.Call)); value != "" {
-					preview = value
-				}
-			}
-			onStarted(c, ev.Call.ID, ev.Call.Name, []byte(ev.Call.Arguments), preview)
+			onStarted(c, ev.Call.ID, ev.Call.Name, []byte(ev.Call.Arguments))
 		}
 	}
 	if req.Events.OnToolCallFinished != nil {

@@ -3,7 +3,6 @@ package agenticagent
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/application/library/messageappend"
@@ -117,18 +116,11 @@ func (s *service) RunTurn(ctx context.Context, req interfaces.AgenticAgentTurnRe
 	events := &agentloopsvc.RunEvents{
 		OnConversationAppend: onAppend,
 		OnContentDelta:       req.Events.OnContentDelta,
-		ShouldStop:           req.Events.ShouldStop,
 	}
 	if req.Events.OnToolCallStarted != nil {
 		onStarted := req.Events.OnToolCallStarted
 		events.OnToolCall = func(c context.Context, ev agentloopsvc.ToolCallEvent) {
-			preview := ev.Call.Name
-			if ev.Tool != nil {
-				if value := strings.TrimSpace(ev.Tool.ToHumanString(ev.Call)); value != "" {
-					preview = value
-				}
-			}
-			onStarted(c, ev.Call.ID, ev.Call.Name, []byte(ev.Call.Arguments), preview)
+			onStarted(c, ev.Call.ID, ev.Call.Name, []byte(ev.Call.Arguments))
 		}
 	}
 	if req.Events.OnToolCallFinished != nil {

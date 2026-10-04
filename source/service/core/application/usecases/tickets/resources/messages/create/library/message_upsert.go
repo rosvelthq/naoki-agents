@@ -14,9 +14,6 @@ type MessageUpsert struct {
 	MessageAuthor    string
 	MessageContent   string
 	MessageCreatedAt string
-	// AccountID is the human who wrote the message (empty for agent and
-	// system rows). message_author keeps its old mixed meaning for old clients.
-	AccountID string
 	// Optional agentic-chat attribution (empty on plain CRUD messages).
 	ParentMessageID string
 	AgentID         string
@@ -43,9 +40,6 @@ func (m MessageUpsert) Data() []byte {
 	}
 	if m.ParentMessageID != "" {
 		fields["parent_message_id"] = m.ParentMessageID
-	}
-	if m.AccountID != "" {
-		fields["account_id"] = m.AccountID
 	}
 	if m.AgentID != "" {
 		fields["agent_id"] = m.AgentID

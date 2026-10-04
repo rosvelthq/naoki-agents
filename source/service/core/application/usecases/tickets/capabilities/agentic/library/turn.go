@@ -10,16 +10,13 @@ import (
 	"time"
 
 	"naokiagents/service/core/application/interfaces"
-	"naokiagents/service/core/application/library/messageid"
-	"naokiagents/service/core/application/library/threadprompt"
-	"naokiagents/service/core/application/library/threadturn"
+	"naokiagents/service/core/application/library/threadwindow"
 	sessionlib "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/library"
 	messagebroadcast "naokiagents/service/core/application/usecases/tickets/resources/messages/create/library"
 	domainlog "naokiagents/service/core/domain/log"
 	"naokiagents/service/core/domain/organization"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/ports/output"
-	"naokiagents/services/conversations"
 )
 
 // ResolveSystemFunc builds the agentic system prompt for a turn.
@@ -29,13 +26,11 @@ type ResolveSystemFunc func(ctx context.Context, agentID, projectID string, repo
 // It is constructed by each leaf use case and is not DI-registered.
 type Runtime struct {
 	Tickets          output.TicketRepository
-	Conversations    sessionlib.ConversationHistory
 	Trackers         output.TicketTrackerRepository
 	Links            output.VCSRepositoryLinkRepository
 	ResolveSystem    ResolveSystemFunc
 	Agent            interfaces.AgenticAgentService
 	Leases           output.AgenticThreadLeaseRepository
-	TurnGate         interfaces.TurngateService
 	Broadcast        interfaces.BroadcastService
 	Attachments      interfaces.MessageAttachmentsService
 	LLM              output.LLMClient
@@ -45,11 +40,8 @@ type Runtime struct {
 }
 
 type PreparedTurn struct {
-	History          []output.LLMMessage
-	ProjectID        string
-	OrgID            string
-	ThreadID         string
-	InitialCommitted []conversations.Message
+	History   []output.LLMMessage
+	ProjectID string
 }
 
 type RunTurnInput struct {
@@ -80,24 +72,17 @@ func (r Runtime) PrepareTurn(ctx context.Context, tk *ticket.Ticket, agent *orga
 	if err != nil {
 		return PreparedTurn{}, fmt.Errorf("resolve system prompt: %w", err)
 	}
-	rows, err := r.Conversations.Tail(ctx, conversations.Tail{
-		OrganizationID: tk.OrganizationID, ThreadID: threadID, MaxRows: r.MaxMessages,
-	})
+	rows, err := threadwindow.Tail(ctx, r.Tickets, threadID, r.MaxMessages)
 	if err != nil {
 		return PreparedTurn{}, fmt.Errorf("list messages: %w", err)
 	}
-	historyRows, err := r.Conversations.BuildLLMHistory(ctx, rows, interfaces.HistoryOptions{Attachments: r.Attachments, Model: model})
+	history, err := sessionlib.MessagesToLLM(ctx, rows, r.Attachments, model)
 	if err != nil {
 		return PreparedTurn{}, fmt.Errorf("build history: %w", err)
 	}
-	historyRows = sessionlib.TruncateByTokens(historyRows, r.MaxHistoryTokens)
-	promptState, err := threadprompt.Load(ctx, r.Conversations, tk.OrganizationID, threadID, rows)
-	if err != nil {
-		return PreparedTurn{}, err
-	}
-	system = threadprompt.Apply(system, promptState)
-	historyRows = append([]output.LLMMessage{{Role: output.LLMRoleSystem, Content: system}}, historyRows...)
-	return PreparedTurn{History: historyRows, ProjectID: projectID, OrgID: tk.OrganizationID, ThreadID: threadID}, nil
+	history = sessionlib.RepairToolHistory(sessionlib.TruncateByTokens(history, r.MaxHistoryTokens))
+	history = append([]output.LLMMessage{{Role: output.LLMRoleSystem, Content: system}}, history...)
+	return PreparedTurn{History: history, ProjectID: projectID}, nil
 }
 
 func (r Runtime) RunTurn(ctx context.Context, in RunTurnInput) {
@@ -124,33 +109,13 @@ func (r Runtime) StreamRunTurn(ctx context.Context, in RunTurnInput) sessionlib.
 func (r Runtime) runTurn(ctx context.Context, in RunTurnInput, events chan<- sessionlib.StreamEvent) {
 	if events != nil {
 		defer close(events)
-		defer func() { events <- sessionlib.StreamEvent{Kind: sessionlib.EventStreamEnd} }()
 	}
 	defer func() { _ = r.Leases.ReleaseAgenticSendLease(context.Background(), in.ThreadID, in.LeaseID) }()
-	endGate := func() {}
-	if r.TurnGate != nil {
-		ctx, endGate = r.TurnGate.Begin(ctx, in.ThreadID)
-	}
-	defer endGate()
-
-	marker, err := threadturn.Current(ctx, r.Conversations, in.Prepared.OrgID, in.ThreadID)
-	if err != nil {
-		if events != nil {
-			events <- sessionlib.ErrorStreamEvent(err)
-		}
-		return
-	}
 
 	emit := func(ev sessionlib.StreamEvent) {
 		if events != nil {
-			if ev.Kind != sessionlib.EventStreamEnd && ev.TurnID == "" {
-				ev.TurnID = marker.ID
-			}
 			events <- ev
 		}
-	}
-	for _, row := range in.Prepared.InitialCommitted {
-		emitCommitted(emit, row)
 	}
 	if events != nil {
 		heartbeatStop := make(chan struct{})
@@ -180,15 +145,6 @@ func (r Runtime) runTurn(ctx context.Context, in RunTurnInput, events chan<- ses
 
 	agentID := in.Agent.ID
 	var streamedContent strings.Builder
-	activeResponseID := ""
-	var messageIDErr error
-	toolResultIDs := make(map[string]string)
-	ensureResponseID := func() string {
-		if activeResponseID == "" && messageIDErr == nil {
-			activeResponseID, messageIDErr = messageid.New()
-		}
-		return activeResponseID
-	}
 	persist := func(_ context.Context, msg output.LLMMessage, meta interfaces.MessageAppendMeta) error {
 		_ = r.Leases.TouchAgenticSendLease(context.Background(), in.ThreadID, in.LeaseID)
 		if msg.Role == output.LLMRoleAssistant && strings.TrimSpace(msg.Content) == "" && streamedContent.Len() > 0 {
@@ -207,31 +163,12 @@ func (r Runtime) runTurn(ctx context.Context, in RunTurnInput, events chan<- ses
 		if row.Author == ticket.AuthorAgent {
 			row.AgentID = &agentID
 		}
-		switch {
-		case msg.Role == output.LLMRoleAssistant:
-			row.ID = ensureResponseID()
-			activeResponseID = ""
-		case strings.HasPrefix(string(msg.Role), "tool:"):
-			callID := strings.TrimPrefix(string(msg.Role), "tool:")
-			row.ID, messageIDErr = messageid.New()
-			toolResultIDs[callID] = row.ID
-		}
-		if messageIDErr != nil {
-			return messageIDErr
-		}
 		id, createdAt, err := r.Tickets.CreateMessage(ctx, row)
 		if err != nil {
 			return err
 		}
 		row.ID, row.CreatedAt = id, createdAt
 		r.Publish(ctx, in.Ticket.ID, row)
-		stored, err := r.Conversations.GetMessage(context.Background(), conversations.GetMessage{
-			OrganizationID: in.Prepared.OrgID, ThreadID: in.ThreadID, MessageID: id,
-		})
-		if err != nil {
-			return err
-		}
-		emitCommitted(emit, stored)
 		return nil
 	}
 	result, err := r.Agent.RunTurn(ctx, interfaces.AgenticAgentTurnRequest{
@@ -244,33 +181,27 @@ func (r Runtime) runTurn(ctx context.Context, in RunTurnInput, events chan<- ses
 					return
 				}
 				streamedContent.WriteString(delta)
-				emit(sessionlib.StreamEvent{Kind: sessionlib.EventTextDelta, MessageID: ensureResponseID(), Delta: delta})
+				emit(sessionlib.StreamEvent{Kind: sessionlib.EventTextDelta, Delta: delta})
 			},
-			OnToolCallStarted: func(_ context.Context, callID, name string, args []byte, preview string) {
+			OnToolCallStarted: func(_ context.Context, callID, name string, args []byte) {
 				emit(sessionlib.StreamEvent{
-					Kind:      sessionlib.EventToolCallStarted,
-					MessageID: ensureResponseID(),
+					Kind: sessionlib.EventToolCallStarted,
 					ToolCallStarted: sessionlib.ToolCallStartedPayload{
-						CallID:  callID,
-						Name:    name,
-						Args:    args,
-						Preview: preview,
+						CallID: callID,
+						Name:   name,
+						Args:   args,
 					},
 				})
 			},
 			OnToolCallFinished: func(_ context.Context, callID, status, preview string) {
 				emit(sessionlib.StreamEvent{
-					Kind:      sessionlib.EventToolCallFinished,
-					MessageID: toolResultIDs[callID],
+					Kind: sessionlib.EventToolCallFinished,
 					ToolCallFinished: sessionlib.ToolCallFinishedPayload{
 						CallID:  callID,
 						Status:  status,
 						Preview: preview,
 					},
 				})
-			},
-			ShouldStop: func(c context.Context) (bool, error) {
-				return threadturn.ShouldStop(c, r.Conversations, in.Prepared.OrgID, in.ThreadID, marker.Position)
 			},
 		},
 	})
@@ -291,11 +222,9 @@ func (r Runtime) runTurn(ctx context.Context, in RunTurnInput, events chan<- ses
 				PlateCreditsScaled: result.PlateCreditsScaled,
 			},
 		})
-		r.finishTurn(context.WithoutCancel(ctx), in.Prepared, marker, result.StopReason, false, emit)
 		return
 	}
 	emit(sessionlib.ErrorStreamEvent(err))
-	r.finishTurn(context.WithoutCancel(ctx), in.Prepared, marker, "PROVIDER_ERROR", true, emit)
 	if r.Logger != nil {
 		r.Logger.Log(domainlog.NewWarn("agentic turn failed",
 			domainlog.Fields("thread_id", in.ThreadID, "ticket_id", in.Ticket.ID, "agent_id", agentID, "err", err.Error())))
@@ -308,44 +237,16 @@ func (r Runtime) runTurn(ctx context.Context, in RunTurnInput, events chan<- ses
 	}
 }
 
-func emitCommitted(emit func(sessionlib.StreamEvent), row conversations.Message) {
-	position := int64(0)
-	if row.Position != nil {
-		position = *row.Position
-	}
-	emit(sessionlib.StreamEvent{Kind: sessionlib.EventMessageCommitted, MessageID: row.ID, Position: position})
-}
-
-func (r Runtime) finishTurn(
-	ctx context.Context,
-	prepared PreparedTurn,
-	marker threadturn.Marker,
-	stopReason string,
-	failed bool,
-	emit func(sessionlib.StreamEvent),
-) {
-	status := threadturn.Status(stopReason, failed)
-	row, err := threadturn.End(ctx, r.Conversations, prepared.OrgID, prepared.ThreadID, marker, status, stopReason)
-	if err != nil {
-		emit(sessionlib.ErrorStreamEvent(err))
-		return
-	}
-	emitCommitted(emit, row)
-	emit(sessionlib.StreamEvent{Kind: sessionlib.EventTurnEnded, TurnEnded: sessionlib.TurnEndedPayload{
-		Status: string(status), StopReason: stopReason,
-	}})
-}
-
 func (r Runtime) Publish(ctx context.Context, ticketID string, m ticket.Message) {
 	if r.Broadcast == nil {
 		return
 	}
-	author, accountID := string(m.Author), ""
+	author := string(m.Author)
 	if m.AccountID != nil && *m.AccountID != "" {
-		author, accountID = *m.AccountID, *m.AccountID
+		author = *m.AccountID
 	}
 	envelope := messagebroadcast.MessageUpsert{TicketID: ticketID, ThreadID: m.ThreadID, MessageID: m.ID,
-		MessageAuthor: author, AccountID: accountID, MessageContent: m.Message, MessageCreatedAt: m.CreatedAt.UTC().Format(time.RFC3339),
+		MessageAuthor: author, MessageContent: m.Message, MessageCreatedAt: m.CreatedAt.UTC().Format(time.RFC3339),
 		Significance: string(m.Significance)}
 	if m.ParentMessageID != nil {
 		envelope.ParentMessageID = *m.ParentMessageID

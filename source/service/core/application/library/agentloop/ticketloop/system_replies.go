@@ -162,8 +162,5 @@ func publishMessage(ctx context.Context, broadcast interfaces.BroadcastService, 
 	if m.ParentMessageID != nil {
 		envelope.ParentMessageID = *m.ParentMessageID
 	}
-	if m.AccountID != nil {
-		envelope.AccountID = *m.AccountID
-	}
 	_ = broadcast.Publish(ctx, envelope)
 }

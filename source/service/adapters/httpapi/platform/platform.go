@@ -20,7 +20,6 @@ import (
 	rolespkg "naokiagents/service/adapters/httpapi/platform/handlers/roles"
 	sessionspkg "naokiagents/service/adapters/httpapi/platform/handlers/sessions"
 	supabaseintegrationspkg "naokiagents/service/adapters/httpapi/platform/handlers/supabaseintegrations"
-	threadsv2pkg "naokiagents/service/adapters/httpapi/platform/handlers/threadsv2"
 	ticketspkg "naokiagents/service/adapters/httpapi/platform/handlers/tickets"
 	webhookspkg "naokiagents/service/adapters/httpapi/platform/handlers/webhooks"
 	"naokiagents/service/adapters/httpapi/platform/internal/middleware"
@@ -69,8 +68,6 @@ type CatalogHandler = catalogpkg.Handler
 type ChatHandler = chatpkg.Handler
 type SessionsHandler = sessionspkg.Handler
 type AgenticHandler = agenticpkg.Handler
-type ThreadsV2Handler = threadsv2pkg.Handler
-type ThreadsV2Conversations = threadsv2pkg.Conversations
 type BillingHandler = billingpkg.Handler
 type SupabaseIntegrationsHandler = supabaseintegrationspkg.Handler
 type SupabaseIntegrationsDeps = supabaseintegrationspkg.Dependencies
@@ -95,12 +92,6 @@ func NewSessionsHandler() *SessionsHandler {
 
 func NewAgenticHandler() *AgenticHandler {
 	return agenticpkg.NewHandler()
-}
-
-// NewThreadsV2Handler wires the /v2 thread handlers to the conversations
-// service, the account lookup and the request logger.
-func NewThreadsV2Handler(conv ThreadsV2Conversations, accounts threadsv2pkg.Accounts, logger output.Logger) *ThreadsV2Handler {
-	return threadsv2pkg.NewHandler(conv, accounts, logger)
 }
 
 func NewBillingHandler(

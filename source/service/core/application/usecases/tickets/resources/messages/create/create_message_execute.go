@@ -64,7 +64,6 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}
 
 	msg := ticket.Message{
-		ID:              cmd.ClientMessageID,
 		ThreadID:        cmd.ThreadID,
 		ParentMessageID: parentID,
 		AccountID:       &cmd.AccountID,
@@ -92,9 +91,9 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, linkErr
 	}
 
-	author, accountID := string(ticket.AuthorUser), ""
+	author := string(ticket.AuthorUser)
 	if msg.AccountID != nil && *msg.AccountID != "" {
-		author, accountID = *msg.AccountID, *msg.AccountID
+		author = *msg.AccountID
 	}
 	if th.TicketID != "" {
 		_ = h.broadcast.Publish(ctx, messagebroadcast.MessageUpsert{
@@ -104,7 +103,6 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 			MessageAuthor:    author,
 			MessageContent:   cmd.Message,
 			MessageCreatedAt: createdAt.UTC().Format(time.RFC3339),
-			AccountID:        accountID,
 		})
 	}
 

@@ -2,12 +2,11 @@ package postgresql
 
 import (
 	"context"
-	"errors"
+	"database/sql"
 	"fmt"
 	"time"
 
 	"naokiagents/service/core/domain/ticket"
-	"naokiagents/services/conversations"
 )
 
 func (r *Repository) AcquireAgenticSendLease(
@@ -17,31 +16,59 @@ func (r *Repository) AcquireAgenticSendLease(
 	leaseID string,
 	timeout time.Duration,
 ) (ticket.AgenticLeaseAcquireResult, error) {
-	if r.conversations == nil {
-		return "", fmt.Errorf("acquire agentic lease: conversations service is required")
+	tx, err := r.pg.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return "", fmt.Errorf("begin agentic lease acquire: %w", err)
 	}
-	_, err := r.conversations.AcquireLease(ctx, conversations.AcquireLease{
-		OrganizationID: r.org.ID(), ThreadID: threadID, Kind: conversations.LeaseAgentic,
-		AccountID: accountID, LeaseID: leaseID, Timeout: timeout,
-	})
-	switch {
-	case err == nil:
-		return ticket.AgenticLeaseAcquired, nil
-	case errors.Is(err, conversations.ErrLeaseBusy):
-		return ticket.AgenticLeaseBusy, nil
-	case errors.Is(err, conversations.ErrNotFound):
+	committed := false
+	defer func() {
+		if !committed {
+			_ = tx.Rollback()
+		}
+	}()
+
+	var currentSendID sql.NullString
+	var currentStartedAt sql.NullTime
+	err = tx.QueryRowContext(ctx, `
+		SELECT agentic_send_id, agentic_send_started_at
+		FROM thr_threads
+		WHERE id = $1 AND organization_id = $2
+		FOR UPDATE
+	`, threadID, r.org.ID()).Scan(&currentSendID, &currentStartedAt)
+	if err == sql.ErrNoRows {
 		return ticket.AgenticLeaseNotFound, nil
-	default:
-		return "", fmt.Errorf("acquire agentic lease: %w", err)
 	}
+	if err != nil {
+		return "", fmt.Errorf("select agentic lease: %w", err)
+	}
+
+	expired := currentStartedAt.Valid && timeout > 0 && time.Since(currentStartedAt.Time) > timeout
+	if currentSendID.Valid && currentStartedAt.Valid && !expired {
+		return ticket.AgenticLeaseBusy, nil
+	}
+
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE thr_threads
+		SET agentic_send_id = $3,
+		    agentic_send_account_id = $4,
+		    agentic_send_started_at = now()
+		WHERE id = $1 AND organization_id = $2
+	`, threadID, r.org.ID(), leaseID, accountID); err != nil {
+		return "", fmt.Errorf("update agentic lease: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return "", fmt.Errorf("commit agentic lease acquire: %w", err)
+	}
+	committed = true
+	return ticket.AgenticLeaseAcquired, nil
 }
 
-// TouchAgenticSendLease is the heartbeat of a long agentic turn. It needs only
-// the lease id, so it works from any replica.
 func (r *Repository) TouchAgenticSendLease(ctx context.Context, threadID, leaseID string) error {
-	err := r.conversations.TouchLease(ctx, conversations.TouchLease{
-		OrganizationID: r.org.ID(), ThreadID: threadID, Kind: conversations.LeaseAgentic, LeaseID: leaseID,
-	})
+	_, err := r.pg.Conn(ctx).ExecContext(ctx, `
+		UPDATE thr_threads
+		SET agentic_send_started_at = now()
+		WHERE id = $1 AND organization_id = $2 AND agentic_send_id = $3
+	`, threadID, r.org.ID(), leaseID)
 	if err != nil {
 		return fmt.Errorf("touch agentic lease: %w", err)
 	}
@@ -49,11 +76,39 @@ func (r *Repository) TouchAgenticSendLease(ctx context.Context, threadID, leaseI
 }
 
 func (r *Repository) ReleaseAgenticSendLease(ctx context.Context, threadID, leaseID string) error {
-	err := r.conversations.ReleaseLease(ctx, conversations.ReleaseLease{
-		OrganizationID: r.org.ID(), ThreadID: threadID, Kind: conversations.LeaseAgentic, LeaseID: leaseID,
-	})
+	_, err := r.pg.Conn(ctx).ExecContext(ctx, `
+		UPDATE thr_threads
+		SET agentic_send_id = NULL,
+		    agentic_send_account_id = NULL,
+		    agentic_send_started_at = NULL
+		WHERE id = $1 AND organization_id = $2 AND agentic_send_id = $3
+	`, threadID, r.org.ID(), leaseID)
 	if err != nil {
 		return fmt.Errorf("release agentic lease: %w", err)
 	}
 	return nil
+}
+
+// ClearExpiredAgenticSendLeases drops agentic leases whose heartbeat is older than timeout.
+func ClearExpiredAgenticSendLeases(ctx context.Context, db *sql.DB, timeout time.Duration) (int64, error) {
+	if db == nil {
+		return 0, fmt.Errorf("clear expired agentic send leases: db is nil")
+	}
+	if timeout <= 0 {
+		return 0, nil
+	}
+	res, err := db.ExecContext(ctx, `
+		UPDATE thr_threads
+		SET agentic_send_id = NULL,
+		    agentic_send_account_id = NULL,
+		    agentic_send_started_at = NULL
+		WHERE agentic_send_id IS NOT NULL
+		  AND agentic_send_started_at IS NOT NULL
+		  AND agentic_send_started_at < now() - ($1::bigint * interval '1 millisecond')
+	`, timeout.Milliseconds())
+	if err != nil {
+		return 0, fmt.Errorf("clear expired agentic send leases: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	return n, nil
 }

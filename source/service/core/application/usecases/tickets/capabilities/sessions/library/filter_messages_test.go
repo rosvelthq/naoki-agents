@@ -8,7 +8,6 @@ import (
 	"naokiagents/service/core/application/usecases/testutil"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/ports/output"
-	"naokiagents/services/conversations"
 )
 
 func TestFilterOutMessageIDs(t *testing.T) {
@@ -19,14 +18,6 @@ func TestFilterOutMessageIDs(t *testing.T) {
 	}
 	got := FilterOutMessageIDs(rows, []string{"b"})
 	if len(got) != 2 || got[0].ID != "a" || got[1].ID != "c" {
-		t.Fatalf("got=%+v", got)
-	}
-}
-
-func TestFilterOutConversationRows(t *testing.T) {
-	rows := []conversations.Message{{ID: "visible-1"}, {ID: "pending"}, {ID: "visible-2"}, {ID: "cancelled"}}
-	got := FilterOutConversationRows(rows, []string{"pending", "cancelled"})
-	if len(got) != 2 || got[0].ID != "visible-1" || got[1].ID != "visible-2" {
 		t.Fatalf("got=%+v", got)
 	}
 }

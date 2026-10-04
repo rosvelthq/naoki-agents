@@ -48,7 +48,6 @@ func (h *Handler) ListMessages(w http.ResponseWriter, r *http.Request) {
 			ID:              m.ID,
 			OrganizationID:  org.ID(),
 			ParentMessageID: m.ParentMessageID,
-			AccountID:       m.AccountID,
 			AgentID:         m.AgentID,
 			Author:          m.Author,
 			Message:         m.Message,

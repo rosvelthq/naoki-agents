@@ -2,241 +2,334 @@ package postgresql
 
 import (
 	"context"
-	"encoding/json"
+	"database/sql"
 	"errors"
 	"testing"
 	"time"
 
+	"github.com/DATA-DOG/go-sqlmock"
 	"naokiagents/service/core/application/services/currentorganization"
 	"naokiagents/service/core/domain/chat"
-	"naokiagents/services/conversations"
+	pgclient "naokiagents/service/infrastructure/postgresql"
 )
 
 const testOrgID = "test-org-id"
 
-func TestCreateConversationWithOwnerDelegatesToConversations(t *testing.T) {
-	now := time.Date(2026, time.June, 23, 12, 0, 0, 0, time.UTC)
+func newMockRepo(t *testing.T) (*Repository, sqlmock.Sqlmock, func()) {
+	t.Helper()
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+	return NewRepository(pgclient.New(db), currentorganization.New(testOrgID)), mock, func() { _ = db.Close() }
+}
+
+func TestCreateConversationWithOwner_ReturnsGeneratedFields(t *testing.T) {
+	repo, mock, closeFn := newMockRepo(t)
+	defer closeFn()
+
+	now := time.Date(2026, 6, 23, 12, 0, 0, 0, time.UTC)
 	title := "Assistant"
-	fake := &fakeConversations{createThread: func(_ context.Context, cmd conversations.CreateThread) (conversations.Thread, error) {
-		if cmd.OrganizationID != testOrgID || cmd.Type != conversations.ThreadAssistant || len(cmd.Members) != 1 || cmd.Members[0] != "acct-1" {
-			t.Fatalf("CreateThread command = %#v", cmd)
-		}
-		return conversations.Thread{OrganizationID: testOrgID, ID: "conv-1", Type: cmd.Type, Title: cmd.Title, CreatedBy: cmd.CreatedBy, CreatedAt: now, UpdatedAt: now}, nil
-	}}
-	repo := NewRepository(currentorganization.New(testOrgID), fake)
-	got, err := repo.CreateConversationWithOwner(context.Background(), chat.Conversation{Title: &title}, "acct-1")
+	mock.ExpectBegin()
+	mock.ExpectQuery("INSERT INTO thr_threads").
+		WithArgs(testOrgID, title, "acct-1").
+		WillReturnRows(sqlmock.NewRows([]string{
+			"id", "organization_id", "title", "created_by", "created_at", "updated_at",
+			"archived_at", "current_send_id", "current_send_account_id", "current_send_started_at",
+		}).AddRow("conv-1", testOrgID, title, "acct-1", now, now, nil, nil, nil, nil))
+	mock.ExpectExec("INSERT INTO thr_thread_members").
+		WithArgs(testOrgID, "conv-1", "acct-1").
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+
+	conv, err := repo.CreateConversationWithOwner(context.Background(), chat.Conversation{
+		OrganizationID: testOrgID,
+		Title:          &title,
+	}, "acct-1")
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("CreateConversationWithOwner: %v", err)
 	}
-	if got.ID != "conv-1" || got.CreatedBy != "acct-1" || got.Title == nil || *got.Title != title {
-		t.Fatalf("conversation = %#v", got)
+	if conv.ID != "conv-1" || conv.CreatedBy != "acct-1" || conv.Title == nil || *conv.Title != title {
+		t.Fatalf("unexpected conversation: %+v", conv)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
 	}
 }
 
-func TestGetConversationMapsCrossOrganizationNotFound(t *testing.T) {
-	fake := &fakeConversations{getThread: func(_ context.Context, cmd conversations.GetThread) (conversations.Thread, error) {
-		if cmd.OrganizationID != testOrgID {
-			t.Fatalf("organization = %q", cmd.OrganizationID)
-		}
-		return conversations.Thread{}, conversations.ErrNotFound
-	}}
-	repo := NewRepository(currentorganization.New(testOrgID), fake)
-	_, err := repo.GetConversation(context.Background(), "conv-shared")
+func TestCreateConversationWithOwner_RollsBackOnMemberInsertFailure(t *testing.T) {
+	repo, mock, closeFn := newMockRepo(t)
+	defer closeFn()
+
+	now := time.Date(2026, 6, 23, 12, 0, 0, 0, time.UTC)
+	mock.ExpectBegin()
+	mock.ExpectQuery("INSERT INTO thr_threads").
+		WithArgs(testOrgID, nil, "acct-1").
+		WillReturnRows(sqlmock.NewRows([]string{
+			"id", "organization_id", "title", "created_by", "created_at", "updated_at",
+			"archived_at", "current_send_id", "current_send_account_id", "current_send_started_at",
+		}).AddRow("conv-1", testOrgID, nil, "acct-1", now, now, nil, nil, nil, nil))
+	mock.ExpectExec("INSERT INTO thr_thread_members").
+		WithArgs(testOrgID, "conv-1", "acct-1").
+		WillReturnError(errors.New("member insert failed"))
+	mock.ExpectRollback()
+
+	_, err := repo.CreateConversationWithOwner(context.Background(), chat.Conversation{OrganizationID: testOrgID}, "acct-1")
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestGetConversation_CrossOrgReturnsNotFound(t *testing.T) {
+	repo, mock, closeFn := newMockRepo(t)
+	defer closeFn()
+
+	mock.ExpectQuery("FROM thr_threads").
+		WithArgs(testOrgID, "conv-1").
+		WillReturnError(sql.ErrNoRows)
+
+	_, err := repo.GetConversation(context.Background(), "conv-1")
 	if !errors.Is(err, chat.ErrNotFound) {
-		t.Fatalf("error = %v, want chat.ErrNotFound", err)
+		t.Fatalf("err = %v, want ErrNotFound", err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
 	}
 }
 
-func TestAppendMessagePreservesLegacyIDPositionAndContent(t *testing.T) {
-	now := time.Date(2026, time.June, 23, 12, 0, 0, 0, time.UTC)
+func TestAppendMessage_ReturnsGeneratedIDPositionAndTimestamp(t *testing.T) {
+	repo, mock, closeFn := newMockRepo(t)
+	defer closeFn()
+
+	now := time.Date(2026, 6, 23, 12, 0, 0, 0, time.UTC)
 	accountID := "acct-1"
-	position := int64(7)
-	fake := &fakeConversations{
-		tail: func(_ context.Context, _ conversations.Tail) ([]conversations.Message, error) {
-			return nil, nil
-		},
-		append: func(_ context.Context, cmd conversations.Append) ([]conversations.Message, error) {
-			if len(cmd.Messages) != 1 || cmd.Messages[0].Type != conversations.TypeUser || cmd.Messages[0].AccountID == nil {
-				t.Fatalf("Append command = %#v", cmd)
-			}
-			row := cmd.Messages[0]
-			return []conversations.Message{{OrganizationID: testOrgID, ID: "msg-1", ThreadID: cmd.ThreadID, Position: &position, Type: row.Type, AccountID: row.AccountID, Payload: row.Payload, CreatedAt: now}}, nil
-		},
-	}
-	repo := NewRepository(currentorganization.New(testOrgID), fake)
-	content := json.RawMessage(`{"text":"hi"}`)
-	got, err := repo.AppendMessage(context.Background(), chat.Message{ConversationID: "conv-1", Role: chat.RoleUser, AccountID: &accountID, Content: content})
+	content := []byte(`{"text":"hi"}`)
+	mock.ExpectQuery("INSERT INTO thr_messages").
+		WithArgs(testOrgID, "conv-1", chat.RoleUser, accountID, "USER", "hi", "prose", nil, false, content).
+		WillReturnRows(sqlmock.NewRows([]string{
+			"id", "organization_id", "conversation_id", "position", "role", "account_id", "content", "created_at", "interrupted",
+		}).AddRow("msg-1", testOrgID, "conv-1", int64(1), chat.RoleUser, accountID, content, now, false))
+
+	msg, err := repo.AppendMessage(context.Background(), chat.Message{
+		ConversationID: "conv-1",
+		Role:           chat.RoleUser,
+		AccountID:      &accountID,
+		Content:        content,
+	})
 	if err != nil {
+		t.Fatalf("AppendMessage: %v", err)
+	}
+	if msg.ID != "msg-1" || msg.Position != 1 || !msg.CreatedAt.Equal(now) {
+		t.Fatalf("unexpected message: %+v", msg)
+	}
+	if string(msg.Content) != string(content) {
+		t.Fatalf("content = %s", msg.Content)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)
 	}
-	if got.ID != "msg-1" || got.Position != position || !got.CreatedAt.Equal(now) || string(got.Content) != string(content) {
-		t.Fatalf("message = %#v", got)
+}
+
+func TestAcquireSendLease_FreshConversation_Acquires(t *testing.T) {
+	repo, mock, closeFn := newMockRepo(t)
+	defer closeFn()
+
+	mock.ExpectBegin()
+	mock.ExpectQuery("SELECT current_send_id, current_send_started_at").
+		WithArgs("conv-1", testOrgID, "acct-1").
+		WillReturnRows(sqlmock.NewRows([]string{"current_send_id", "current_send_started_at"}).AddRow(nil, nil))
+	mock.ExpectExec("UPDATE thr_threads").
+		WithArgs("conv-1", testOrgID, "acct-1", "lease-1").
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+
+	got, err := repo.AcquireSendLease(context.Background(), "conv-1", "acct-1", "lease-1", 10*time.Minute)
+	if err != nil {
+		t.Fatalf("AcquireSendLease: %v", err)
+	}
+	if got != chat.LeaseAcquired {
+		t.Fatalf("result = %q", got)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
 	}
 }
 
-func TestAcquireSendLeaseMapsResults(t *testing.T) {
-	tests := []struct {
-		name string
-		err  error
-		want chat.LeaseAcquireResult
-	}{
-		{name: "acquired", want: chat.LeaseAcquired},
-		{name: "busy", err: conversations.ErrLeaseBusy, want: chat.LeaseBusy},
-		{name: "not found", err: conversations.ErrNotFound, want: chat.LeaseNotFound},
+func TestAcquireSendLease_BusyConversation_ReturnsBusy(t *testing.T) {
+	repo, mock, closeFn := newMockRepo(t)
+	defer closeFn()
+
+	mock.ExpectBegin()
+	mock.ExpectQuery("SELECT current_send_id, current_send_started_at").
+		WithArgs("conv-1", testOrgID, "acct-1").
+		WillReturnRows(sqlmock.NewRows([]string{"current_send_id", "current_send_started_at"}).
+			AddRow("lease-active", time.Now()))
+	mock.ExpectRollback()
+
+	got, err := repo.AcquireSendLease(context.Background(), "conv-1", "acct-1", "lease-1", 10*time.Minute)
+	if err != nil {
+		t.Fatalf("AcquireSendLease: %v", err)
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			fake := &fakeConversations{acquireLease: func(_ context.Context, cmd conversations.AcquireLease) (conversations.Lease, error) {
-				if cmd.Kind != conversations.LeaseSend || cmd.AccountID != "acct-1" || cmd.LeaseID != "lease-1" {
-					t.Fatalf("AcquireLease command = %#v", cmd)
-				}
-				return conversations.Lease{}, tt.err
-			}}
-			repo := NewRepository(currentorganization.New(testOrgID), fake)
-			got, err := repo.AcquireSendLease(context.Background(), "conv-1", "acct-1", "lease-1", 10*time.Minute)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got != tt.want {
-				t.Fatalf("result = %q, want %q", got, tt.want)
-			}
-		})
+	if got != chat.LeaseBusy {
+		t.Fatalf("result = %q", got)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
 	}
 }
 
-func TestReleaseSendLeaseAppendsInterruptedTurnEvent(t *testing.T) {
-	position := int64(1)
-	released := false
-	fake := &fakeConversations{
-		releaseLease: func(_ context.Context, cmd conversations.ReleaseLease) error {
-			released = true
-			if cmd.Kind != conversations.LeaseSend || cmd.LeaseID != "lease-1" {
-				t.Fatalf("ReleaseLease command = %#v", cmd)
-			}
-			return nil
-		},
-		tail: func(context.Context, conversations.Tail) ([]conversations.Message, error) {
-			return []conversations.Message{{ID: "user-1", Type: conversations.TypeUser, Position: &position}}, nil
-		},
-		append: func(_ context.Context, cmd conversations.Append) ([]conversations.Message, error) {
-			if !released {
-				t.Fatal("interruption appended before the lease was released")
-			}
-			if len(cmd.Messages) != 1 || cmd.Messages[0].Type != conversations.TypeEvent || cmd.Messages[0].TurnID == nil || *cmd.Messages[0].TurnID != "user-1" {
-				t.Fatalf("Append command = %#v", cmd)
-			}
-			var view conversations.EventView
-			if err := cmd.Messages[0].Payload.DecodeView(&view); err != nil {
-				t.Fatal(err)
-			}
-			if view.Kind != conversations.EventTurnEnded || view.Status != conversations.TurnInterrupted || view.StopReason != "legacy_release" {
-				t.Fatalf("event = %#v", view)
-			}
-			return []conversations.Message{{}}, nil
-		},
+func TestAcquireSendLease_ExpiredLease_Acquires(t *testing.T) {
+	repo, mock, closeFn := newMockRepo(t)
+	defer closeFn()
+
+	mock.ExpectBegin()
+	mock.ExpectQuery("SELECT current_send_id, current_send_started_at").
+		WithArgs("conv-1", testOrgID, "acct-1").
+		WillReturnRows(sqlmock.NewRows([]string{"current_send_id", "current_send_started_at"}).
+			AddRow("lease-old", time.Now().Add(-11*time.Minute)))
+	mock.ExpectExec("UPDATE thr_threads").
+		WithArgs("conv-1", testOrgID, "acct-1", "lease-2").
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+
+	got, err := repo.AcquireSendLease(context.Background(), "conv-1", "acct-1", "lease-2", 10*time.Minute)
+	if err != nil {
+		t.Fatalf("AcquireSendLease: %v", err)
 	}
-	repo := NewRepository(currentorganization.New(testOrgID), fake)
+	if got != chat.LeaseAcquired {
+		t.Fatalf("result = %q", got)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAcquireSendLease_CrossOrg_ReturnsNotFound(t *testing.T) {
+	repo, mock, closeFn := newMockRepo(t)
+	defer closeFn()
+
+	mock.ExpectBegin()
+	mock.ExpectQuery("SELECT current_send_id, current_send_started_at").
+		WithArgs("conv-1", testOrgID, "acct-1").
+		WillReturnError(sql.ErrNoRows)
+	mock.ExpectRollback()
+
+	got, err := repo.AcquireSendLease(context.Background(), "conv-1", "acct-1", "lease-1", 10*time.Minute)
+	if err != nil {
+		t.Fatalf("AcquireSendLease: %v", err)
+	}
+	if got != chat.LeaseNotFound {
+		t.Fatalf("result = %q", got)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestReleaseSendLease_GuardedByLeaseID(t *testing.T) {
+	repo, mock, closeFn := newMockRepo(t)
+	defer closeFn()
+
+	mock.ExpectBegin()
+	mock.ExpectExec("UPDATE thr_threads").
+		WithArgs("conv-1", testOrgID, "wrong-lease").
+		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectCommit()
+
+	if err := repo.ReleaseSendLease(context.Background(), "conv-1", "wrong-lease", false); err != nil {
+		t.Fatalf("ReleaseSendLease: %v", err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestReleaseSendLease_MarksLastAssistantInterrupted_WhenGuardMatches(t *testing.T) {
+	repo, mock, closeFn := newMockRepo(t)
+	defer closeFn()
+
+	mock.ExpectBegin()
+	mock.ExpectExec("UPDATE thr_messages").
+		WithArgs("conv-1", testOrgID, "lease-1").
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec("UPDATE thr_threads").
+		WithArgs("conv-1", testOrgID, "lease-1").
+		WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectCommit()
+
 	if err := repo.ReleaseSendLease(context.Background(), "conv-1", "lease-1", true); err != nil {
+		t.Fatalf("ReleaseSendLease: %v", err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)
 	}
 }
 
-type fakeConversations struct {
-	createThread func(context.Context, conversations.CreateThread) (conversations.Thread, error)
-	getThread    func(context.Context, conversations.GetThread) (conversations.Thread, error)
-	append       func(context.Context, conversations.Append) ([]conversations.Message, error)
-	tail         func(context.Context, conversations.Tail) ([]conversations.Message, error)
-	acquireLease func(context.Context, conversations.AcquireLease) (conversations.Lease, error)
-	releaseLease func(context.Context, conversations.ReleaseLease) error
+func TestReleaseSendLease_DoesNotMarkInterrupted_WhenGuardMisses(t *testing.T) {
+	repo, mock, closeFn := newMockRepo(t)
+	defer closeFn()
+
+	mock.ExpectBegin()
+	mock.ExpectExec("UPDATE thr_messages").
+		WithArgs("conv-1", testOrgID, "old-lease").
+		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectExec("UPDATE thr_threads").
+		WithArgs("conv-1", testOrgID, "old-lease").
+		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectCommit()
+
+	if err := repo.ReleaseSendLease(context.Background(), "conv-1", "old-lease", true); err != nil {
+		t.Fatalf("ReleaseSendLease: %v", err)
+	}
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
 }
 
-func (f *fakeConversations) CreateThread(ctx context.Context, cmd conversations.CreateThread) (conversations.Thread, error) {
-	if f.createThread != nil {
-		return f.createThread(ctx, cmd)
-	}
-	return conversations.Thread{}, nil
-}
-func (f *fakeConversations) GetThread(ctx context.Context, q conversations.GetThread) (conversations.Thread, error) {
-	if f.getThread != nil {
-		return f.getThread(ctx, q)
-	}
-	return conversations.Thread{}, nil
-}
-func (*fakeConversations) ListThreads(context.Context, conversations.ListThreads) ([]conversations.Thread, error) {
-	return nil, nil
-}
-func (*fakeConversations) UpdateThread(context.Context, conversations.UpdateThread) (conversations.Thread, error) {
-	return conversations.Thread{}, nil
-}
-func (*fakeConversations) ForkThread(context.Context, conversations.ForkThread) (conversations.Thread, error) {
-	return conversations.Thread{}, nil
-}
-func (f *fakeConversations) Append(ctx context.Context, cmd conversations.Append) ([]conversations.Message, error) {
-	if f.append != nil {
-		return f.append(ctx, cmd)
-	}
-	return nil, nil
-}
-func (*fakeConversations) Publish(context.Context, conversations.Publish) ([]conversations.Message, error) {
-	return nil, nil
-}
-func (*fakeConversations) List(context.Context, conversations.List) (conversations.Page, error) {
-	return conversations.Page{}, nil
-}
-func (f *fakeConversations) Tail(ctx context.Context, q conversations.Tail) ([]conversations.Message, error) {
-	if f.tail != nil {
-		return f.tail(ctx, q)
-	}
-	return nil, nil
-}
-func (f *fakeConversations) ThreadState(ctx context.Context, q conversations.GetThread) (conversations.ThreadState, error) {
-	// Same rule as the service: the open turn is the newest published user
-	// row. Derived from the tail each test already configures.
-	if f.tail == nil {
-		return conversations.ThreadState{}, nil
-	}
-	rows, err := f.tail(ctx, conversations.Tail{OrganizationID: q.OrganizationID, ThreadID: q.ThreadID, MaxRows: 1000})
+func TestAcquireSendLease_NotCreator_ReturnsNotFound(t *testing.T) {
+	repo, mock, closeFn := newMockRepo(t)
+	defer closeFn()
+
+	// SELECT scopes by organization_id AND created_by = accountID; a different
+	// account sees no rows, exactly like a cross-org attempt.
+	mock.ExpectBegin()
+	mock.ExpectQuery("SELECT current_send_id, current_send_started_at").
+		WithArgs("conv-1", testOrgID, "acct-other").
+		WillReturnError(sql.ErrNoRows)
+	mock.ExpectRollback()
+
+	got, err := repo.AcquireSendLease(context.Background(), "conv-1", "acct-other", "lease-1", 10*time.Minute)
 	if err != nil {
-		return conversations.ThreadState{}, err
+		t.Fatalf("AcquireSendLease: %v", err)
 	}
-	for i := len(rows) - 1; i >= 0; i-- {
-		if rows[i].Position != nil && rows[i].Type == conversations.TypeUser {
-			return conversations.ThreadState{OpenTurnID: rows[i].ID}, nil
-		}
+	if got != chat.LeaseNotFound {
+		t.Fatalf("result = %q, want LeaseNotFound", got)
 	}
-	return conversations.ThreadState{}, nil
-}
-func (*fakeConversations) Queued(context.Context, conversations.Queued) ([]conversations.Message, error) {
-	return nil, nil
-}
-func (*fakeConversations) GetMessage(context.Context, conversations.GetMessage) (conversations.Message, error) {
-	return conversations.Message{}, nil
-}
-func (*fakeConversations) ReplacePayload(context.Context, conversations.ReplacePayload) (conversations.Message, error) {
-	return conversations.Message{}, nil
-}
-func (*fakeConversations) EditUserMessage(context.Context, conversations.EditUserMessage) (conversations.Message, error) {
-	return conversations.Message{}, nil
-}
-func (*fakeConversations) DeleteUserMessage(context.Context, conversations.DeleteUserMessage) error {
-	return nil
-}
-func (*fakeConversations) Redact(context.Context, conversations.Redact) (int, error) {
-	return 0, nil
-}
-func (f *fakeConversations) AcquireLease(ctx context.Context, cmd conversations.AcquireLease) (conversations.Lease, error) {
-	if f.acquireLease != nil {
-		return f.acquireLease(ctx, cmd)
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
 	}
-	return conversations.Lease{}, nil
-}
-func (*fakeConversations) TouchLease(context.Context, conversations.TouchLease) error {
-	return nil
 }
 
-func (f *fakeConversations) ReleaseLease(ctx context.Context, cmd conversations.ReleaseLease) error {
-	if f.releaseLease != nil {
-		return f.releaseLease(ctx, cmd)
+func TestReleaseSendLease_AfterExpiryReassigned_IsNoop(t *testing.T) {
+	// After a lease expires and another sender acquires a new one, releasing
+	// the old lease ID must not clear the new sender's lease (WHERE guard by lease ID
+	// results in 0 rows affected — a no-op with no error).
+	repo, mock, closeFn := newMockRepo(t)
+	defer closeFn()
+
+	mock.ExpectBegin()
+	mock.ExpectExec("UPDATE thr_threads").
+		WithArgs("conv-1", testOrgID, "old-expired-lease").
+		WillReturnResult(sqlmock.NewResult(0, 0))
+	mock.ExpectCommit()
+
+	if err := repo.ReleaseSendLease(context.Background(), "conv-1", "old-expired-lease", false); err != nil {
+		t.Fatalf("ReleaseSendLease: %v", err)
 	}
-	return nil
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
 }

@@ -83,7 +83,6 @@ require (
 	naokiagents/service/core/ports v0.0.0
 	naokiagents/service/infrastructure/di v0.0.0
 	naokiagents/service/infrastructure/postgresql v0.0.0
-	naokiagents/services/conversations v0.0.0
 	naokiagents/services/ecosystem v0.0.0
 	naokiagents/services/ecosystem/docker v0.0.0
 	naokiagents/services/ecosystem/mock v0.0.0
@@ -113,7 +112,6 @@ require (
 	github.com/segmentio/encoding v0.5.4 // indirect
 	github.com/yosida95/uritemplate/v3 v3.0.2 // indirect
 	golang.org/x/oauth2 v0.35.0 // indirect
-	naokiagents/service/adapters/repositories/conversationsbridge v0.0.0 // indirect
 	naokiagents/service/infrastructure/retry v0.0.0 // indirect
 )
 
@@ -209,7 +207,6 @@ replace (
 	naokiagents/service/adapters/repositories/billingsubscriptionrepository/postgresql => ../../adapters/repositories/billingsubscriptionrepository/postgresql
 	naokiagents/service/adapters/repositories/bucketrepository/postgresql => ../../adapters/repositories/bucketrepository/postgresql
 	naokiagents/service/adapters/repositories/chatrepository/postgresql => ../../adapters/repositories/chatrepository/postgresql
-	naokiagents/service/adapters/repositories/conversationsbridge => ../../adapters/repositories/conversationsbridge
 	naokiagents/service/adapters/repositories/environmentrepository/postgresql => ../../adapters/repositories/environmentrepository/postgresql
 	naokiagents/service/adapters/repositories/invitetokenrepository/postgresql => ../../adapters/repositories/invitetokenrepository/postgresql
 	naokiagents/service/adapters/repositories/llmusagerepository/postgresql => ../../adapters/repositories/llmusagerepository/postgresql
@@ -252,7 +249,6 @@ replace (
 	naokiagents/service/infrastructure/di => ../../infrastructure/di
 	naokiagents/service/infrastructure/postgresql => ../../infrastructure/postgresql
 	naokiagents/service/infrastructure/retry => ../../infrastructure/retry
-	naokiagents/services/conversations => ../../../services/conversations
 	naokiagents/services/ecosystem => ../../../services/ecosystem
 	naokiagents/services/ecosystem/docker => ../../../services/ecosystem/docker
 	naokiagents/services/ecosystem/mock => ../../../services/ecosystem/mock

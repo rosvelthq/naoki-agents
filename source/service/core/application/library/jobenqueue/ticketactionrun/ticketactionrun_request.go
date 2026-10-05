@@ -24,13 +24,21 @@ type JobRequest struct {
 	AttemptID string
 }
 
-var _ interfaces.JobEnqueueRequest = JobRequest{}
+var (
+	_ interfaces.JobEnqueueRequest = JobRequest{}
+	_ interfaces.JobEnqueueKeys    = JobRequest{}
+)
 
 func (JobRequest) Kind() job.Kind { return job.KindTicketActionRun }
 
 func (r JobRequest) IdempotencyKey() string {
 	defaultKey := fmt.Sprintf("attempt:%s:ticket_action_run:%s", r.AttemptID, r.RunID)
 	return r.JobConfiguration.IdempotencyKeyOrDefaults(defaultKey)
+}
+
+// Keys lists the ticket this job concerns.
+func (r JobRequest) Keys() []string {
+	return jobenqueue.Keys([]string{r.TicketID}, "", "")
 }
 
 func (r JobRequest) MaxAttempts() int {

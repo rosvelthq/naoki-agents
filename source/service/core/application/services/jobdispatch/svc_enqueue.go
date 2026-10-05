@@ -67,6 +67,9 @@ func (s *service) Enqueue(ctx context.Context, requests ...interfaces.JobEnqueue
 				j.LockKey = key
 			}
 		}
+		if k, ok := req.(interfaces.JobEnqueueKeys); ok {
+			j.Keys = k.Keys()
+		}
 		if p, ok := req.(interfaces.JobEnqueuePriority); ok {
 			j.Priority = p.JobPriority()
 		}

@@ -73,5 +73,5 @@ Disabled when evaluation worker is disabled (shared gate).
 | Job log status | `source/service/core/application/usecases/tickets/capabilities/decomposition/library/joboutcome/` |
 | Process / Apply | `source/service/core/application/usecases/tickets/capabilities/decomposition/{process,apply}/` |
 | Evaluation apply (enqueue parent) | `source/service/core/application/usecases/tickets/capabilities/ticketsevaluation/apply/` |
-| Pool / queue | `source/service/adapters/workers/pool.go`, `adapters/jobqueue/postgresql/` |
+| Pool / queue | `source/service/adapters/workers/pool.go`, `services/jobmachine/postgres/` |
 | Bootstrap | `bootstrap.go` (~1039–1060) |

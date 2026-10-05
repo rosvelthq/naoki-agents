@@ -108,7 +108,7 @@ Requires DeepSeek or mock LLM, PostgreSQL job queue, ticket/repos/trackers/image
 | Job log status | `source/service/core/application/usecases/tickets/capabilities/ticketsevaluation/library/joboutcome/` |
 | Reaper (containers) | `source/service/adapters/workers/evaluation/reaper.go` |
 | Pool | `source/service/adapters/workers/pool.go` |
-| Claim / Complete / Fail | `source/service/adapters/jobqueue/postgresql/{claim,complete,fail,snooze}.go` |
+| Claim / Complete / Fail | `source/services/jobmachine/postgres/{claim,complete,fail,snooze}.go` |
 | Enqueue (transition) | `source/service/core/application/services/ticketmove/enqueue_eval.go` |
 | Process / Apply | `source/service/core/application/usecases/tickets/capabilities/ticketsevaluation/{process,apply}/` |
 | Publish (unwired) | `source/service/core/application/usecases/tickets/capabilities/ticketsevaluation/publish/` |

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -11,6 +12,7 @@ import (
 
 	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/domain/job"
+	domainlog "naokiagents/service/core/domain/log"
 	"naokiagents/service/core/ports/output"
 )
 
@@ -18,6 +20,7 @@ type recordedTerminal struct {
 	ID     string
 	Status job.LogStatus
 	Note   string
+	Lease  job.Lease
 }
 
 type fakeQueue struct {
@@ -50,6 +53,9 @@ func (q *fakeQueue) Claim(_ context.Context, _ string, kinds []job.Kind) (job.Jo
 	}
 	return job.Job{}, job.JobLog{}, output.ErrNoJob
 }
+func (q *fakeQueue) ClaimCapped(context.Context, string, job.Kind, job.Caps) (job.Job, job.JobLog, error) {
+	return job.Job{}, job.JobLog{}, output.ErrNoJob
+}
 
 func containsKind(ks []job.Kind, k job.Kind) bool {
 	for _, x := range ks {
@@ -61,56 +67,51 @@ func containsKind(ks []job.Kind, k job.Kind) bool {
 }
 
 func (q *fakeQueue) Enqueue(context.Context, job.Job) (job.Job, error) { panic("unused") }
-func (q *fakeQueue) Complete(_ context.Context, id string, s job.LogStatus, note string, _ json.RawMessage) error {
+func (q *fakeQueue) Complete(_ context.Context, lease job.Lease, s job.LogStatus, note string, _ json.RawMessage) error {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	q.completes = append(q.completes, recordedTerminal{ID: id, Status: s, Note: note})
+	q.completes = append(q.completes, recordedTerminal{ID: lease.JobID, Status: s, Note: note, Lease: lease})
 	return nil
 }
-func (q *fakeQueue) Fail(_ context.Context, id, note string, _ time.Time) error {
+func (q *fakeQueue) Fail(_ context.Context, lease job.Lease, note string, _ time.Time) error {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	q.fails = append(q.fails, recordedTerminal{ID: id, Note: note})
+	q.fails = append(q.fails, recordedTerminal{ID: lease.JobID, Note: note, Lease: lease})
 	return nil
 }
-func (q *fakeQueue) Snooze(_ context.Context, id, note string, _ time.Time) error {
+func (q *fakeQueue) Snooze(_ context.Context, lease job.Lease, note string, _ time.Time) error {
 	q.mu.Lock()
 	defer q.mu.Unlock()
-	q.snoozes = append(q.snoozes, recordedTerminal{ID: id, Note: note})
+	q.snoozes = append(q.snoozes, recordedTerminal{ID: lease.JobID, Note: note, Lease: lease})
 	return nil
 }
 func (q *fakeQueue) Cancel(context.Context, string) error                      { return nil }
-func (q *fakeQueue) ListByTicketID(context.Context, string) ([]job.Job, error) { return nil, nil }
-func (q *fakeQueue) ListActiveByProjectID(context.Context, string) ([]job.Job, error) {
-	return nil, nil
-}
+func (q *fakeQueue) ListByKeys(context.Context, []string, bool) ([]job.Job, error) { return nil, nil }
 func (q *fakeQueue) GetByID(context.Context, string) (*job.Job, error) { panic("unused") }
 func (q *fakeQueue) GetByIDs(context.Context, []string) (map[string]*job.Job, error) {
 	return map[string]*job.Job{}, nil
 }
-func (q *fakeQueue) TouchActivityBatch(context.Context, []string) error      { return nil }
+func (q *fakeQueue) TouchActivityBatch(context.Context, []string) error { return nil }
 
 type executionClaimQueue struct {
 	fakeQueue
-	claimExecutionCalls atomic.Int32
-	claimCalls          atomic.Int32
+	claimCappedCalls atomic.Int32
+	claimCalls       atomic.Int32
 }
 
 func (q *executionClaimQueue) Claim(_ context.Context, _ string, kinds []job.Kind) (job.Job, job.JobLog, error) {
 	q.claimCalls.Add(1)
 	return q.fakeQueue.Claim(context.Background(), "", kinds)
 }
-
-func (q *executionClaimQueue) ClaimExecution(_ context.Context, _ string, perOrgCap, totalCap int) (job.Job, job.JobLog, error) {
-	q.claimExecutionCalls.Add(1)
-	if perOrgCap != 2 || totalCap != 3 {
+func (q *executionClaimQueue) ClaimCapped(_ context.Context, _ string, kind job.Kind, caps job.Caps) (job.Job, job.JobLog, error) {
+	q.claimCappedCalls.Add(1)
+	if kind != job.KindExecution || caps != (job.Caps{Total: 3, PerOrganization: 2}) {
 		return job.Job{}, job.JobLog{}, output.ErrNoJob
 	}
 	return q.fakeQueue.Claim(context.Background(), "", []job.Kind{job.KindExecution})
 }
 
 var _ output.JobQueue = (*executionClaimQueue)(nil)
-var _ output.ExecutionJobClaimer = (*executionClaimQueue)(nil)
 
 // stubHandler records calls and lets tests control the return.
 type stubHandler struct {
@@ -133,26 +134,7 @@ func (h *stubHandler) Handle(_ context.Context, j job.Job) (interfaces.WorkerHan
 	return h.result, h.err
 }
 
-func TestPool_ExecutionRequiresClaimerWhenCapped(t *testing.T) {
-	q := &fakeQueue{jobs: []job.Job{{ID: "x-1", Kind: job.KindExecution}}}
-	h := &stubHandler{kind: job.KindExecution}
-
-	p := NewPool(q, PoolConfig{
-		ExecutionTotalCount:           2,
-		ExecutionPerOrganizationCount: 1,
-	}, nil, nil)
-	p.Register(h, 1)
-
-	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
-	defer cancel()
-	p.Run(ctx)
-
-	if h.calls.Load() != 0 {
-		t.Errorf("pool must not run execution workers without ExecutionJobClaimer; calls = %d", h.calls.Load())
-	}
-}
-
-func TestPool_ExecutionUsesClaimExecution(t *testing.T) {
+func TestPool_ExecutionUsesClaimCapped(t *testing.T) {
 	q := &executionClaimQueue{fakeQueue: fakeQueue{jobs: []job.Job{
 		{ID: "x-1", Kind: job.KindExecution},
 	}}}
@@ -171,8 +153,8 @@ func TestPool_ExecutionUsesClaimExecution(t *testing.T) {
 	p.sleep = func(context.Context, time.Duration) {}
 	p.Run(ctx)
 
-	if q.claimExecutionCalls.Load() != 1 {
-		t.Errorf("ClaimExecution calls = %d, want 1", q.claimExecutionCalls.Load())
+	if q.claimCappedCalls.Load() != 1 {
+		t.Errorf("ClaimCapped calls = %d, want 1", q.claimCappedCalls.Load())
 	}
 	if q.claimCalls.Load() != 0 {
 		t.Errorf("generic Claim calls = %d, want 0", q.claimCalls.Load())
@@ -358,5 +340,81 @@ func TestPool_ClaimErrorBacksOff(t *testing.T) {
 
 	if slept.Load() == 0 {
 		t.Error("expected backoff sleep after claim error")
+	}
+}
+
+// Every write that closes a claim carries the lease the claim returned, so
+// the queue can refuse it once the claim is gone.
+func TestPool_ClosingWritesCarryTheClaimLease(t *testing.T) {
+	cases := map[string]struct {
+		h    *stubHandler
+		seen func(q *fakeQueue) []recordedTerminal
+	}{
+		"complete": {&stubHandler{kind: job.KindEvaluation, result: interfaces.WorkerHandlerResult{Status: job.LogStatusSucceeded}},
+			func(q *fakeQueue) []recordedTerminal { return q.completes }},
+		"fail": {&stubHandler{kind: job.KindEvaluation, err: output.ErrInfrastructure},
+			func(q *fakeQueue) []recordedTerminal { return q.fails }},
+		"snooze": {&stubHandler{kind: job.KindEvaluation, err: ErrBlocked},
+			func(q *fakeQueue) []recordedTerminal { return q.snoozes }},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			q := &fakeQueue{jobs: []job.Job{{ID: "j-lease", Kind: job.KindEvaluation}}}
+			ctx, cancel := context.WithCancel(context.Background())
+			tc.h.onCall = func(job.Job) { cancel() }
+			p := NewPool(q, PoolConfig{IdleBackoff: time.Millisecond}, nil, nil)
+			p.Register(tc.h, 1)
+			p.sleep = func(context.Context, time.Duration) {}
+			p.Run(ctx)
+
+			got := tc.seen(q)
+			want := job.Lease{JobID: "j-lease", ID: "log-j-lease"}
+			if len(got) != 1 || got[0].Lease != want {
+				t.Fatalf("writes = %+v, want one with lease %+v", got, want)
+			}
+		})
+	}
+}
+
+type lostLeaseQueue struct{ fakeQueue }
+
+func (q *lostLeaseQueue) Complete(context.Context, job.Lease, job.LogStatus, string, json.RawMessage) error {
+	return fmt.Errorf("complete job j-lost: %w", output.ErrLeaseLost)
+}
+
+type levelLogger struct {
+	mu     sync.Mutex
+	levels []domainlog.Level
+}
+
+func (l *levelLogger) With(func(domainlog.Unknown) domainlog.Unknown) output.Logger { return l }
+func (l *levelLogger) Log(w domainlog.Writable) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.levels = append(l.levels, domainlog.GetLevel(w))
+}
+
+// A claim that a cancel or a later claim took over is not a failure of the
+// worker: the pool says so at Info and does not raise an error.
+func TestPool_LostLeaseIsNotAnError(t *testing.T) {
+	q := &lostLeaseQueue{fakeQueue{jobs: []job.Job{{ID: "j-lost", Kind: job.KindEvaluation}}}}
+	h := &stubHandler{kind: job.KindEvaluation, result: interfaces.WorkerHandlerResult{Status: job.LogStatusSucceeded}}
+	ctx, cancel := context.WithCancel(context.Background())
+	h.onCall = func(job.Job) { cancel() }
+	logger := &levelLogger{}
+	p := NewPool(q, PoolConfig{IdleBackoff: time.Millisecond}, logger, nil)
+	p.Register(h, 1)
+	p.sleep = func(context.Context, time.Duration) {}
+	p.Run(ctx)
+
+	logger.mu.Lock()
+	defer logger.mu.Unlock()
+	for _, l := range logger.levels {
+		if l == domainlog.LevelError {
+			t.Fatalf("levels = %v, want no ERROR for a lost lease", logger.levels)
+		}
+	}
+	if h.calls.Load() != 1 {
+		t.Fatalf("handler calls = %d, want 1", h.calls.Load())
 	}
 }

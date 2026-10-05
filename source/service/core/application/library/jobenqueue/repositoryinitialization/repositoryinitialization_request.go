@@ -24,6 +24,7 @@ type JobRequest struct {
 var (
 	_ interfaces.JobEnqueueRequest = JobRequest{}
 	_ interfaces.JobEnqueueLockKey = JobRequest{}
+	_ interfaces.JobEnqueueKeys    = JobRequest{}
 )
 
 func (JobRequest) Kind() job.Kind { return job.KindRepositoryInitialization }
@@ -38,6 +39,11 @@ func (r JobRequest) LockKey() string {
 		return ""
 	}
 	return "project:" + r.ProjectID
+}
+
+// Keys lists the project this job concerns.
+func (r JobRequest) Keys() []string {
+	return jobenqueue.Keys(nil, r.ProjectID, "")
 }
 
 func (r JobRequest) MaxAttempts() int {

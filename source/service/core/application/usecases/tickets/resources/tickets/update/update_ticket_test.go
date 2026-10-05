@@ -3,8 +3,11 @@ package update_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
+	"naokiagents/service/core/application/library/jobenqueue/ticketsevaluation"
+	"naokiagents/service/core/application/library/jobenqueue/ticketsexecution"
 	"naokiagents/service/core/application/usecases/testutil"
 	updateticket "naokiagents/service/core/application/usecases/tickets/resources/tickets/update"
 	"naokiagents/service/core/domain/agent"
@@ -356,13 +359,34 @@ func TestExecute_ClearAgentCancelsInFlightJobs(t *testing.T) {
 		},
 		UpdateFn: func(_ context.Context, _ ticket.Ticket) error { return nil },
 	}
+	// The queue matches by key, as the real ones do. The execution job gets
+	// its keys from the request that enqueues it, so this checks that what
+	// the enqueuer declares is what the cancel looks up.
+	execKeys := ticketsexecution.JobRequest{TicketID: "ticket-1"}.Keys()
+	queued := []job.Job{
+		{ID: "exec-open", Kind: job.KindExecution, Status: job.StatusRunning, Keys: execKeys},
+		{ID: "exec-done", Kind: job.KindExecution, Status: job.StatusFinished, Keys: execKeys},
+		{ID: "exec-other-ticket", Kind: job.KindExecution, Status: job.StatusRunning, Keys: ticketsexecution.JobRequest{TicketID: "ticket-2"}.Keys()},
+		{ID: "eval-open", Kind: job.KindEvaluation, Status: job.StatusQueued, Keys: ticketsevaluation.JobRequest{Tickets: []string{"ticket-0", "ticket-1"}}.Keys()},
+		// Carries the ticket key but is not the agent's work: it must survive.
+		{ID: "teardown-open", Kind: job.KindEnvironmentTeardown, Status: job.StatusQueued, Keys: []string{job.TicketKey("ticket-1")}},
+	}
 	var cancelled []string
 	jobs := &testutil.MockJobQueue{
-		ListByTicketIDFn: func(_ context.Context, _ string) ([]job.Job, error) {
-			return []job.Job{
-				{ID: "job-running", Status: job.StatusRunning},
-				{ID: "job-done", Status: job.StatusFinished},
-			}, nil
+		ListByKeysFn: func(_ context.Context, keys []string, activeOnly bool) ([]job.Job, error) {
+			var out []job.Job
+			for _, j := range queued {
+				if activeOnly && j.Status.IsTerminal() {
+					continue
+				}
+				for _, k := range j.Keys {
+					if slices.Contains(keys, k) {
+						out = append(out, j)
+						break
+					}
+				}
+			}
+			return out, nil
 		},
 		CancelFn: func(_ context.Context, jobID string) error {
 			cancelled = append(cancelled, jobID)
@@ -379,7 +403,8 @@ func TestExecute_ClearAgentCancelsInFlightJobs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if len(cancelled) != 1 || cancelled[0] != "job-running" {
-		t.Fatalf("cancelled = %v, want [job-running]", cancelled)
+	slices.Sort(cancelled)
+	if want := []string{"eval-open", "exec-open"}; !slices.Equal(cancelled, want) {
+		t.Fatalf("cancelled = %v, want %v (the open execution and evaluation of ticket-1, nothing else)", cancelled, want)
 	}
 }

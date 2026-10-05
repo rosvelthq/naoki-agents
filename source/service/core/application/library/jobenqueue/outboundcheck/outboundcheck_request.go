@@ -18,6 +18,7 @@ type JobRequest struct {
 var (
 	_ interfaces.JobEnqueueRequest = JobRequest{}
 	_ interfaces.JobEnqueueLockKey = JobRequest{}
+	_ interfaces.JobEnqueueKeys    = JobRequest{}
 )
 
 func (JobRequest) Kind() job.Kind { return job.KindOutboundCheck }
@@ -29,6 +30,15 @@ func (r JobRequest) IdempotencyKey() string {
 
 func (r JobRequest) LockKey() string {
 	return r.IdempotencyKey()
+}
+
+// Keys lists the ticket the notification is about; other scopes name nothing
+// the queue keys on.
+func (r JobRequest) Keys() []string {
+	if r.Scope.Kind != outbound.ScopeTicket {
+		return nil
+	}
+	return jobenqueue.Keys([]string{r.Scope.Value}, "", "")
 }
 
 func (r JobRequest) MaxAttempts() int {

@@ -16,13 +16,14 @@ type JobPayload struct {
 type JobRequest struct {
 	jobenqueue.JobConfiguration
 	EnvironmentID string
-	ProjectID string
-	TicketID  string
+	ProjectID     string
+	TicketID      string
 }
 
 var (
 	_ interfaces.JobEnqueueRequest = JobRequest{}
 	_ interfaces.JobEnqueueLockKey = JobRequest{}
+	_ interfaces.JobEnqueueKeys    = JobRequest{}
 )
 
 func (JobRequest) Kind() job.Kind { return job.KindEnvironmentBoot }
@@ -37,6 +38,11 @@ func (r JobRequest) LockKey() string {
 		return "org:" + r.OrgID + ":project:" + r.ProjectID
 	}
 	return r.IdempotencyKey()
+}
+
+// Keys lists the ticket and project this job concerns.
+func (r JobRequest) Keys() []string {
+	return jobenqueue.Keys([]string{r.TicketID}, r.ProjectID, "")
 }
 
 func (r JobRequest) MaxAttempts() int {

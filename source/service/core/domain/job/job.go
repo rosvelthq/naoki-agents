@@ -28,10 +28,10 @@ type Job struct {
 	ID             string
 	OrganizationID string
 	Idempotency    string
-	Kind        Kind
-	Status      Status
-	Payload     []byte
-	Result      []byte
+	Kind           Kind
+	Status         Status
+	Payload        []byte
+	Result         []byte
 	// Priority orders claim candidates (higher = sooner). Default 0.
 	Priority int
 	// LockKey is the mutual-exclusion key the queue honors when claiming
@@ -47,6 +47,29 @@ type Job struct {
 	CreatedAt   time.Time
 	// LastActivityAt is the last worker liveness signal while RUNNING.
 	LastActivityAt *time.Time
+	// LeaseID identifies the claim that currently holds (or last held) the
+	// row. It equals the id of that claim's RUNNING [JobLog].
+	LeaseID string
+	// Keys are the handles the enqueuer declared for the job (see
+	// [TicketKey]); the queue finds jobs by them and never reads Payload.
+	Keys []string
+}
+
+// Lease is one claim of a job. Writes that close a claim (complete, fail,
+// snooze) carry it, and the queue refuses them once another claim or a
+// cancel has taken the row: a worker that lost its claim cannot close the
+// next attempt. ID is the claim's [JobLog] id; empty only for rows claimed
+// before leases existed.
+type Lease struct {
+	JobID string
+	ID    string
+}
+
+// Caps bounds how many jobs of one kind run at once, in total and per
+// organization. Both must be positive.
+type Caps struct {
+	Total           int
+	PerOrganization int
 }
 
 // JobLog is one operational entry in the append-only orc_job_logs table.
@@ -56,13 +79,16 @@ type JobLog struct {
 	JobID          string
 	OrganizationID string
 	Status         LogStatus
-	Note       string
-	LockedBy   string
-	LockedKey  string
-	Attempt    int
-	StartedAt  time.Time
-	FinishedAt *time.Time
+	Note           string
+	LockedBy       string
+	LockedKey      string
+	Attempt        int
+	StartedAt      time.Time
+	FinishedAt     *time.Time
 }
+
+// Lease is the claim this log entry records.
+func (l JobLog) Lease() Lease { return Lease{JobID: l.JobID, ID: l.ID} }
 
 // New validates required fields and returns a Queued job ready to be
 // handed to [output.JobQueue.Enqueue]. The caller is responsible for

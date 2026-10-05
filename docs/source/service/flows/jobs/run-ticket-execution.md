@@ -4,7 +4,7 @@ Runs the agentic implementation loop for a single ticket in repo image(s), recor
 
 ## Entry
 
-`orc_jobs.kind = 'TICKETS_EXECUTION'`. Execution workers call `ClaimExecution` with per-org and instance-wide RUNNING caps (FCFS among eligible rows). See [job-queue.md](../../reference/job-queue.md#execution-concurrency-tickets_execution).
+`orc_jobs.kind = 'TICKETS_EXECUTION'`. Execution workers call `ClaimCapped` with per-org and instance-wide RUNNING caps (FCFS among eligible rows). See [job-queue.md](../../reference/job-queue.md#execution-concurrency-tickets_execution).
 
 **Who enqueues**
 

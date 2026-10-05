@@ -23,8 +23,9 @@ type JobRequest struct {
 var (
 	_ interfaces.JobEnqueueRequest        = JobRequest{}
 	_ interfaces.JobEnqueueLockKey        = JobRequest{}
-	_ interfaces.JobEnqueuePriority     = JobRequest{}
+	_ interfaces.JobEnqueuePriority       = JobRequest{}
 	_ interfaces.JobEnqueueClaimableDelay = JobRequest{}
+	_ interfaces.JobEnqueueKeys           = JobRequest{}
 )
 
 func (JobRequest) Kind() job.Kind { return job.KindEvaluation }
@@ -42,6 +43,11 @@ func (r JobRequest) LockKey() string {
 		return ""
 	}
 	return "project:" + r.ProjectID
+}
+
+// Keys lists the tickets and project this job concerns.
+func (r JobRequest) Keys() []string {
+	return jobenqueue.Keys(r.Tickets, r.ProjectID, "")
 }
 
 func (r JobRequest) MaxAttempts() int {

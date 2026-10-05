@@ -1,6 +1,10 @@
 package jobenqueue
 
-import "strings"
+import (
+	"strings"
+
+	"naokiagents/service/core/domain/job"
+)
 
 // JobConfiguration holds optional enqueue overrides set by callers.
 type JobConfiguration struct {
@@ -49,4 +53,30 @@ func OrgScopedKey(orgID, key string) string {
 		return key
 	}
 	return prefix + key
+}
+
+// Keys builds the queue keys of a job from the ids its request carries:
+// every ticket, the project and the repository, in that order. Empty ids are
+// skipped and repeats collapse, so a request passes whatever it has.
+func Keys(ticketIDs []string, projectID, repositoryID string) []string {
+	var out []string
+	seen := map[string]bool{}
+	add := func(key string) {
+		if !seen[key] {
+			seen[key] = true
+			out = append(out, key)
+		}
+	}
+	for _, id := range ticketIDs {
+		if id = strings.TrimSpace(id); id != "" {
+			add(job.TicketKey(id))
+		}
+	}
+	if id := strings.TrimSpace(projectID); id != "" {
+		add(job.ProjectKey(id))
+	}
+	if id := strings.TrimSpace(repositoryID); id != "" {
+		add(job.RepositoryKey(id))
+	}
+	return out
 }

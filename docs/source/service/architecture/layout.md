@@ -22,7 +22,7 @@ source/service/
 │   ├── httpapi/platform/    inbound HTTP (routes, handlers, OpenAPI)
 │   ├── workers/             inbound job-queue poller + per-kind handlers
 │   ├── repositories/        outbound Postgres repositories (one per aggregate)
-│   ├── jobqueue/postgresql/ outbound job queue
+│   ├── jobqueue/jobmachine/ outbound job queue (bridge over services/jobmachine)
 │   ├── vcsprovider/github/  outbound GitHub client
 │   ├── llmclient/           outbound LLM clients (anthropic, openai, gemini, deepseek, openaicompat, mock)
 │   ├── authprovider/        outbound auth (supabase, mock)
@@ -124,9 +124,9 @@ Inbound job-queue adapter (`pool.go`, per-`Kind` handlers). Details: [../referen
 
 One folder per repository port. All PostgreSQL-backed. Repositories accept and return **domain types**, never HTTP DTOs or raw rows at their boundaries.
 
-### `adapters/jobqueue/postgresql/`
+### `adapters/jobqueue/jobmachine/`
 
-The production `JobQueue` adapter. Queue contract: [../reference/job-queue.md](../reference/job-queue.md).
+The `JobQueue` adapter: the port over the `services/jobmachine` queue service (Postgres or memory driver). Queue contract: [../reference/job-queue.md](../reference/job-queue.md).
 
 ### `adapters/environments/`
 

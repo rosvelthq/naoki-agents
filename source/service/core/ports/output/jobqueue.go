@@ -13,11 +13,10 @@ import (
 // rows. Workers treat it as "sleep and retry", not a failure.
 var ErrNoJob = errors.New("jobqueue: no claimable job")
 
-// ExecutionJobClaimer is an optional extension for TICKETS_EXECUTION workers
-// that enforce per-organization and instance-wide RUNNING caps at claim time.
-type ExecutionJobClaimer interface {
-	ClaimExecution(ctx context.Context, workerID string, perOrgCap, totalCap int) (job.Job, job.JobLog, error)
-}
+// ErrLeaseLost is returned by the writes that close a claim when the row is
+// no longer held by that claim: a later claim took it, or it was cancelled or
+// reclaimed. Nothing was written. Workers log it; it is not a job failure.
+var ErrLeaseLost = errors.New("jobqueue: lease lost")
 
 // JobQueue is the output port for the persistent unit-of-work queue. The
 // implementation is expected to be transactional — callers supply a
@@ -41,10 +40,16 @@ type JobQueue interface {
 	// nothing is claimable. workerID is recorded for observability.
 	Claim(ctx context.Context, workerID string, kinds []job.Kind) (job.Job, job.JobLog, error)
 
-	// Complete transitions a Running job to FINISHED and updates the
-	// corresponding RUNNING log row with the log-level status and note.
-	// Writes result (JSONB) on the job row.
-	Complete(ctx context.Context, jobID string, logStatus job.LogStatus, note string, result json.RawMessage) error
+	// ClaimCapped claims like [JobQueue.Claim] for one kind, and only while
+	// fewer than caps.Total jobs of that kind are RUNNING overall and fewer
+	// than caps.PerOrganization in the candidate's organization. The caps
+	// hold across concurrent claimers. Both caps must be positive.
+	ClaimCapped(ctx context.Context, workerID string, kind job.Kind, caps job.Caps) (job.Job, job.JobLog, error)
+
+	// Complete transitions the job held by lease to FINISHED and closes the
+	// lease's log row with the log-level status and note. Writes result
+	// (JSONB) on the job row. [ErrLeaseLost] when lease no longer holds it.
+	Complete(ctx context.Context, lease job.Lease, logStatus job.LogStatus, note string, result json.RawMessage) error
 
 	// Fail records a crash-class failure. Transitions RUNNING → QUEUED
 	// (so the claim loop picks it back up after claimableAt) and updates
@@ -52,29 +57,23 @@ type JobQueue interface {
 	// max_attempts, transitions to FINISHED instead (exhausted).
 	// claimableAt is the earliest time the row should be picked up again
 	// (typically now + 5min backoff).
-	Fail(ctx context.Context, jobID string, crashErr string, claimableAt time.Time) error
+	// [ErrLeaseLost] when lease no longer holds the job.
+	Fail(ctx context.Context, lease job.Lease, crashErr string, claimableAt time.Time) error
 
 	// Snooze parks a Running job until claimableAt due to an external
 	// condition that may resolve on its own. Transitions RUNNING → QUEUED
 	// and updates the RUNNING log row to SNOOZED. Does NOT consume an attempt.
-	Snooze(ctx context.Context, jobID string, reason string, claimableAt time.Time) error
+	// [ErrLeaseLost] when lease no longer holds the job.
+	Snooze(ctx context.Context, lease job.Lease, reason string, claimableAt time.Time) error
 
 	// Cancel transitions any non-terminal job to FINISHED and updates the
 	// corresponding RUNNING log row to CANCELLED. Running workers observe
 	// the cancellation via ctx.Done() at safe points.
 	Cancel(ctx context.Context, jobID string) error
 
-	// ListByTicketID returns every job whose payload references ticketID,
-	// newest first. A ticket with no matching jobs returns an empty slice.
-	ListByTicketID(ctx context.Context, ticketID string) ([]job.Job, error)
-
-	// ListActiveByProjectID returns the QUEUED or RUNNING jobs tied to a
-	// project, newest first. REPOSITORY_INITIALIZATION jobs carry the
-	// project_id directly; NAOKIFILE_EVALUATION jobs are matched through the
-	// project's repository links (payload repository_id). A project with no
-	// in-flight jobs returns an empty slice. Used to rehydrate the project
-	// job panel after a page reload so a still-running job is not lost.
-	ListActiveByProjectID(ctx context.Context, projectID string) ([]job.Job, error)
+	// ListByKeys returns the jobs carrying any of keys, newest first; only
+	// QUEUED and RUNNING ones when activeOnly. No keys returns nothing.
+	ListByKeys(ctx context.Context, keys []string, activeOnly bool) ([]job.Job, error)
 
 	// GetByID returns the job with the given ID, or (nil, nil) when no
 	// row exists.

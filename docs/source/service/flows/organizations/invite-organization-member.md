@@ -44,7 +44,7 @@ Entitlement check runs **before** the write. Token persistence happens **before*
 |-------------|----------------|---------|
 | `OrgRoleRepository.GetRoleByName` | `orgrolerepository/postgresql/get_role_by_name.go` | resolve `role_id` |
 | `InviteTokenRepository.Create` | `invitetokenrepository/postgresql/create.go` | persist invite |
-| `JobDispatchService.Enqueue` | `services/jobdispatch` → `jobqueue/postgresql` (when SMTP configured) | `SEND_EMAIL` job row |
+| `JobDispatchService.Enqueue` | `services/jobdispatch` → `jobqueue/jobmachine` → `services/jobmachine/postgres` (when SMTP configured) | `SEND_EMAIL` job row |
 | `TxManager.Begin` | bootstrap | token insert transaction |
 
 Bootstrap: `inviteQueue` is set to `jobQueueAll` only when `emailSender != nil` (`SMTP_HOST` non-empty).

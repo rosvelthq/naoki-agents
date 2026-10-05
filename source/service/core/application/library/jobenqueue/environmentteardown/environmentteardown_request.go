@@ -27,6 +27,7 @@ type JobRequest struct {
 var (
 	_ interfaces.JobEnqueueRequest = JobRequest{}
 	_ interfaces.JobEnqueueLockKey = JobRequest{}
+	_ interfaces.JobEnqueueKeys    = JobRequest{}
 )
 
 func (JobRequest) Kind() job.Kind { return job.KindEnvironmentTeardown }
@@ -70,6 +71,11 @@ func (r JobRequest) intent() string {
 // MaxAttempts allows retries for plain teardown, which is idempotent. A reboot also
 // provisions, and a retry after a successful provision would collide with the
 // one-active-environment-per-ticket rule, so it runs once.
+// Keys lists the ticket this job concerns.
+func (r JobRequest) Keys() []string {
+	return jobenqueue.Keys([]string{r.TicketID}, "", "")
+}
+
 func (r JobRequest) MaxAttempts() int {
 	if r.Reboot {
 		return r.JobConfiguration.MaxAttemptsOrDefaults(1)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -34,21 +35,21 @@ func (f *fakeQueue) Enqueue(_ context.Context, j job.Job) (job.Job, error) {
 func (*fakeQueue) Claim(context.Context, string, []job.Kind) (job.Job, job.JobLog, error) {
 	panic("unused")
 }
-func (*fakeQueue) Complete(context.Context, string, job.LogStatus, string, json.RawMessage) error {
+func (*fakeQueue) ClaimCapped(context.Context, string, job.Kind, job.Caps) (job.Job, job.JobLog, error) {
 	panic("unused")
 }
-func (*fakeQueue) Fail(context.Context, string, string, time.Time) error     { panic("unused") }
-func (*fakeQueue) Cancel(context.Context, string) error                      { panic("unused") }
-func (*fakeQueue) ListByTicketID(context.Context, string) ([]job.Job, error) { return nil, nil }
-func (*fakeQueue) ListActiveByProjectID(context.Context, string) ([]job.Job, error) {
-	return nil, nil
+func (*fakeQueue) Complete(context.Context, job.Lease, job.LogStatus, string, json.RawMessage) error {
+	panic("unused")
 }
-func (*fakeQueue) GetByID(context.Context, string) (*job.Job, error) { panic("unused") }
+func (*fakeQueue) Fail(context.Context, job.Lease, string, time.Time) error      { panic("unused") }
+func (*fakeQueue) Cancel(context.Context, string) error                          { panic("unused") }
+func (*fakeQueue) ListByKeys(context.Context, []string, bool) ([]job.Job, error) { return nil, nil }
+func (*fakeQueue) GetByID(context.Context, string) (*job.Job, error)             { panic("unused") }
 func (*fakeQueue) GetByIDs(context.Context, []string) (map[string]*job.Job, error) {
 	return map[string]*job.Job{}, nil
 }
-func (*fakeQueue) Snooze(context.Context, string, string, time.Time) error { panic("unused") }
-func (*fakeQueue) TouchActivityBatch(context.Context, []string) error      { return nil }
+func (*fakeQueue) Snooze(context.Context, job.Lease, string, time.Time) error { panic("unused") }
+func (*fakeQueue) TouchActivityBatch(context.Context, []string) error         { return nil }
 
 func TestEnqueue_Execution(t *testing.T) {
 	fq := &fakeQueue{}
@@ -68,6 +69,24 @@ func TestEnqueue_Execution(t *testing.T) {
 	}
 	if got.OrganizationID != "org-1" {
 		t.Fatalf("OrganizationID = %q, want org-1", got.OrganizationID)
+	}
+}
+
+func TestEnqueue_CarriesDeclaredKeysToTheQueue(t *testing.T) {
+	fq := &fakeQueue{}
+	svc := jobdispatch.New(fq, nil)
+	ctx := currentorganization.WithContextOrganizationID(context.Background(), "org-1")
+	if _, err := svc.Enqueue(ctx,
+		evalenqueue.JobRequest{Tickets: []string{"t-1", "t-2"}, ProjectID: "p-1"},
+		billingseatsync.JobRequest{JobConfiguration: jobenqueue.JobConfiguration{OrgID: "org-1"}},
+	); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := fq.enqueues[0].Keys, []string{"ticket:t-1", "ticket:t-2", "project:p-1"}; !slices.Equal(got, want) {
+		t.Fatalf("keys = %v, want %v", got, want)
+	}
+	if got := fq.enqueues[1].Keys; len(got) != 0 {
+		t.Fatalf("a request without Keys() arrived with keys %v", got)
 	}
 }
 
@@ -211,18 +230,18 @@ func (errQueue) Enqueue(context.Context, job.Job) (job.Job, error) {
 func (errQueue) Claim(context.Context, string, []job.Kind) (job.Job, job.JobLog, error) {
 	panic("unused")
 }
-func (errQueue) Complete(context.Context, string, job.LogStatus, string, json.RawMessage) error {
+func (errQueue) ClaimCapped(context.Context, string, job.Kind, job.Caps) (job.Job, job.JobLog, error) {
 	panic("unused")
 }
-func (errQueue) Fail(context.Context, string, string, time.Time) error     { panic("unused") }
-func (errQueue) Cancel(context.Context, string) error                      { panic("unused") }
-func (errQueue) ListByTicketID(context.Context, string) ([]job.Job, error) { return nil, nil }
-func (errQueue) ListActiveByProjectID(context.Context, string) ([]job.Job, error) {
-	return nil, nil
+func (errQueue) Complete(context.Context, job.Lease, job.LogStatus, string, json.RawMessage) error {
+	panic("unused")
 }
-func (errQueue) GetByID(context.Context, string) (*job.Job, error) { panic("unused") }
+func (errQueue) Fail(context.Context, job.Lease, string, time.Time) error      { panic("unused") }
+func (errQueue) Cancel(context.Context, string) error                          { panic("unused") }
+func (errQueue) ListByKeys(context.Context, []string, bool) ([]job.Job, error) { return nil, nil }
+func (errQueue) GetByID(context.Context, string) (*job.Job, error)             { panic("unused") }
 func (errQueue) GetByIDs(context.Context, []string) (map[string]*job.Job, error) {
 	return map[string]*job.Job{}, nil
 }
-func (errQueue) Snooze(context.Context, string, string, time.Time) error { panic("unused") }
-func (errQueue) TouchActivityBatch(context.Context, []string) error      { return nil }
+func (errQueue) Snooze(context.Context, job.Lease, string, time.Time) error { panic("unused") }
+func (errQueue) TouchActivityBatch(context.Context, []string) error         { return nil }

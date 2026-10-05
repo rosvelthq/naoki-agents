@@ -20,18 +20,18 @@ func (r *recordingQueue) Enqueue(context.Context, job.Job) (job.Job, error) { pa
 func (r *recordingQueue) Claim(context.Context, string, []job.Kind) (job.Job, job.JobLog, error) {
 	panic("unused")
 }
-func (r *recordingQueue) Complete(context.Context, string, job.LogStatus, string, json.RawMessage) error {
+func (r *recordingQueue) ClaimCapped(context.Context, string, job.Kind, job.Caps) (job.Job, job.JobLog, error) {
+	return job.Job{}, job.JobLog{}, output.ErrNoJob
+}
+func (r *recordingQueue) Complete(context.Context, job.Lease, job.LogStatus, string, json.RawMessage) error {
 	panic("unused")
 }
-func (r *recordingQueue) Fail(context.Context, string, string, time.Time) error { panic("unused") }
-func (r *recordingQueue) Snooze(context.Context, string, string, time.Time) error {
+func (r *recordingQueue) Fail(context.Context, job.Lease, string, time.Time) error { panic("unused") }
+func (r *recordingQueue) Snooze(context.Context, job.Lease, string, time.Time) error {
 	panic("unused")
 }
 func (r *recordingQueue) Cancel(context.Context, string) error { panic("unused") }
-func (r *recordingQueue) ListByTicketID(context.Context, string) ([]job.Job, error) {
-	panic("unused")
-}
-func (r *recordingQueue) ListActiveByProjectID(context.Context, string) ([]job.Job, error) {
+func (r *recordingQueue) ListByKeys(context.Context, []string, bool) ([]job.Job, error) {
 	panic("unused")
 }
 func (r *recordingQueue) GetByID(context.Context, string) (*job.Job, error) { panic("unused") }
@@ -102,18 +102,18 @@ func (f *failingQueue) Enqueue(context.Context, job.Job) (job.Job, error) { pani
 func (f *failingQueue) Claim(context.Context, string, []job.Kind) (job.Job, job.JobLog, error) {
 	panic("unused")
 }
-func (f *failingQueue) Complete(context.Context, string, job.LogStatus, string, json.RawMessage) error {
+func (f *failingQueue) ClaimCapped(context.Context, string, job.Kind, job.Caps) (job.Job, job.JobLog, error) {
+	return job.Job{}, job.JobLog{}, output.ErrNoJob
+}
+func (f *failingQueue) Complete(context.Context, job.Lease, job.LogStatus, string, json.RawMessage) error {
 	panic("unused")
 }
-func (f *failingQueue) Fail(context.Context, string, string, time.Time) error { panic("unused") }
-func (f *failingQueue) Snooze(context.Context, string, string, time.Time) error {
+func (f *failingQueue) Fail(context.Context, job.Lease, string, time.Time) error { panic("unused") }
+func (f *failingQueue) Snooze(context.Context, job.Lease, string, time.Time) error {
 	panic("unused")
 }
 func (f *failingQueue) Cancel(context.Context, string) error { panic("unused") }
-func (f *failingQueue) ListByTicketID(context.Context, string) ([]job.Job, error) {
-	panic("unused")
-}
-func (f *failingQueue) ListActiveByProjectID(context.Context, string) ([]job.Job, error) {
+func (f *failingQueue) ListByKeys(context.Context, []string, bool) ([]job.Job, error) {
 	panic("unused")
 }
 func (f *failingQueue) GetByID(context.Context, string) (*job.Job, error) { panic("unused") }

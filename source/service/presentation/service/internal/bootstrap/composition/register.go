@@ -876,7 +876,10 @@ func registerProjectUseCases(app *App, deps RegisterDeps) {
 		return deleteproject.NewUseCase(di.MustGet[output.ProjectRepository](r)), nil
 	})
 	AddScoped(app, func(r di.Resolver) (*listactivejobs.UseCase, error) {
-		return listactivejobs.NewUseCase(deps.Platform.JobQueue), nil
+		return listactivejobs.NewUseCase(
+			deps.Platform.JobQueue,
+			di.MustGet[output.VCSRepositoryLinkRepository](r),
+		), nil
 	})
 	AddScoped(app, func(r di.Resolver) (*varslist.UseCase, error) {
 		return varslist.NewUseCase(

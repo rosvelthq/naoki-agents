@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -109,7 +110,47 @@ func runE2E(root string) error {
 	test.Stdout = os.Stdout
 	test.Stderr = os.Stderr
 	test.Env = env
-	return test.Run()
+	failed := test.Run()
+
+	// Store adapters tested against the same database. Each module reads its
+	// own variable and skips without it, so a plain `go test` stays offline.
+	for _, st := range storeIntegrationTests {
+		t := exec.Command("go", "test", "-tags=integration", "-count=1", "-v", "./...")
+		t.Dir = filepath.Join(root, st.dir)
+		t.Stdout = os.Stdout
+		t.Stderr = os.Stderr
+		t.Env = append(env, st.envVar+"="+localWithoutSSL(envMap["INTERNAL__DATABASE_URLS__PRIMARY"]))
+		if err := t.Run(); err != nil && failed == nil {
+			failed = fmt.Errorf("%s: %w", st.dir, err)
+		}
+	}
+	return failed
+}
+
+// localWithoutSSL asks for no TLS when dsn points at a local database that
+// does not say: local Supabase serves plain connections, and lib/pq (unlike
+// pgx) refuses them unless told.
+func localWithoutSSL(dsn string) string {
+	u, err := url.Parse(dsn)
+	if err != nil || u.Query().Has("sslmode") {
+		return dsn
+	}
+	switch u.Hostname() {
+	case "127.0.0.1", "localhost", "::1":
+	default:
+		return dsn
+	}
+	q := u.Query()
+	q.Set("sslmode", "disable")
+	u.RawQuery = q.Encode()
+	return u.String()
+}
+
+// storeIntegrationTests are the modules whose integration tests talk to
+// Postgres directly, with the variable each one reads the URL from.
+var storeIntegrationTests = []struct{ dir, envVar string }{
+	{"source/services/conversations", "CONVERSATIONS_TEST_DATABASE_URL"},
+	{"source/services/jobmachine/postgres", "JOBQUEUE_TEST_DATABASE_URL"},
 }
 
 func supabaseStatusEnvQuiet(root string) string {

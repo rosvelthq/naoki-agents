@@ -33,6 +33,13 @@ type JobEnqueueLockKey interface {
 	LockKey() string
 }
 
+// JobEnqueueKeys is implemented by kinds whose job concerns tickets, projects
+// or repositories: Keys lists every one of them (see [job.TicketKey]) so the
+// queue can find the job by key without reading its payload.
+type JobEnqueueKeys interface {
+	Keys() []string
+}
+
 // JobEnqueuePriority is implemented by kinds that carry a claim priority.
 // Higher values are claimed first (matches the queue's ORDER BY priority DESC).
 type JobEnqueuePriority interface {

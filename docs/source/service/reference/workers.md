@@ -24,7 +24,7 @@ Registration and goroutine counts: `presentation/service/internal/bootstrap/boot
 
 ## Pool
 
-One goroutine group per registered `job.Kind`. Each group calls `JobQueue.Claim` filtered to that kind so a slow backlog cannot starve fast kinds. **`TICKETS_EXECUTION`** uses [`ClaimExecution`](../../../../source/service/core/ports/output/jobqueue.go) with per-org and instance-wide RUNNING caps (see [job-queue.md](./job-queue.md#execution-concurrency-tickets_execution)).
+One goroutine group per registered `job.Kind`. Each group calls `JobQueue.Claim` filtered to that kind so a slow backlog cannot starve fast kinds. **`TICKETS_EXECUTION`** uses [`ClaimCapped`](../../../../source/service/core/ports/output/jobqueue.go) with per-org and instance-wide RUNNING caps (see [job-queue.md](./job-queue.md#execution-concurrency-tickets_execution)).
 
 | Setting | Default |
 |---------|---------|

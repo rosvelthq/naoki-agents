@@ -6,24 +6,33 @@ import (
 	"time"
 
 	"naokiagents/service/core/application/library/orgagents"
+	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/organization"
 	"naokiagents/service/core/domain/ticket"
 )
 
-// cancelInFlightJobs cancels every non-terminal job attached to the ticket.
-// Called when the agent assignment is cleared so a running execution does not
-// keep working a ticket no agent owns anymore. Cancel is idempotent and skips
+// agentWorkKinds are the jobs an assigned agent does on a ticket. Other jobs
+// carry the ticket key too and must outlive the assignment: an environment
+// teardown cancelled here would leave the environment running.
+var agentWorkKinds = map[job.Kind]bool{
+	job.KindEvaluation: true,
+	job.KindExecution:  true,
+}
+
+// cancelInFlightJobs cancels the open agent work on the ticket. Called when
+// the agent assignment is cleared so a running execution does not keep
+// working a ticket no agent owns anymore. Cancel is idempotent and skips
 // terminal rows, so best-effort iteration is safe.
 func (h *UseCase) cancelInFlightJobs(ctx context.Context, ticketID string) error {
 	if h.jobs == nil {
 		return nil
 	}
-	jobs, err := h.jobs.ListByTicketID(ctx, ticketID)
+	jobs, err := h.jobs.ListByKeys(ctx, []string{job.TicketKey(ticketID)}, true)
 	if err != nil {
 		return fmt.Errorf("list ticket jobs: %w", err)
 	}
 	for _, j := range jobs {
-		if j.Status.IsTerminal() {
+		if j.Status.IsTerminal() || !agentWorkKinds[j.Kind] {
 			continue
 		}
 		if err := h.jobs.Cancel(ctx, j.ID); err != nil {

@@ -27,25 +27,23 @@ func (stubJobQueue) Enqueue(_ context.Context, j job.Job) (job.Job, error) {
 func (stubJobQueue) Claim(context.Context, string, []job.Kind) (job.Job, job.JobLog, error) {
 	panic("unused")
 }
-func (stubJobQueue) Complete(context.Context, string, job.LogStatus, string, json.RawMessage) error {
+func (stubJobQueue) ClaimCapped(context.Context, string, job.Kind, job.Caps) (job.Job, job.JobLog, error) {
 	panic("unused")
 }
-func (stubJobQueue) Fail(context.Context, string, string, time.Time) error { panic("unused") }
-func (stubJobQueue) Cancel(context.Context, string) error                  { panic("unused") }
-func (stubJobQueue) ListByTicketID(context.Context, string) ([]job.Job, error) {
+func (stubJobQueue) Complete(context.Context, job.Lease, job.LogStatus, string, json.RawMessage) error {
 	panic("unused")
 }
-func (stubJobQueue) ListActiveByProjectID(context.Context, string) ([]job.Job, error) {
-	panic("unused")
-}
-func (stubJobQueue) GetByID(context.Context, string) (*job.Job, error) { panic("unused") }
+func (stubJobQueue) Fail(context.Context, job.Lease, string, time.Time) error      { panic("unused") }
+func (stubJobQueue) Cancel(context.Context, string) error                          { panic("unused") }
+func (stubJobQueue) ListByKeys(context.Context, []string, bool) ([]job.Job, error) { panic("unused") }
+func (stubJobQueue) GetByID(context.Context, string) (*job.Job, error)             { panic("unused") }
 func (stubJobQueue) GetByIDs(context.Context, []string) (map[string]*job.Job, error) {
 	return map[string]*job.Job{}, nil
 }
-func (stubJobQueue) Snooze(context.Context, string, string, time.Time) error {
+func (stubJobQueue) Snooze(context.Context, job.Lease, string, time.Time) error {
 	panic("unused")
 }
-func (*stubJobQueue) UpdateMessageContent(context.Context, string, string) error { return nil }
+func (*stubJobQueue) UpdateMessageContent(context.Context, string, string) error     { return nil }
 func (*stubJobQueue) UpdateUserMessageContent(context.Context, string, string) error { return nil }
 func (*stubJobQueue) DeleteUserMessage(context.Context, string) error                { return nil }
 func (*stubJobQueue) PublishMessages(context.Context, []string, time.Time) error     { return nil }
@@ -494,22 +492,24 @@ func (q *recordingJobQueue) Enqueue(_ context.Context, j job.Job) (job.Job, erro
 func (q *recordingJobQueue) Claim(context.Context, string, []job.Kind) (job.Job, job.JobLog, error) {
 	panic("unused")
 }
-func (q *recordingJobQueue) Complete(context.Context, string, job.LogStatus, string, json.RawMessage) error {
+func (q *recordingJobQueue) ClaimCapped(context.Context, string, job.Kind, job.Caps) (job.Job, job.JobLog, error) {
 	panic("unused")
 }
-func (q *recordingJobQueue) Fail(context.Context, string, string, time.Time) error { panic("unused") }
-func (q *recordingJobQueue) Cancel(context.Context, string) error                  { panic("unused") }
-func (q *recordingJobQueue) ListByTicketID(context.Context, string) ([]job.Job, error) {
+func (q *recordingJobQueue) Complete(context.Context, job.Lease, job.LogStatus, string, json.RawMessage) error {
 	panic("unused")
 }
-func (q *recordingJobQueue) ListActiveByProjectID(context.Context, string) ([]job.Job, error) {
+func (q *recordingJobQueue) Fail(context.Context, job.Lease, string, time.Time) error {
+	panic("unused")
+}
+func (q *recordingJobQueue) Cancel(context.Context, string) error { panic("unused") }
+func (q *recordingJobQueue) ListByKeys(context.Context, []string, bool) ([]job.Job, error) {
 	panic("unused")
 }
 func (q *recordingJobQueue) GetByID(context.Context, string) (*job.Job, error) { panic("unused") }
 func (q *recordingJobQueue) GetByIDs(context.Context, []string) (map[string]*job.Job, error) {
 	return map[string]*job.Job{}, nil
 }
-func (q *recordingJobQueue) Snooze(context.Context, string, string, time.Time) error {
+func (q *recordingJobQueue) Snooze(context.Context, job.Lease, string, time.Time) error {
 	panic("unused")
 }
 func (q *recordingJobQueue) TouchActivityBatch(context.Context, []string) error { return nil }

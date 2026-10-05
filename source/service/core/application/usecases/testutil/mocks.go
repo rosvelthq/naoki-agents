@@ -1401,32 +1401,32 @@ var _ output.TicketMemberRepository = (*MockTicketMemberRepository)(nil)
 // MockJobQueue stubs output.JobQueue. Only the methods a test needs are
 // wired via func fields; the rest return zero values.
 type MockJobQueue struct {
-	ListByTicketIDFn func(ctx context.Context, ticketID string) ([]job.Job, error)
-	CancelFn         func(ctx context.Context, jobID string) error
+	ListByKeysFn func(ctx context.Context, keys []string, activeOnly bool) ([]job.Job, error)
+	CancelFn     func(ctx context.Context, jobID string) error
 }
 
 func (m *MockJobQueue) Enqueue(context.Context, job.Job) (job.Job, error) { return job.Job{}, nil }
 func (m *MockJobQueue) Claim(context.Context, string, []job.Kind) (job.Job, job.JobLog, error) {
 	return job.Job{}, job.JobLog{}, output.ErrNoJob
 }
-func (m *MockJobQueue) Complete(context.Context, string, job.LogStatus, string, json.RawMessage) error {
+func (m *MockJobQueue) ClaimCapped(context.Context, string, job.Kind, job.Caps) (job.Job, job.JobLog, error) {
+	return job.Job{}, job.JobLog{}, output.ErrNoJob
+}
+func (m *MockJobQueue) Complete(context.Context, job.Lease, job.LogStatus, string, json.RawMessage) error {
 	return nil
 }
-func (m *MockJobQueue) Fail(context.Context, string, string, time.Time) error   { return nil }
-func (m *MockJobQueue) Snooze(context.Context, string, string, time.Time) error { return nil }
+func (m *MockJobQueue) Fail(context.Context, job.Lease, string, time.Time) error   { return nil }
+func (m *MockJobQueue) Snooze(context.Context, job.Lease, string, time.Time) error { return nil }
 func (m *MockJobQueue) Cancel(ctx context.Context, jobID string) error {
 	if m.CancelFn != nil {
 		return m.CancelFn(ctx, jobID)
 	}
 	return nil
 }
-func (m *MockJobQueue) ListByTicketID(ctx context.Context, ticketID string) ([]job.Job, error) {
-	if m.ListByTicketIDFn != nil {
-		return m.ListByTicketIDFn(ctx, ticketID)
+func (m *MockJobQueue) ListByKeys(ctx context.Context, keys []string, activeOnly bool) ([]job.Job, error) {
+	if m.ListByKeysFn != nil {
+		return m.ListByKeysFn(ctx, keys, activeOnly)
 	}
-	return nil, nil
-}
-func (m *MockJobQueue) ListActiveByProjectID(context.Context, string) ([]job.Job, error) {
 	return nil, nil
 }
 func (m *MockJobQueue) GetByID(context.Context, string) (*job.Job, error) { return nil, nil }

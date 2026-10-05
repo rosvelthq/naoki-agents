@@ -7,10 +7,11 @@ import (
 
 type UseCase struct {
 	queue output.JobQueue
+	links output.VCSRepositoryLinkRepository
 }
 
-func NewUseCase(queue output.JobQueue) *UseCase {
-	return &UseCase{queue: queue}
+func NewUseCase(queue output.JobQueue, links output.VCSRepositoryLinkRepository) *UseCase {
+	return &UseCase{queue: queue, links: links}
 }
 
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)

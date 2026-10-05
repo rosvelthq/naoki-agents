@@ -297,7 +297,7 @@ func insertNaokifileJob(ctx context.Context, db *sql.DB, repositoryID, orgID str
 	if err != nil {
 		return false, fmt.Errorf("marshal payload: %w", err)
 	}
-	return insertJob(ctx, db, "NAOKIFILE_EVALUATION", orgID, payload, jobKey, lockKey)
+	return insertJob(ctx, db, "NAOKIFILE_EVALUATION", orgID, payload, jobKey, lockKey, []string{"repo:" + repositoryID})
 }
 
 // generateDecomposition finds tickets whose latest ticket_evaluations row
@@ -404,7 +404,7 @@ func insertDecompositionJob(ctx context.Context, db *sql.DB, ticketID, evaluatio
 	if err != nil {
 		return false, fmt.Errorf("marshal payload: %w", err)
 	}
-	return insertJob(ctx, db, "DECOMPOSITION", orgID, payload, jobKey, lockKey)
+	return insertJob(ctx, db, "DECOMPOSITION", orgID, payload, jobKey, lockKey, []string{"ticket:" + ticketID})
 }
 
 // insertEvaluationJob inserts an EVALUATION row matching the shape produced
@@ -416,7 +416,7 @@ func insertEvaluationJob(ctx context.Context, db *sql.DB, ticketID, projectID, o
 	if err != nil {
 		return false, fmt.Errorf("marshal payload: %w", err)
 	}
-	return insertJob(ctx, db, "TICKETS_EVALUATION", orgID, payload, jobKey, lockKey)
+	return insertJob(ctx, db, "TICKETS_EVALUATION", orgID, payload, jobKey, lockKey, []string{"ticket:" + ticketID, "project:" + projectID})
 }
 
 // orgScopedKey mirrors jobenqueue.OrgScopedKey so jobsgen rows match jobdispatch.
@@ -436,18 +436,20 @@ func orgScopedKey(orgID, key string) string {
 // insertJob is the shared INSERT path. The ON CONFLICT clause matches the
 // partial unique index `idx_jobs_idempotency_active` so a re-run is a no-op
 // when an active row already exists for the key.
-func insertJob(ctx context.Context, db *sql.DB, kind, orgID string, payload []byte, jobKey, lockKey string) (bool, error) {
+// keys are the queue keys the live enqueue declares for the kind (job.TicketKey,
+// job.ProjectKey, job.RepositoryKey).
+func insertJob(ctx context.Context, db *sql.DB, kind, orgID string, payload []byte, jobKey, lockKey string, keys []string) (bool, error) {
 	const q = `
 		INSERT INTO orc_jobs (
-			organization_id, kind, payload, idempotency, lock_key,
+			organization_id, kind, payload, idempotency, lock_key, keys,
 			status, attempt, max_attempts, created_at, updated_at
-		) VALUES (NULLIF($1, '')::uuid, $2, $3, $4, NULLIF($5, ''), 'QUEUED', 1, 3, now(), now())
+		) VALUES (NULLIF($1, '')::uuid, $2, $3, $4, NULLIF($5, ''), $6::text[], 'QUEUED', 1, 3, now(), now())
 		ON CONFLICT (idempotency)
 			WHERE idempotency IS NOT NULL AND status IN ('QUEUED', 'RUNNING')
 			DO NOTHING
 		RETURNING id`
 	var id string
-	err := db.QueryRowContext(ctx, q, orgID, kind, payload, jobKey, lockKey).Scan(&id)
+	err := db.QueryRowContext(ctx, q, orgID, kind, payload, jobKey, lockKey, keys).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return false, nil
 	}

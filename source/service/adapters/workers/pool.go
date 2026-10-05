@@ -50,7 +50,7 @@ type PoolConfig struct {
 	ActivityHeartbeatInterval time.Duration
 
 	// ExecutionTotalCount is the instance-wide RUNNING cap passed to
-	// [output.ExecutionJobClaimer.ClaimExecution]. Zero disables capped claim.
+	// [output.JobQueue.ClaimCapped]. Zero disables capped claim.
 	ExecutionTotalCount int
 
 	// ExecutionPerOrganizationCount is the per-org RUNNING cap for execution
@@ -121,32 +121,12 @@ func (p *Pool) Register(h interfaces.WorkerHandler, size int) {
 	p.handlers[h.Kind()] = handlerEntry{h: h, size: size}
 }
 
-func (p *Pool) validateExecutionClaimer() error {
-	entry, ok := p.handlers[job.KindExecution]
-	if !ok || entry.size == 0 {
-		return nil
-	}
-	if p.cfg.ExecutionTotalCount <= 0 || p.cfg.ExecutionPerOrganizationCount <= 0 {
-		return nil
-	}
-	if _, ok := p.queue.(output.ExecutionJobClaimer); !ok {
-		return fmt.Errorf("execution workers with caps require queue implementing ExecutionJobClaimer")
-	}
-	return nil
-}
-
 // Run blocks until ctx is cancelled, spinning each kind's goroutines.
 func (p *Pool) Run(ctx context.Context) {
 	if len(p.handlers) == 0 {
 		p.logger.Log(domainlog.NewWarn("worker pool started with no registered handlers; nothing to claim"))
 		return
 	}
-	if err := p.validateExecutionClaimer(); err != nil {
-		p.logger.Log(domainlog.NewError("worker pool configuration invalid",
-			domainlog.Field("err", err.Error())))
-		return
-	}
-
 	total := 0
 	for _, e := range p.handlers {
 		total += e.size
@@ -190,8 +170,10 @@ func (p *Pool) loop(ctx context.Context, workerID string, kind job.Kind, h inter
 		var err error
 		if kind == job.KindExecution &&
 			p.cfg.ExecutionTotalCount > 0 && p.cfg.ExecutionPerOrganizationCount > 0 {
-			eq := p.queue.(output.ExecutionJobClaimer)
-			j, logEntry, err = eq.ClaimExecution(ctx, workerID, p.cfg.ExecutionPerOrganizationCount, p.cfg.ExecutionTotalCount)
+			j, logEntry, err = p.queue.ClaimCapped(ctx, workerID, kind, job.Caps{
+				Total:           p.cfg.ExecutionTotalCount,
+				PerOrganization: p.cfg.ExecutionPerOrganizationCount,
+			})
 		} else {
 			j, logEntry, err = p.queue.Claim(ctx, workerID, kinds)
 		}
@@ -208,11 +190,11 @@ func (p *Pool) loop(ctx context.Context, workerID string, kind job.Kind, h inter
 			p.sleep(ctx, p.cfg.ErrorBackoff)
 			continue
 		}
-		p.process(jobclaim.WithJobLog(ctx, logEntry), workerID, j, h)
+		p.process(jobclaim.WithJobLog(ctx, logEntry), workerID, j, logEntry.Lease(), h)
 	}
 }
 
-func (p *Pool) process(ctx context.Context, workerID string, j job.Job, h interfaces.WorkerHandler) {
+func (p *Pool) process(ctx context.Context, workerID string, j job.Job, lease job.Lease, h interfaces.WorkerHandler) {
 	logger := p.logger.With(domainlog.Fields(
 		"worker", workerID, "job_id", j.ID, "kind", string(j.Kind), "attempt", j.Attempt))
 
@@ -225,7 +207,7 @@ func (p *Pool) process(ctx context.Context, workerID string, j job.Job, h interf
 				domainlog.Field("err", panicErr.Error())))
 			writeCtx, cancel := terminalWriteCtx()
 			defer cancel()
-			if err := p.queue.Fail(writeCtx, j.ID, panicErr.Error(), time.Now().Add(5*time.Minute)); err != nil {
+			if err := p.queue.Fail(writeCtx, lease, panicErr.Error(), time.Now().Add(5*time.Minute)); err != nil {
 				logTerminalWriteErr(logger, "queue.Fail after panic returned error", writeCtx, err)
 			}
 		}
@@ -236,7 +218,7 @@ func (p *Pool) process(ctx context.Context, workerID string, j job.Job, h interf
 	if err != nil {
 		logger.Log(domainlog.NewWarn("IsHandleable returned error; marking job Failed",
 			domainlog.Field("err", err.Error())))
-		_ = p.queue.Complete(ctx, j.ID, job.LogStatusFailed, err.Error(), nil)
+		_ = p.queue.Complete(ctx, lease, job.LogStatusFailed, err.Error(), nil)
 		return
 	}
 	if !rr.Pass {
@@ -245,14 +227,14 @@ func (p *Pool) process(ctx context.Context, workerID string, j job.Job, h interf
 			claimableAt := time.Now().Add(rr.SnoozeDuration)
 			logger.Log(domainlog.NewInfo("job snoozed",
 				domainlog.Fields("reason", rr.Reason, "claimable_at", claimableAt)))
-			if err := p.queue.Snooze(ctx, j.ID, rr.Reason, claimableAt); err != nil {
+			if err := p.queue.Snooze(ctx, lease, rr.Reason, claimableAt); err != nil {
 				logTerminalWriteErr(logger, "queue.Snooze returned error", ctx, err)
 			}
 			return
 		case interfaces.WorkerBlockCritical:
 			logger.Log(domainlog.NewWarn("job marked unworkable",
 				domainlog.Field("reason", rr.Reason)))
-			if err := p.queue.Complete(ctx, j.ID, job.LogStatusUnworkable, rr.Reason, nil); err != nil {
+			if err := p.queue.Complete(ctx, lease, job.LogStatusUnworkable, rr.Reason, nil); err != nil {
 				logTerminalWriteErr(logger, "queue.Complete returned error", ctx, err)
 			}
 			return
@@ -273,7 +255,7 @@ func (p *Pool) process(ctx context.Context, workerID string, j job.Job, h interf
 	// Fail is a no-op if Cancel already FINISHED the row (WHERE status=RUNNING).
 	if errors.Is(runErr, context.Canceled) {
 		logger.Log(domainlog.NewInfo("job cancelled mid-run; requeueing"))
-		if err := p.queue.Fail(writeCtx, j.ID, runErr.Error(), time.Now()); err != nil {
+		if err := p.queue.Fail(writeCtx, lease, runErr.Error(), time.Now()); err != nil {
 			logTerminalWriteErr(logger, "queue.Fail returned error", writeCtx, err)
 		}
 		return
@@ -285,7 +267,7 @@ func (p *Pool) process(ctx context.Context, workerID string, j job.Job, h interf
 		if errors.Is(runErr, ErrBlocked) {
 			logger.Log(domainlog.NewInfo("job blocked; snoozing",
 				domainlog.Field("err", runErr)))
-			if err := p.queue.Snooze(writeCtx, j.ID, runErr.Error(), time.Now().Add(5*time.Minute)); err != nil {
+			if err := p.queue.Snooze(writeCtx, lease, runErr.Error(), time.Now().Add(5*time.Minute)); err != nil {
 				logTerminalWriteErr(logger, "queue.Snooze returned error", writeCtx, err)
 			}
 			return
@@ -293,14 +275,14 @@ func (p *Pool) process(ctx context.Context, workerID string, j job.Job, h interf
 		if interfaces.IsWorkerCrashClass(runErr) {
 			logger.Log(domainlog.NewWarn("crash-class failure; job will be retried",
 				domainlog.Field("err", runErr)))
-			if err := p.queue.Fail(writeCtx, j.ID, runErr.Error(), time.Now().Add(5*time.Minute)); err != nil {
+			if err := p.queue.Fail(writeCtx, lease, runErr.Error(), time.Now().Add(5*time.Minute)); err != nil {
 				logTerminalWriteErr(logger, "queue.Fail returned error", writeCtx, err)
 			}
 			return
 		}
 		logger.Log(domainlog.NewWarn("tool-class failure; marking job Failed",
 			domainlog.Field("err", runErr)))
-		if err := p.queue.Complete(writeCtx, j.ID, job.LogStatusFailed, runErr.Error(), nil); err != nil {
+		if err := p.queue.Complete(writeCtx, lease, job.LogStatusFailed, runErr.Error(), nil); err != nil {
 			logTerminalWriteErr(logger, "queue.Complete returned error", writeCtx, err)
 		}
 		return
@@ -313,11 +295,11 @@ func (p *Pool) process(ctx context.Context, workerID string, j job.Job, h interf
 	default:
 		logger.Log(domainlog.NewError("handler returned invalid WorkerHandlerResult.Status; recording Failed",
 			domainlog.Field("status", string(logStatus))))
-		_ = p.queue.Complete(writeCtx, j.ID, job.LogStatusFailed,
+		_ = p.queue.Complete(writeCtx, lease, job.LogStatusFailed,
 			fmt.Sprintf("invalid handler result status %q", logStatus), nil)
 		return
 	}
-	if err := p.queue.Complete(writeCtx, j.ID, logStatus, result.Note, result.Result); err != nil {
+	if err := p.queue.Complete(writeCtx, lease, logStatus, result.Note, result.Result); err != nil {
 		logTerminalWriteErr(logger, "queue.Complete returned error", writeCtx, err)
 		return
 	}
@@ -336,6 +318,11 @@ func terminalWriteCtx() (context.Context, context.CancelFunc) {
 // logTerminalWriteErr logs a failed terminal write at Error level during
 // normal operation, but at Debug when the context is already cancelled.
 func logTerminalWriteErr(logger output.Logger, msg string, ctx context.Context, err error) {
+	if errors.Is(err, output.ErrLeaseLost) {
+		logger.Log(domainlog.NewInfo("job no longer held by this claim; nothing written",
+			domainlog.Fields("write", msg, "err", err.Error())))
+		return
+	}
 	if ctx.Err() != nil {
 		logger.Log(domainlog.NewDebug(msg, domainlog.Fields("err", err.Error(), "ctx_err", ctx.Err())))
 		return

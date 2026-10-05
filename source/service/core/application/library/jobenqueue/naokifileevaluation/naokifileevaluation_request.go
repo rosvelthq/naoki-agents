@@ -17,6 +17,7 @@ type JobRequest struct {
 var (
 	_ interfaces.JobEnqueueRequest = JobRequest{}
 	_ interfaces.JobEnqueueLockKey = JobRequest{}
+	_ interfaces.JobEnqueueKeys    = JobRequest{}
 )
 
 func (JobRequest) Kind() job.Kind { return job.KindNaokifileEvaluation }
@@ -34,6 +35,11 @@ func (r JobRequest) LockKey() string {
 		return ""
 	}
 	return "repo:" + r.RepositoryID
+}
+
+// Keys lists the repository this job concerns.
+func (r JobRequest) Keys() []string {
+	return jobenqueue.Keys(nil, "", r.RepositoryID)
 }
 
 func (r JobRequest) MaxAttempts() int {

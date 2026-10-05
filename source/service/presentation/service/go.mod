@@ -18,8 +18,7 @@ require (
 	naokiagents/service/adapters/imagebuilder/microvm v0.0.0
 	naokiagents/service/adapters/imagesmoker/runtime v0.0.0
 	naokiagents/service/adapters/installstatesigner/hmac v0.0.0
-	naokiagents/service/adapters/jobqueue/memory v0.0.0
-	naokiagents/service/adapters/jobqueue/postgresql v0.0.0
+	naokiagents/service/adapters/jobqueue/jobmachine v0.0.0
 	naokiagents/service/adapters/llmclient/anthropic v0.0.0
 	naokiagents/service/adapters/llmclient/deepseek v0.0.0
 	naokiagents/service/adapters/llmclient/gemini v0.0.0
@@ -87,6 +86,7 @@ require (
 	naokiagents/services/ecosystem v0.0.0
 	naokiagents/services/ecosystem/docker v0.0.0
 	naokiagents/services/ecosystem/mock v0.0.0
+	naokiagents/services/jobmachine v0.0.0
 )
 
 require (
@@ -182,8 +182,7 @@ replace (
 	naokiagents/service/adapters/imagebuilder/microvm => ../../adapters/imagebuilder/microvm
 	naokiagents/service/adapters/imagesmoker/runtime => ../../adapters/imagesmoker/runtime
 	naokiagents/service/adapters/installstatesigner/hmac => ../../adapters/installstatesigner/hmac
-	naokiagents/service/adapters/jobqueue/memory => ../../adapters/jobqueue/memory
-	naokiagents/service/adapters/jobqueue/postgresql => ../../adapters/jobqueue/postgresql
+	naokiagents/service/adapters/jobqueue/jobmachine => ../../adapters/jobqueue/jobmachine
 	naokiagents/service/adapters/llmclient/anthropic => ../../adapters/llmclient/anthropic
 	naokiagents/service/adapters/llmclient/deepseek => ../../adapters/llmclient/deepseek
 	naokiagents/service/adapters/llmclient/gemini => ../../adapters/llmclient/gemini
@@ -256,6 +255,7 @@ replace (
 	naokiagents/services/ecosystem => ../../../services/ecosystem
 	naokiagents/services/ecosystem/docker => ../../../services/ecosystem/docker
 	naokiagents/services/ecosystem/mock => ../../../services/ecosystem/mock
+	naokiagents/services/jobmachine => ../../../services/jobmachine
 )
 
 replace naokiagents/service/adapters/repositories/templaterepository/postgresql => ../../adapters/repositories/templaterepository/postgresql

@@ -15,7 +15,7 @@ import (
 	"naokiagents/service/presentation/service/internal/bootstrap/env"
 	"naokiagents/service/presentation/service/internal/bootstrap/llmregistry"
 
-	jobqueuepg "naokiagents/service/adapters/jobqueue/postgresql"
+	jobmachinebridge "naokiagents/service/adapters/jobqueue/jobmachine"
 	naokifileevalworker "naokiagents/service/adapters/workers/naokifileevaluation"
 
 	environmenthandlers "naokiagents/service/adapters/httpapi/platform/handlers/environments"
@@ -45,7 +45,7 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state, work
 
 	jobQueue := output.JobQueue(s.jobQueueAll)
 	d.Infra.JobQueue = jobQueue
-	if jq, ok := s.jobQueueAll.(*jobqueuepg.Repository); ok {
+	if jq, ok := s.jobQueueAll.(*jobmachinebridge.Queue); ok {
 		staleNote := "stale RUNNING job reclaimed on worker startup"
 		staleBefore := time.Now().Add(-2 * time.Minute)
 		reclaimed, err := jq.ReclaimStaleRunning(context.Background(), staleBefore, staleNote)

@@ -12,7 +12,7 @@ The core calls these. The adapter implements them.
 
 | Port (`core/ports/output/`) | Implementations | Talks to | Purpose |
 |---|---|---|---|
-| `JobQueue` | `adapters/jobqueue/postgresql`, `adapters/jobqueue/memory` | Postgres `orc_jobs` or in-process | Enqueue / Claim / Complete / Fail / Snooze / Cancel. See [job-queue.md](./job-queue.md). |
+| `JobQueue` | `adapters/jobqueue/jobmachine` over `services/jobmachine/{postgres,memory}` | Postgres `orc_jobs` or in-process | Enqueue / Claim / Complete / Fail / Snooze / Cancel. See [job-queue.md](./job-queue.md). |
 | `TxManager` | `adapters/txmanager/postgresql` | Postgres | `WithTx(ctx, fn)` — atomic multi-write boundary. |
 | `AccountRepository` | `adapters/repositories/accountrepository/postgresql` | Postgres `accounts` | Account CRUD + identity lookup. |
 | `OrganizationRepository` | `adapters/repositories/organizationrepository/postgresql` | Postgres `organizations`, `account_organizations` | Org + membership. |

@@ -15,19 +15,21 @@ import (
 func enqueueEvaluationJob(ctx context.Context, deps *wiring.Deps, ticketID, projectID, orgID string) error {
 	jobKey := "org:" + orgID + ":ticket:" + ticketID + ":tickets_evaluation"
 	lockKey := "org:" + orgID + ":project:" + projectID
+	// Same keys the live enqueue declares (job.TicketKey / job.ProjectKey).
+	keys := []string{"ticket:" + ticketID, "project:" + projectID}
 	payload, err := json.Marshal(map[string][]string{"tickets": {ticketID}})
 	if err != nil {
 		return fmt.Errorf("marshal payload: %w", err)
 	}
 	const q = `
 		INSERT INTO orc_jobs (
-			organization_id, kind, payload, idempotency, lock_key,
+			organization_id, kind, payload, idempotency, lock_key, keys,
 			status, attempt, max_attempts, created_at, updated_at
-		) VALUES ($1::uuid, 'TICKETS_EVALUATION', $2, $3, NULLIF($4, ''), 'QUEUED', 1, 3, now(), now())
+		) VALUES ($1::uuid, 'TICKETS_EVALUATION', $2, $3, NULLIF($4, ''), $5::text[], 'QUEUED', 1, 3, now(), now())
 		ON CONFLICT (idempotency)
 			WHERE idempotency IS NOT NULL AND status IN ('QUEUED', 'RUNNING')
 			DO NOTHING`
-	if _, err := deps.DB.ExecContext(ctx, q, orgID, payload, jobKey, lockKey); err != nil {
+	if _, err := deps.DB.ExecContext(ctx, q, orgID, payload, jobKey, lockKey, keys); err != nil {
 		return fmt.Errorf("insert evaluation job: %w", err)
 	}
 	return nil

@@ -13,6 +13,9 @@ import (
 
 func (s *loopState) runLoop(ctx context.Context) (agentloop.RunResult, error) {
 	for {
+		if s.shouldStop(ctx) {
+			return s.result(agentloop.StopInterrupted), nil
+		}
 		if err := ctx.Err(); err != nil {
 			if errors.Is(err, context.DeadlineExceeded) {
 				return s.result(agentloop.StopBudgetWallClock), nil
@@ -40,6 +43,11 @@ func (s *loopState) runLoop(ctx context.Context) (agentloop.RunResult, error) {
 			s.logger.Log(domainlog.NewError("agentloop: llm call failed",
 				domainlog.Fields("iteration", s.iterations, "tokens", s.totalTokens, "err", err.Error())))
 			s.lastContent = fmt.Sprintf("llm call failed at iteration %d: %v", s.iterations, err)
+			// An interrupt that cancelled the call surfaces as a provider error;
+			// report it as what it was.
+			if s.shouldStop(ctx) {
+				return s.result(agentloop.StopInterrupted), nil
+			}
 			// Prefer the loop's own wall-clock over wrapped provider errors: adapters
 			// historically rewrote deadline exceeded as "transient provider error".
 			if errors.Is(ctx.Err(), context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) {

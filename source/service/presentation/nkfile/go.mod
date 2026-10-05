@@ -13,18 +13,25 @@ require (
 
 require (
 	github.com/kr/text v0.2.0 // indirect
+	naokiagents/services/conversations v0.0.0 // indirect
 	naokiagents/services/ecosystem v0.0.0 // indirect
 )
 
 replace (
 	naokiagents/service/adapters/imagebuilder/localregistry => ../../adapters/imagebuilder/localregistry
 	naokiagents/service/adapters/naokifileparser/yaml => ../../adapters/naokifileparser/yaml
+	naokiagents/service/adapters/repositories/chatrepository/postgresql => ../../adapters/repositories/chatrepository/postgresql
+	naokiagents/service/adapters/repositories/conversationsbridge => ../../adapters/repositories/conversationsbridge
+	naokiagents/service/adapters/repositories/ticketrepository/postgresql => ../../adapters/repositories/ticketrepository/postgresql
 	naokiagents/service/core/application => ../../core/application
 	naokiagents/service/core/application/services/currentorganization => ../../core/application/services/currentorganization
 	naokiagents/service/core/domain => ../../core/domain
 	naokiagents/service/core/ports => ../../core/ports
+	naokiagents/service/infrastructure/postgresql => ../../infrastructure/postgresql
 	naokiagents/services/ecosystem/docker => ../../../services/ecosystem/docker
 	naokiagents/services/ecosystem/mock => ../../../services/ecosystem/mock
 )
 
 replace naokiagents/services/ecosystem => ../../../services/ecosystem
+
+replace naokiagents/services/conversations => ../../../services/conversations

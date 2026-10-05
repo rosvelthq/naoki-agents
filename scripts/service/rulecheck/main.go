@@ -232,6 +232,7 @@ func Collect(root string) ([]Violation, error) {
 
 			owner := ownerService(rel)
 			out = append(out, newTreeViolations(rel, imports)...)
+			out = append(out, serviceSliceViolations(rel, filepath.Dir(p), imports, owner, services)...)
 			out = append(out, concreteOutsideHost(rel, file, serviceOf, owner)...)
 			if owner != "" {
 				for _, imp := range imports {
@@ -336,6 +337,52 @@ func newTreeViolations(rel string, imports []string) []Violation {
 		if strings.HasPrefix(imp, impLegacy) {
 			out = append(out, Violation{Rule: "new-imports-legacy", Path: rel, Detail: imp})
 		}
+	}
+	return out
+}
+
+// serviceSliceViolations applies the shape of a service in the new tree that
+// workers ignored twice when it lived only in prose (conversations L6,
+// 2026-10-02): the root package is the contract and holds no implementation;
+// a slice's policy (execute.go) does no I/O; and a slice has its test.
+//
+//   - service-root-implementation: a file of the service's root package
+//     imports its own internal/ or database/sql. The implementation belongs in
+//     a sibling package (ecosystem/docker, conversations/postgres), which can
+//     import internal/ while the root stays the contract others read.
+//   - execute-imports-io: an execute.go imports database/sql, net/http or a
+//     driver. SQL goes in the slice's postgres.go behind the slice's port.
+//   - service-slice-without-test: a directory with execute.go has no
+//     execute_test.go next to it.
+func serviceSliceViolations(rel, dir string, imports []string, owner string, services []service) []Violation {
+	if owner == "" {
+		return nil
+	}
+	var svc service
+	for _, s := range services {
+		if s.Name == owner {
+			svc = s
+		}
+	}
+	var out []Violation
+	if svc.Dir != "" && path.Dir(rel) == svc.Dir {
+		for _, imp := range imports {
+			if imp == "database/sql" || imp == svc.Module+"/internal" || strings.HasPrefix(imp, svc.Module+"/internal/") {
+				out = append(out, Violation{Rule: "service-root-implementation", Path: rel, Detail: imp})
+			}
+		}
+	}
+	if path.Base(rel) != "execute.go" {
+		return out
+	}
+	for _, imp := range imports {
+		switch imp {
+		case "database/sql", "net/http", "github.com/lib/pq", "github.com/jackc/pgx/v5":
+			out = append(out, Violation{Rule: "execute-imports-io", Path: rel, Detail: imp})
+		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "execute_test.go")); errors.Is(err, fs.ErrNotExist) {
+		out = append(out, Violation{Rule: "service-slice-without-test", Path: path.Dir(rel)})
 	}
 	return out
 }

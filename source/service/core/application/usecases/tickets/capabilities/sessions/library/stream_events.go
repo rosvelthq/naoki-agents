@@ -33,10 +33,16 @@ const (
 	EventSessionSummaryUpdated
 	EventKeepalive
 	EventInboundInjected
+	EventMessageCommitted
+	EventTurnEnded
+	EventStreamEnd
 )
 
 type StreamEvent struct {
 	Kind                  EventKind
+	TurnID                string
+	MessageID             string
+	Position              int64
 	Delta                 string
 	ToolCallStarted       ToolCallStartedPayload
 	ToolCallFinished      ToolCallFinishedPayload
@@ -48,6 +54,7 @@ type StreamEvent struct {
 	EnvironmentSleeping   EnvironmentSleepingPayload
 	SessionSummaryUpdated SessionSummaryPayload
 	InboundInjected       InboundInjectedPayload
+	TurnEnded             TurnEndedPayload
 }
 
 type InboundInjectedPayload struct {
@@ -58,9 +65,10 @@ type InboundInjectedPayload struct {
 }
 
 type ToolCallStartedPayload struct {
-	CallID string
-	Name   string
-	Args   json.RawMessage
+	CallID  string
+	Name    string
+	Args    json.RawMessage
+	Preview string
 }
 
 type ToolCallFinishedPayload struct {
@@ -83,6 +91,11 @@ type DonePayload struct {
 type ErrorPayload struct {
 	Code    string
 	Message string
+}
+
+type TurnEndedPayload struct {
+	Status     string
+	StopReason string
 }
 
 type EnvironmentPayload struct {

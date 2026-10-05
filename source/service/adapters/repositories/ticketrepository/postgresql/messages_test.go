@@ -2,220 +2,299 @@ package postgresql_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
-	"github.com/DATA-DOG/go-sqlmock"
-	"github.com/lib/pq"
-
 	repo "naokiagents/service/adapters/repositories/ticketrepository/postgresql"
-	currentorganization "naokiagents/service/core/application/services/currentorganization"
+	"naokiagents/service/core/application/services/currentorganization"
 	"naokiagents/service/core/domain/ticket"
-	pg "naokiagents/service/infrastructure/postgresql"
+	"naokiagents/services/conversations"
 )
 
-func TestCreateMessage_PersistsParentAndAgent(t *testing.T) {
-	db, mock, err := sqlmock.New()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-
-	r := repo.NewRepository(pg.New(db), currentorganization.New(testOrgID))
+func TestCreateMessageDelegatesOneAssistantRowAndPreservesID(t *testing.T) {
+	now := time.Date(2026, time.July, 15, 12, 0, 0, 0, time.UTC)
 	parentID := "parent-1"
 	agentID := "agent-1"
-	now := time.Date(2026, 7, 15, 12, 0, 0, 0, time.UTC)
-
-	// No tool_calls → single insert on Conn (no BeginTx).
-	mock.ExpectQuery(`INSERT INTO thr_messages`).
-		WithArgs(testOrgID, "th-1", parentID, nil, agentID, "AGENT", "hello from agent", "assistant", nil, nil, nil, "LOOP", nil, false, nil).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "created_at"}).AddRow("msg-1", now))
-
+	fake := &fakeConversations{
+		tail: func(_ context.Context, q conversations.Tail) ([]conversations.Message, error) {
+			if q.MaxRows != 1000 {
+				t.Fatalf("MaxRows = %d", q.MaxRows)
+			}
+			return nil, nil
+		},
+		append: func(_ context.Context, cmd conversations.Append) ([]conversations.Message, error) {
+			if cmd.OrganizationID != testOrgID || cmd.ThreadID != "th-1" || cmd.Queue || len(cmd.Messages) != 1 {
+				t.Fatalf("Append command = %#v", cmd)
+			}
+			message := cmd.Messages[0]
+			if message.ID != "msg-1" || message.Type != conversations.TypeAssistant || message.ParentMessageID == nil || *message.ParentMessageID != parentID || message.TurnID == nil || *message.TurnID != parentID || message.AgentID == nil || *message.AgentID != agentID {
+				t.Fatalf("new message = %#v", message)
+			}
+			var view conversations.AssistantView
+			var llm conversations.AssistantLLM
+			if err := message.Payload.DecodeView(&view); err != nil {
+				t.Fatal(err)
+			}
+			if err := message.Payload.DecodeLLM(&llm); err != nil {
+				t.Fatal(err)
+			}
+			if len(view.Calls) != 2 || view.Calls[0].Name != "first" || view.Calls[1].Name != "second" || len(llm.Calls) != 2 {
+				t.Fatalf("assistant payload = view %#v llm %#v", view, llm)
+			}
+			return []conversations.Message{{ID: message.ID, CreatedAt: now}}, nil
+		},
+	}
+	r := repo.NewRepository(nil, currentorganization.New(testOrgID), fake)
 	id, createdAt, err := r.CreateMessage(context.Background(), ticket.Message{
-		ThreadID:        "th-1",
-		ParentMessageID: &parentID,
-		AgentID:         &agentID,
-		Author:          ticket.AuthorAgent,
-		Kind:            ticket.MessageKindAssistant,
-		Message:         "hello from agent",
-		Significance:    ticket.SignificanceLoop,
+		ID: "msg-1", ThreadID: "th-1", ParentMessageID: &parentID, AgentID: &agentID,
+		Author: ticket.AuthorAgent, Kind: ticket.MessageKindAssistant, Message: "hello",
+		ToolCalls: []ticket.MessageToolCall{
+			{ToolCallID: "call-1", Name: "first", Arguments: `{"n":1}`, HumanPreview: "one", Position: 0},
+			{ToolCallID: "call-2", Name: "second", Arguments: `{"n":2}`, HumanPreview: "two", Position: 1},
+		},
 	})
 	if err != nil {
-		t.Fatalf("CreateMessage: %v", err)
+		t.Fatal(err)
 	}
-	if id != "msg-1" {
-		t.Fatalf("id = %q", id)
-	}
-	if !createdAt.Equal(now) {
-		t.Fatalf("createdAt = %v", createdAt)
-	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Errorf("unmet: %v", err)
+	if id != "msg-1" || !createdAt.Equal(now) {
+		t.Fatalf("id = %q, createdAt = %v", id, createdAt)
 	}
 }
 
-func TestCreateMessage_WithToolCalls_UsesLocalTx(t *testing.T) {
-	db, mock, err := sqlmock.New()
-	if err != nil {
+func TestCreateMessageUsesLatestPublishedUserAsTurn(t *testing.T) {
+	position := int64(3)
+	fake := &fakeConversations{
+		tail: func(context.Context, conversations.Tail) ([]conversations.Message, error) {
+			return []conversations.Message{
+				{ID: "old-user", Type: conversations.TypeUser, Position: &position},
+				{ID: "assistant", Type: conversations.TypeAssistant, Position: &position},
+			}, nil
+		},
+		append: func(_ context.Context, cmd conversations.Append) ([]conversations.Message, error) {
+			if cmd.Messages[0].TurnID == nil || *cmd.Messages[0].TurnID != "old-user" {
+				t.Fatalf("TurnID = %v", cmd.Messages[0].TurnID)
+			}
+			return []conversations.Message{{ID: "generated"}}, nil
+		},
+	}
+	r := repo.NewRepository(nil, currentorganization.New(testOrgID), fake)
+	if _, _, err := r.CreateMessage(context.Background(), ticket.Message{ThreadID: "th-1", Author: ticket.AuthorAgent, Kind: ticket.MessageKindAssistant}); err != nil {
 		t.Fatal(err)
-	}
-	defer db.Close()
-
-	r := repo.NewRepository(pg.New(db), currentorganization.New(testOrgID))
-	now := time.Date(2026, 7, 15, 12, 0, 0, 0, time.UTC)
-
-	mock.ExpectBegin()
-	mock.ExpectQuery(`INSERT INTO thr_messages`).
-		WithArgs(testOrgID, "th-1", nil, nil, nil, "AGENT", "", "assistant", nil, nil, nil, "TURN", nil, false, nil).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "created_at"}).AddRow("msg-2", now))
-	mock.ExpectExec(`INSERT INTO thr_message_tool_calls`).
-		WithArgs(testOrgID, "msg-2", "c1", "naoki_get_ticket", `{"ticket_id":"t"}`, "naoki_get_ticket", 0, "").
-		WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectCommit()
-
-	id, _, err := r.CreateMessage(context.Background(), ticket.Message{
-		ThreadID: "th-1",
-		Author:   ticket.AuthorAgent,
-		Kind:     ticket.MessageKindAssistant,
-		Message:  "",
-		ToolCalls: []ticket.MessageToolCall{{
-			ToolCallID:   "c1",
-			Name:         "naoki_get_ticket",
-			Arguments:    `{"ticket_id":"t"}`,
-			HumanPreview: "naoki_get_ticket",
-			Position:     0,
-		}},
-	})
-	if err != nil {
-		t.Fatalf("CreateMessage: %v", err)
-	}
-	if id != "msg-2" {
-		t.Fatalf("id = %q", id)
-	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Errorf("unmet: %v", err)
 	}
 }
 
-func TestCreateMessage_WithToolCalls_SanitizesInvalidUTF8(t *testing.T) {
-	db, mock, err := sqlmock.New()
+func TestListMessagesSlicesLegacyProjectionAndPlacesQueuedLast(t *testing.T) {
+	position1, position2, position3 := int64(1), int64(2), int64(3)
+	userPayload, _ := conversations.NewPayload(conversations.UserView{Text: "first"}, nil)
+	modePayload, _ := conversations.NewPayload(conversations.EventView{Kind: conversations.EventModeChanged, Mode: "plan"}, nil)
+	assistantPayload, _ := conversations.NewPayload(conversations.AssistantView{Text: "second"}, nil)
+	queuedPayload, _ := conversations.NewPayload(conversations.UserView{Text: "queued"}, nil)
+	accountID := "account-1"
+	fake := &fakeConversations{
+		getThread: func(context.Context, conversations.GetThread) (conversations.Thread, error) {
+			return conversations.Thread{Type: conversations.ThreadAssistant}, nil
+		},
+		list: func(context.Context, conversations.List) (conversations.Page, error) {
+			return conversations.Page{Messages: []conversations.Message{
+				{ID: "user", Type: conversations.TypeUser, Position: &position1, AccountID: &accountID, Payload: userPayload},
+				{ID: "mode", Type: conversations.TypeEvent, Position: &position2, Payload: modePayload},
+				{ID: "assistant", Type: conversations.TypeAssistant, Position: &position3, Payload: assistantPayload},
+			}}, nil
+		},
+		queued: func(context.Context, conversations.Queued) ([]conversations.Message, error) {
+			return []conversations.Message{{ID: "queued", Type: conversations.TypeUser, AccountID: &accountID, Payload: queuedPayload}}, nil
+		},
+	}
+	r := repo.NewRepository(nil, currentorganization.New(testOrgID), fake)
+	got, total, err := r.ListMessages(context.Background(), "th-1", 1, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
-
-	r := repo.NewRepository(pg.New(db), currentorganization.New(testOrgID))
-	now := time.Date(2026, 7, 15, 12, 0, 0, 0, time.UTC)
-	bad := string([]byte{0xc3, 0xe2})
-	sanitized := "\uFFFD"
-
-	mock.ExpectBegin()
-	mock.ExpectQuery(`INSERT INTO thr_messages`).
-		WithArgs(testOrgID, "th-1", nil, nil, nil, "AGENT", "", "assistant", nil, nil, nil, "TURN", nil, false, nil).
-		WillReturnRows(sqlmock.NewRows([]string{"id", "created_at"}).AddRow("msg-utf8", now))
-	mock.ExpectExec(`INSERT INTO thr_message_tool_calls`).
-		WithArgs(testOrgID, "msg-utf8", "c1", "shell_run", `{"cmd":"`+sanitized+`"}`, sanitized, 0, sanitized).
-		WillReturnResult(sqlmock.NewResult(0, 1))
-	mock.ExpectCommit()
-
-	id, _, err := r.CreateMessage(context.Background(), ticket.Message{
-		ThreadID: "th-1",
-		Author:   ticket.AuthorAgent,
-		Kind:     ticket.MessageKindAssistant,
-		Message:  "",
-		ToolCalls: []ticket.MessageToolCall{{
-			ToolCallID:       "c1",
-			Name:             "shell_run",
-			Arguments:        `{"cmd":"` + bad + `"}`,
-			HumanPreview:     bad,
-			Position:         0,
-			ThoughtSignature: bad,
-		}},
-	})
+	if total != 3 || len(got) != 1 || got[0].ID != "assistant" {
+		t.Fatalf("total = %d, messages = %#v", total, got)
+	}
+	all, _, err := r.ListMessages(context.Background(), "th-1", 0, 10)
 	if err != nil {
-		t.Fatalf("CreateMessage: %v", err)
+		t.Fatal(err)
 	}
-	if id != "msg-utf8" {
-		t.Fatalf("id = %q", id)
-	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Errorf("unmet: %v", err)
+	if len(all) != 3 || all[2].ID != "queued" || all[2].PublishedAt != nil {
+		t.Fatalf("messages = %#v", all)
 	}
 }
 
-func TestListMessages_ReadsParentAndAgent(t *testing.T) {
-	db, mock, err := sqlmock.New()
-	if err != nil {
+func TestEditAndDeleteUseAccountFromStoredMessage(t *testing.T) {
+	accountID := "account-1"
+	row := conversations.Message{ID: "message-1", Type: conversations.TypeUser, AccountID: &accountID}
+	editCalls, deleteCalls := 0, 0
+	fake := &fakeConversations{
+		getMessage: func(_ context.Context, q conversations.GetMessage) (conversations.Message, error) {
+			if q.ThreadID != "" || q.OrganizationID != testOrgID {
+				t.Fatalf("GetMessage query = %#v", q)
+			}
+			return row, nil
+		},
+		editUserMessage: func(_ context.Context, cmd conversations.EditUserMessage) (conversations.Message, error) {
+			editCalls++
+			if cmd.AccountID != accountID || cmd.Text != "updated" {
+				t.Fatalf("EditUserMessage command = %#v", cmd)
+			}
+			return row, nil
+		},
+		deleteUserMessage: func(_ context.Context, cmd conversations.DeleteUserMessage) error {
+			deleteCalls++
+			if cmd.AccountID != accountID {
+				t.Fatalf("DeleteUserMessage command = %#v", cmd)
+			}
+			return nil
+		},
+	}
+	r := repo.NewRepository(nil, currentorganization.New(testOrgID), fake)
+	if err := r.UpdateUserMessageContent(context.Background(), "message-1", "updated"); err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
-
-	r := repo.NewRepository(pg.New(db), currentorganization.New(testOrgID))
-	now := time.Date(2026, 7, 15, 12, 0, 0, 0, time.UTC)
-	parentID := "parent-1"
-	agentID := "agent-1"
-
-	mock.ExpectQuery(`SELECT id, organization_id, thread_id, parent_message_id`).
-		WithArgs(testOrgID, "th-1", 0, 20).
-		WillReturnRows(sqlmock.NewRows([]string{
-			"id", "organization_id", "thread_id", "parent_message_id", "account_id", "agent_id",
-			"author", "message", "kind", "llm_content", "tool_call_id", "tool_name", "significance", "created_at", "published_at", "total",
-		}).AddRow("msg-1", testOrgID, "th-1", parentID, nil, agentID, "AGENT", "hi", "assistant", nil, nil, nil, "LOOP", now, now, 1))
-	mock.ExpectQuery(`SELECT message_id, tool_call_id, name, arguments, human_preview, position, thought_signature`).
-		WithArgs(testOrgID, pq.Array([]string{"msg-1"})).
-		WillReturnRows(sqlmock.NewRows([]string{
-			"message_id", "tool_call_id", "name", "arguments", "human_preview", "position", "thought_signature",
-		}))
-
-	items, total, err := r.ListMessages(context.Background(), "th-1", 0, 20)
-	if err != nil {
-		t.Fatalf("ListMessages: %v", err)
+	if err := r.DeleteUserMessage(context.Background(), "message-1"); err != nil {
+		t.Fatal(err)
 	}
-	if total != 1 || len(items) != 1 {
-		t.Fatalf("total=%d len=%d", total, len(items))
-	}
-	got := items[0]
-	if got.ParentMessageID == nil || *got.ParentMessageID != parentID {
-		t.Fatalf("ParentMessageID = %v", got.ParentMessageID)
-	}
-	if got.AgentID == nil || *got.AgentID != agentID {
-		t.Fatalf("AgentID = %v", got.AgentID)
-	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Errorf("unmet: %v", err)
+	if editCalls != 1 || deleteCalls != 1 {
+		t.Fatalf("edit calls = %d, delete calls = %d", editCalls, deleteCalls)
 	}
 }
 
-func TestGetMessageByID_Found(t *testing.T) {
-	db, mock, err := sqlmock.New()
-	if err != nil {
+// The heartbeat must work from any replica: a repository that never acquired
+// the lease (another process did) still touches it by id alone.
+func TestTouchAgenticLeaseNeedsOnlyTheLeaseID(t *testing.T) {
+	var calls []conversations.TouchLease
+	fake := &fakeConversations{touchLease: func(_ context.Context, cmd conversations.TouchLease) error {
+		calls = append(calls, cmd)
+		return nil
+	}}
+	r := repo.NewRepository(nil, currentorganization.New(testOrgID), fake)
+	if err := r.TouchAgenticSendLease(context.Background(), "thread-1", "lease-1"); err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	if len(calls) != 1 || calls[0].LeaseID != "lease-1" || calls[0].ThreadID != "thread-1" || calls[0].Kind != conversations.LeaseAgentic || calls[0].OrganizationID != testOrgID {
+		t.Fatalf("TouchLease calls = %#v", calls)
+	}
+	lost := &fakeConversations{touchLease: func(context.Context, conversations.TouchLease) error { return conversations.ErrLeaseLost }}
+	if err := repo.NewRepository(nil, currentorganization.New(testOrgID), lost).TouchAgenticSendLease(context.Background(), "thread-1", "lease-1"); !errors.Is(err, conversations.ErrLeaseLost) {
+		t.Fatalf("a lost lease must surface ErrLeaseLost, got %v", err)
+	}
+}
 
-	r := repo.NewRepository(pg.New(db), currentorganization.New(testOrgID))
-	now := time.Date(2026, 7, 15, 12, 0, 0, 0, time.UTC)
+type fakeConversations struct {
+	getThread         func(context.Context, conversations.GetThread) (conversations.Thread, error)
+	append            func(context.Context, conversations.Append) ([]conversations.Message, error)
+	list              func(context.Context, conversations.List) (conversations.Page, error)
+	tail              func(context.Context, conversations.Tail) ([]conversations.Message, error)
+	queued            func(context.Context, conversations.Queued) ([]conversations.Message, error)
+	getMessage        func(context.Context, conversations.GetMessage) (conversations.Message, error)
+	editUserMessage   func(context.Context, conversations.EditUserMessage) (conversations.Message, error)
+	deleteUserMessage func(context.Context, conversations.DeleteUserMessage) error
+	acquireLease      func(context.Context, conversations.AcquireLease) (conversations.Lease, error)
+	touchLease        func(context.Context, conversations.TouchLease) error
+}
 
-	mock.ExpectQuery(`SELECT id, organization_id, thread_id, parent_message_id`).
-		WithArgs(testOrgID, "msg-1").
-		WillReturnRows(sqlmock.NewRows([]string{
-			"id", "organization_id", "thread_id", "parent_message_id", "account_id", "agent_id",
-			"author", "message", "kind", "llm_content", "tool_call_id", "tool_name", "significance", "created_at", "published_at",
-		}).AddRow("msg-1", testOrgID, "th-1", nil, "acc-1", nil, "USER", "hi", "prose", nil, nil, nil, "TURN", now, now))
-	mock.ExpectQuery(`SELECT message_id, tool_call_id, name, arguments, human_preview, position, thought_signature`).
-		WithArgs(testOrgID, pq.Array([]string{"msg-1"})).
-		WillReturnRows(sqlmock.NewRows([]string{
-			"message_id", "tool_call_id", "name", "arguments", "human_preview", "position", "thought_signature",
-		}))
-
-	got, err := r.GetMessageByID(context.Background(), "msg-1")
+func (*fakeConversations) CreateThread(context.Context, conversations.CreateThread) (conversations.Thread, error) {
+	return conversations.Thread{}, nil
+}
+func (f *fakeConversations) GetThread(ctx context.Context, q conversations.GetThread) (conversations.Thread, error) {
+	if f.getThread != nil {
+		return f.getThread(ctx, q)
+	}
+	return conversations.Thread{}, nil
+}
+func (*fakeConversations) ListThreads(context.Context, conversations.ListThreads) ([]conversations.Thread, error) {
+	return nil, nil
+}
+func (*fakeConversations) UpdateThread(context.Context, conversations.UpdateThread) (conversations.Thread, error) {
+	return conversations.Thread{}, nil
+}
+func (*fakeConversations) ForkThread(context.Context, conversations.ForkThread) (conversations.Thread, error) {
+	return conversations.Thread{}, nil
+}
+func (f *fakeConversations) Append(ctx context.Context, cmd conversations.Append) ([]conversations.Message, error) {
+	if f.append != nil {
+		return f.append(ctx, cmd)
+	}
+	return nil, nil
+}
+func (*fakeConversations) Publish(context.Context, conversations.Publish) ([]conversations.Message, error) {
+	return nil, nil
+}
+func (f *fakeConversations) List(ctx context.Context, q conversations.List) (conversations.Page, error) {
+	if f.list != nil {
+		return f.list(ctx, q)
+	}
+	return conversations.Page{}, nil
+}
+func (f *fakeConversations) Tail(ctx context.Context, q conversations.Tail) ([]conversations.Message, error) {
+	if f.tail != nil {
+		return f.tail(ctx, q)
+	}
+	return nil, nil
+}
+func (f *fakeConversations) ThreadState(ctx context.Context, q conversations.GetThread) (conversations.ThreadState, error) {
+	// Same rule as the service: the open turn is the newest published user
+	// row. Derived from the tail each test already configures.
+	if f.tail == nil {
+		return conversations.ThreadState{}, nil
+	}
+	rows, err := f.tail(ctx, conversations.Tail{OrganizationID: q.OrganizationID, ThreadID: q.ThreadID, MaxRows: 1000})
 	if err != nil {
-		t.Fatalf("GetMessageByID: %v", err)
+		return conversations.ThreadState{}, err
 	}
-	if got == nil || got.ID != "msg-1" || got.AccountID == nil || *got.AccountID != "acc-1" {
-		t.Fatalf("got = %+v", got)
+	for i := len(rows) - 1; i >= 0; i-- {
+		if rows[i].Position != nil && rows[i].Type == conversations.TypeUser {
+			return conversations.ThreadState{OpenTurnID: rows[i].ID}, nil
+		}
 	}
-	if err := mock.ExpectationsWereMet(); err != nil {
-		t.Errorf("unmet: %v", err)
+	return conversations.ThreadState{}, nil
+}
+func (f *fakeConversations) Queued(ctx context.Context, q conversations.Queued) ([]conversations.Message, error) {
+	if f.queued != nil {
+		return f.queued(ctx, q)
 	}
+	return nil, nil
+}
+func (f *fakeConversations) GetMessage(ctx context.Context, q conversations.GetMessage) (conversations.Message, error) {
+	if f.getMessage != nil {
+		return f.getMessage(ctx, q)
+	}
+	return conversations.Message{}, nil
+}
+func (*fakeConversations) ReplacePayload(context.Context, conversations.ReplacePayload) (conversations.Message, error) {
+	return conversations.Message{}, nil
+}
+func (f *fakeConversations) EditUserMessage(ctx context.Context, cmd conversations.EditUserMessage) (conversations.Message, error) {
+	if f.editUserMessage != nil {
+		return f.editUserMessage(ctx, cmd)
+	}
+	return conversations.Message{}, nil
+}
+func (f *fakeConversations) DeleteUserMessage(ctx context.Context, cmd conversations.DeleteUserMessage) error {
+	if f.deleteUserMessage != nil {
+		return f.deleteUserMessage(ctx, cmd)
+	}
+	return nil
+}
+func (*fakeConversations) Redact(context.Context, conversations.Redact) (int, error) {
+	return 0, nil
+}
+
+func (f *fakeConversations) AcquireLease(ctx context.Context, cmd conversations.AcquireLease) (conversations.Lease, error) {
+	if f.acquireLease != nil {
+		return f.acquireLease(ctx, cmd)
+	}
+	return conversations.Lease{}, nil
+}
+func (f *fakeConversations) TouchLease(ctx context.Context, cmd conversations.TouchLease) error {
+	if f.touchLease != nil {
+		return f.touchLease(ctx, cmd)
+	}
+	return nil
+}
+
+func (*fakeConversations) ReleaseLease(context.Context, conversations.ReleaseLease) error {
+	return nil
 }

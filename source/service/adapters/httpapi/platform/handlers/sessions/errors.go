@@ -37,6 +37,7 @@ type SessionDTO struct {
 
 type MessageDTO struct {
 	ID          string                 `json:"id"`
+	AccountID   *string                `json:"accountId,omitempty"`
 	Author      string                 `json:"author"`
 	Message     string                 `json:"message"`
 	Kind        string                 `json:"kind,omitempty"`

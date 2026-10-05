@@ -33,8 +33,9 @@ type AgenticAgentTurnEvents struct {
 	// Meta carries tool_name / ToHuman previews from the live tool registry.
 	OnConversationAppend func(ctx context.Context, msg output.LLMMessage, meta MessageAppendMeta) error
 	OnContentDelta       func(ctx context.Context, delta string)
-	OnToolCallStarted    func(ctx context.Context, callID, name string, args []byte)
+	OnToolCallStarted    func(ctx context.Context, callID, name string, args []byte, preview string)
 	OnToolCallFinished   func(ctx context.Context, callID, status, preview string)
+	ShouldStop           func(ctx context.Context) (bool, error)
 }
 
 type AgenticAgentTurnResult struct {

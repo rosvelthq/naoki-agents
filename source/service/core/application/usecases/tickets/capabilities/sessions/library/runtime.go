@@ -11,16 +11,20 @@ import (
 
 	"naokiagents/service/core/application/interfaces"
 	envshared "naokiagents/service/core/application/library/environments"
-	"naokiagents/service/core/application/library/threadwindow"
+	"naokiagents/service/core/application/library/messageid"
+	"naokiagents/service/core/application/library/threadprompt"
+	"naokiagents/service/core/application/library/threadturn"
 	domainenvironment "naokiagents/service/core/domain/environment"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/services/conversations"
 )
 
 // Runtime holds explicit port deps shared by session send and answer.
 // Constructed by each leaf UseCase; not DI-registered.
 type Runtime struct {
 	Tickets           output.TicketRepository
+	Conversations     ConversationHistory
 	TicketMembers     output.TicketMemberRepository
 	SessionState      output.SessionStateRepository
 	Trackers          output.TicketTrackerRepository
@@ -36,6 +40,10 @@ type Runtime struct {
 	EnvironmentDomain string
 	PublicBaseURL     string
 }
+
+// ConversationHistory is the turn's port onto the conversation (see
+// interfaces.ConversationHistory).
+type ConversationHistory = interfaces.ConversationHistory
 
 // TurnInput is the identity + lease context for a streamed session turn.
 type TurnInput struct {
@@ -57,6 +65,7 @@ type PreparedRun struct {
 	// PreclaimedInbound was claimed+published before PrepareRun so history/UI
 	// order stays enqueue-before-new-send. RunSessionTurn only emits SSE for these.
 	PreclaimedInbound []ticket.SessionInbound
+	InitialCommitted  []conversations.Message
 }
 
 // LoadSession prepares a ticket's session for a write turn (send / answer),
@@ -74,7 +83,7 @@ func (r Runtime) LoadSession(ctx context.Context, accountID, ticketID string) (*
 	return tk, state, nil
 }
 
-func (r Runtime) PrepareRun(ctx context.Context, accountID, content, model string, attachmentIDs []string, tk *ticket.Ticket, state *ticket.SessionState) (PreparedRun, error) {
+func (r Runtime) PrepareRun(ctx context.Context, accountID, content, model string, attachmentIDs []string, clientMessageID string, tk *ticket.Ticket, state *ticket.SessionState) (PreparedRun, error) {
 	text := strings.TrimSpace(content)
 	if text == "" && len(attachmentIDs) == 0 {
 		return PreparedRun{}, fmt.Errorf("encode user prose: empty")
@@ -94,6 +103,7 @@ func (r Runtime) PrepareRun(ctx context.Context, accountID, content, model strin
 		return PreparedRun{}, err
 	}
 	userMsg.ThreadID = *state.ChatThreadID
+	userMsg.ID = clientMessageID
 	userMsg.AccountID = &accountID
 	var createdID string
 	var createdAt time.Time
@@ -117,11 +127,26 @@ func (r Runtime) PrepareRun(ctx context.Context, accountID, content, model strin
 		userMsg.CreatedAt = createdAt
 		r.PublishMessage(ctx, tk.ID, userMsg)
 	}
-	return r.PrepareHistory(ctx, model, tk, state)
+	prepared, err := r.PrepareHistory(ctx, model, tk, state)
+	if err != nil {
+		return PreparedRun{}, err
+	}
+	row, err := r.Conversations.GetMessage(ctx, conversations.GetMessage{
+		OrganizationID: tk.OrganizationID,
+		ThreadID:       *state.ChatThreadID,
+		MessageID:      createdID,
+	})
+	if err != nil {
+		return PreparedRun{}, err
+	}
+	prepared.InitialCommitted = []conversations.Message{row}
+	return prepared, nil
 }
 
 func (r Runtime) PrepareHistory(ctx context.Context, model string, tk *ticket.Ticket, state *ticket.SessionState) (PreparedRun, error) {
-	rows, err := threadwindow.Tail(ctx, r.Tickets, *state.ChatThreadID, r.MaxMessages)
+	rows, err := r.Conversations.Tail(ctx, conversations.Tail{
+		OrganizationID: tk.OrganizationID, ThreadID: *state.ChatThreadID, MaxRows: r.MaxMessages,
+	})
 	if err != nil {
 		return PreparedRun{}, err
 	}
@@ -130,7 +155,7 @@ func (r Runtime) PrepareHistory(ctx context.Context, model string, tk *ticket.Ti
 		if herr != nil {
 			return PreparedRun{}, herr
 		}
-		rows = FilterOutMessageIDs(rows, hidden)
+		rows = FilterOutConversationRows(rows, hidden)
 	}
 	projectID := ""
 	if r.Trackers != nil {
@@ -138,18 +163,21 @@ func (r Runtime) PrepareHistory(ctx context.Context, model string, tk *ticket.Ti
 			projectID = tr.ProjectID
 		}
 	}
-	history, err := MessagesToLLM(ctx, rows, r.Attachments, model)
+	historyRows, err := r.Conversations.BuildLLMHistory(ctx, rows, interfaces.HistoryOptions{Attachments: r.Attachments, Model: model})
 	if err != nil {
 		return PreparedRun{}, err
 	}
-	history = r.HealToolHistory(ctx, *state.ChatThreadID, rows, model, history)
-	history = TruncateByTokens(history, r.MaxHistoryTokens)
-	history = RepairToolHistory(history)
-	history = append([]output.LLMMessage{{Role: output.LLMRoleSystem, Content: r.SystemPrompt(ctx, projectID, tk.ID)}}, history...)
+	historyRows = TruncateByTokens(historyRows, r.MaxHistoryTokens)
+	promptState, err := threadprompt.Load(ctx, r.Conversations, tk.OrganizationID, *state.ChatThreadID, rows)
+	if err != nil {
+		return PreparedRun{}, err
+	}
+	systemPrompt := threadprompt.Apply(r.SystemPrompt(ctx, projectID, tk.ID), promptState)
+	historyRows = append([]output.LLMMessage{{Role: output.LLMRoleSystem, Content: systemPrompt}}, historyRows...)
 
 	return PreparedRun{
 		Model:        model,
-		History:      history,
+		History:      historyRows,
 		Ticket:       tk,
 		ProjectID:    projectID,
 		OrgID:        tk.OrganizationID,
@@ -236,6 +264,7 @@ const maxAfterTurnChains = 5
 
 func (r Runtime) RunSessionTurn(ctx context.Context, in TurnInput, leaseID string, prepared PreparedRun, events chan<- StreamEvent) {
 	defer close(events)
+	defer func() { events <- StreamEvent{Kind: EventStreamEnd} }()
 	defer func() {
 		_ = r.SessionState.ReleaseSendLease(context.Background(), in.TicketID, leaseID)
 	}()
@@ -255,15 +284,20 @@ func (r Runtime) RunSessionTurn(ctx context.Context, in TurnInput, leaseID strin
 	armGate(ctx)
 	defer func() { endGate() }()
 
-	emit := func(ev StreamEvent) {
-		events <- ev
+	var turnMu sync.RWMutex
+	currentTurnID := ""
+	setTurnID := func(id string) {
+		turnMu.Lock()
+		currentTurnID = id
+		turnMu.Unlock()
 	}
-	emit(StreamEvent{Kind: EventKeepalive})
-
-	// Inbound stranded before this turn is drained in send/answer (PreclaimedInbound).
-	// Do not claim pending rows here — mid-turn after_turn must wait for DONE.
-	if len(prepared.PreclaimedInbound) > 0 {
-		emitInboundInjected(emit, prepared.PreclaimedInbound)
+	emit := func(ev StreamEvent) {
+		if ev.Kind != EventStreamEnd && ev.TurnID == "" {
+			turnMu.RLock()
+			ev.TurnID = currentTurnID
+			turnMu.RUnlock()
+		}
+		events <- ev
 	}
 
 	// Keep SSE and the send lease alive for the whole turn (LLM waits + tools).
@@ -316,12 +350,31 @@ func (r Runtime) RunSessionTurn(ctx context.Context, in TurnInput, leaseID strin
 	}
 
 	for chain := 0; chain < maxAfterTurnChains; chain++ {
-		stopReason, err := r.runOneAgentTurn(ctx, in, &prepared, emit)
-		if err != nil {
-			emit(ErrorStreamEvent(err))
+		marker, markerErr := threadturn.Current(ctx, r.Conversations, prepared.OrgID, prepared.ChatThreadID)
+		if markerErr != nil {
+			emit(ErrorStreamEvent(markerErr))
 			return
 		}
-		if stopReason == "AWAITING_USER" || stopReason == "CANCELLED" {
+		setTurnID(marker.ID)
+		if chain == 0 {
+			emit(StreamEvent{Kind: EventKeepalive})
+			for _, row := range prepared.InitialCommitted {
+				emitCommitted(emit, row)
+			}
+			// Inbound stranded before this turn is drained in send/answer (PreclaimedInbound).
+			// Do not claim pending rows here — mid-turn after_turn must wait for DONE.
+			if len(prepared.PreclaimedInbound) > 0 {
+				emitInboundInjected(emit, prepared.PreclaimedInbound)
+			}
+		}
+		stopReason, err := r.runOneAgentTurn(ctx, in, &prepared, marker, emit)
+		if err != nil {
+			emit(ErrorStreamEvent(err))
+			r.finishTurn(context.WithoutCancel(ctx), prepared, marker, stopReason, true, emit)
+			return
+		}
+		r.finishTurn(context.WithoutCancel(ctx), prepared, marker, stopReason, false, emit)
+		if stopReason == "AWAITING_USER" || stopReason == "CANCELLED" || stopReason == "INTERRUPTED" {
 			// Interrupt / HITL: leave after_turn pending for the user to edit or resume.
 			return
 		}
@@ -375,6 +428,7 @@ func (r Runtime) runOneAgentTurn(
 	ctx context.Context,
 	in TurnInput,
 	prepared *PreparedRun,
+	marker threadturn.Marker,
 	emit func(StreamEvent),
 ) (stopReason string, err error) {
 	claimed, claimErr := r.SessionState.ClaimInboundPending(ctx, in.TicketID, ticket.SessionInboundNextIteration)
@@ -393,6 +447,41 @@ func (r Runtime) runOneAgentTurn(
 	var streamedContent strings.Builder
 	journal := &ToolRoundJournal{}
 	var appendMeta interfaces.MessageAppendMeta
+	activeResponseID := ""
+	var messageIDErr error
+	var assistantIDs []string
+	toolPersistIDs := make(map[string][]string)
+	toolFinishedIDs := make(map[string][]string)
+	newMessageID := func() string {
+		if messageIDErr != nil {
+			return ""
+		}
+		id, err := messageid.New()
+		if err != nil {
+			messageIDErr = err
+			return ""
+		}
+		return id
+	}
+	ensureResponseID := func() string {
+		if activeResponseID == "" {
+			activeResponseID = newMessageID()
+		}
+		return activeResponseID
+	}
+	popID := func(ids map[string][]string, key string) string {
+		queue := ids[key]
+		if len(queue) == 0 {
+			return ""
+		}
+		id := queue[0]
+		if len(queue) == 1 {
+			delete(ids, key)
+		} else {
+			ids[key] = queue[1:]
+		}
+		return id
+	}
 	persistLLM := func(msg output.LLMMessage) error {
 		if msg.Role == output.LLMRoleAssistant && strings.TrimSpace(msg.Content) == "" && streamedContent.Len() > 0 {
 			msg.Content = streamedContent.String()
@@ -413,6 +502,24 @@ func (r Runtime) runOneAgentTurn(
 			return err
 		}
 		row.ThreadID = prepared.ChatThreadID
+		switch {
+		case msg.Role == output.LLMRoleAssistant:
+			if len(assistantIDs) > 0 {
+				row.ID = assistantIDs[0]
+				assistantIDs = assistantIDs[1:]
+			} else {
+				row.ID = newMessageID()
+			}
+		case strings.HasPrefix(string(msg.Role), "tool:"):
+			callID := strings.TrimPrefix(string(msg.Role), "tool:")
+			row.ID = popID(toolPersistIDs, callID)
+			if row.ID == "" {
+				row.ID = newMessageID()
+			}
+		}
+		if messageIDErr != nil {
+			return messageIDErr
+		}
 		id, at, err := r.Tickets.CreateMessage(context.Background(), row)
 		if err != nil {
 			return err
@@ -420,6 +527,13 @@ func (r Runtime) runOneAgentTurn(
 		row.ID = id
 		row.CreatedAt = at
 		r.PublishMessage(context.Background(), prepared.Ticket.ID, row)
+		stored, err := r.Conversations.GetMessage(context.Background(), conversations.GetMessage{
+			OrganizationID: prepared.OrgID, ThreadID: prepared.ChatThreadID, MessageID: id,
+		})
+		if err != nil {
+			return err
+		}
+		emitCommitted(emit, stored)
 		// Mirror DB append so after_turn chaining can skip full PrepareHistory.
 		prepared.History = append(prepared.History, msg)
 		return nil
@@ -469,7 +583,17 @@ func (r Runtime) runOneAgentTurn(
 					msg.Content = streamedContent.String()
 				}
 				if msg.Role == output.LLMRoleAssistant {
+					assistantIDs = append(assistantIDs, ensureResponseID())
+					activeResponseID = ""
 					streamedContent.Reset()
+				} else if strings.HasPrefix(string(msg.Role), "tool:") {
+					callID := strings.TrimPrefix(string(msg.Role), "tool:")
+					id := newMessageID()
+					toolPersistIDs[callID] = append(toolPersistIDs[callID], id)
+					toolFinishedIDs[callID] = append(toolFinishedIDs[callID], id)
+				}
+				if messageIDErr != nil {
+					return messageIDErr
 				}
 				return flushJournal(journal.Push(msg))
 			},
@@ -478,21 +602,24 @@ func (r Runtime) runOneAgentTurn(
 					return
 				}
 				streamedContent.WriteString(delta)
-				emit(StreamEvent{Kind: EventTextDelta, Delta: delta})
+				emit(StreamEvent{Kind: EventTextDelta, MessageID: ensureResponseID(), Delta: delta})
 			},
-			OnToolCallStarted: func(_ context.Context, callID, name string, args []byte) {
+			OnToolCallStarted: func(_ context.Context, callID, name string, args []byte, preview string) {
 				emit(StreamEvent{
-					Kind: EventToolCallStarted,
+					Kind:      EventToolCallStarted,
+					MessageID: ensureResponseID(),
 					ToolCallStarted: ToolCallStartedPayload{
-						CallID: callID,
-						Name:   name,
-						Args:   args,
+						CallID:  callID,
+						Name:    name,
+						Args:    args,
+						Preview: preview,
 					},
 				})
 			},
 			OnToolCallFinished: func(_ context.Context, callID, status, preview string) {
 				emit(StreamEvent{
-					Kind: EventToolCallFinished,
+					Kind:      EventToolCallFinished,
+					MessageID: popID(toolFinishedIDs, callID),
 					ToolCallFinished: ToolCallFinishedPayload{
 						CallID:  callID,
 						Status:  status,
@@ -540,8 +667,12 @@ func (r Runtime) runOneAgentTurn(
 			OnKeepalive: func(context.Context) {
 				emit(StreamEvent{Kind: EventKeepalive})
 			},
+			ShouldStop: func(c context.Context) (bool, error) {
+				return threadturn.ShouldStop(c, r.Conversations, prepared.OrgID, prepared.ChatThreadID, marker.Position)
+			},
 		},
 	})
+	agentErr := err
 	if result.StopReason == "AWAITING_USER" {
 		if open := journal.TakeOpenAssistant(); len(open) > 0 {
 			if sealErr := flushJournal(open); sealErr != nil && err == nil {
@@ -554,11 +685,14 @@ func (r Runtime) runOneAgentTurn(
 		}
 	}
 	if err != nil {
-		return "", err
+		if agentErr != nil {
+			return "PROVIDER_ERROR", err
+		}
+		return "PERSISTENCE_ERROR", err
 	}
 
 	if err := r.SessionState.IncrementTurnCount(context.Background(), in.TicketID); err != nil {
-		return "", fmt.Errorf("increment turn count: %w", err)
+		return "PERSISTENCE_ERROR", fmt.Errorf("increment turn count: %w", err)
 	}
 	prepared.TurnCount++
 
@@ -582,49 +716,36 @@ func (r Runtime) runOneAgentTurn(
 	return result.StopReason, nil
 }
 
-// HealToolHistory persists any missing tool results so the thread stays
-// provider-valid for unattended turns (not only the in-memory prompt).
-// Inserts are timestamped to sort immediately after the incomplete assistant row.
-func (r Runtime) HealToolHistory(ctx context.Context, threadID string, rows []ticket.Message, model string, history []output.LLMMessage) []output.LLMMessage {
-	timed := make([]TimedLLMMessage, 0, len(rows))
-	for _, row := range rows {
-		msg, ok := DecodeMessage(row)
-		if !ok {
-			continue
-		}
-		timed = append(timed, TimedLLMMessage{Message: msg, CreatedAt: row.CreatedAt})
+func emitCommitted(emit func(StreamEvent), row conversations.Message) {
+	position := int64(0)
+	if row.Position != nil {
+		position = *row.Position
 	}
-	heals := PlanToolHistoryHeals(timed)
-	if len(heals) == 0 {
-		return RepairToolHistory(history)
-	}
-	for _, h := range heals {
-		row, err := EncodeLLMMessage(h.Message, EncodeHint{HumanBody: "ok"})
-		if err != nil {
-			continue
-		}
-		row.ThreadID = threadID
-		if !h.CreatedAt.IsZero() {
-			row.CreatedAt = h.CreatedAt
-		}
-		if id, at, err := r.Tickets.CreateMessage(ctx, row); err != nil {
-			continue
-		} else {
-			row.ID = id
-			row.CreatedAt = at
-			// ticketID unknown here — heal is thread-scoped; skip broadcast (rare path).
-			_ = row
-		}
-	}
-	reloaded, err := threadwindow.Tail(ctx, r.Tickets, threadID, r.MaxMessages)
+	emit(StreamEvent{Kind: EventMessageCommitted, MessageID: row.ID, Position: position})
+}
+
+func (r Runtime) finishTurn(
+	ctx context.Context,
+	prepared PreparedRun,
+	marker threadturn.Marker,
+	stopReason string,
+	failed bool,
+	emit func(StreamEvent),
+) {
+	status := threadturn.Status(stopReason, failed)
+	row, err := threadturn.End(ctx, r.Conversations, prepared.OrgID, prepared.ChatThreadID, marker, status, stopReason)
 	if err != nil {
-		return RepairToolHistory(history)
+		emit(ErrorStreamEvent(err))
+		return
 	}
-	rebuilt, err := MessagesToLLM(ctx, reloaded, r.Attachments, model)
-	if err != nil {
-		return RepairToolHistory(history)
-	}
-	return RepairToolHistory(rebuilt)
+	emitCommitted(emit, row)
+	emit(StreamEvent{
+		Kind: EventTurnEnded,
+		TurnEnded: TurnEndedPayload{
+			Status:     string(status),
+			StopReason: stopReason,
+		},
+	})
 }
 
 func ContainsID(ids []string, id string) bool {

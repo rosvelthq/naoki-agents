@@ -41,7 +41,7 @@ func newAnswerUC(
 		state = &testutil.MockSessionStateRepository{}
 	}
 	return answersession.NewUseCase(
-		tickets, members, state, nil, nil, nil, stubSessionAgent{}, stubLLM{}, nil, answersession.Options{},
+		tickets, &testutil.MockConversationHistory{}, members, state, nil, nil, nil, stubSessionAgent{}, stubLLM{}, nil, answersession.Options{},
 	)
 }
 
@@ -52,7 +52,7 @@ func TestNewUseCase_PanicsOnNilRequired(t *testing.T) {
 			t.Fatal("expected panic")
 		}
 	}()
-	_ = answersession.NewUseCase(nil, &testutil.MockTicketMemberRepository{}, &testutil.MockSessionStateRepository{}, nil, nil, nil, stubSessionAgent{}, stubLLM{}, nil, answersession.Options{})
+	_ = answersession.NewUseCase(nil, &testutil.MockConversationHistory{}, &testutil.MockTicketMemberRepository{}, &testutil.MockSessionStateRepository{}, nil, nil, nil, stubSessionAgent{}, stubLLM{}, nil, answersession.Options{})
 }
 
 func TestExecute_RejectsWhenNoPendingAsk(t *testing.T) {

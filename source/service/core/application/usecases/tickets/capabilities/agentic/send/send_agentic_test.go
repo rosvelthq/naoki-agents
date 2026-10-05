@@ -18,6 +18,7 @@ import (
 	"naokiagents/service/core/domain/tickettracker"
 	"naokiagents/service/core/domain/vcs"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/services/conversations"
 )
 
 type stubLLM struct{}
@@ -211,9 +212,28 @@ func newFixture(t *testing.T, ticketKind ticket.Kind) fixture {
 	agentTurn := &stubAgentTurn{done: make(chan struct{})}
 	broadcast := &capturedBroadcast{}
 	leases := &stubLease{}
+	position := int64(1)
+	conversationsPort := &testutil.MockConversationHistory{
+		StateFn: func(context.Context, conversations.GetThread) (conversations.ThreadState, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			for i := len(rows) - 1; i >= 0; i-- {
+				if rows[i].msg.Author == ticket.AuthorUser {
+					return conversations.ThreadState{OpenTurnID: rows[i].id}, nil
+				}
+			}
+			return conversations.ThreadState{}, nil
+		},
+		GetFn: func(_ context.Context, q conversations.GetMessage) (conversations.Message, error) {
+			return conversations.Message{ID: q.MessageID, Position: &position}, nil
+		},
+		AppendFn: func(_ context.Context, cmd conversations.Append) ([]conversations.Message, error) {
+			return []conversations.Message{{ID: "event-turn-ended", Position: &position, Type: cmd.Messages[0].Type}}, nil
+		},
+	}
 
 	uc := sendagentic.NewUseCase(
-		tickets, trackers, links, orgAgents, prompts.resolve, agentTurn, leases, broadcast, stubLLM{}, nil,
+		tickets, conversationsPort, trackers, links, orgAgents, prompts.resolve, agentTurn, leases, broadcast, stubLLM{}, nil,
 		sendagentic.Options{DefaultModel: "test-model"},
 	)
 	return fixture{uc: uc, agentTurn: agentTurn, prompts: prompts, broadcast: broadcast, tickets: tickets, leases: leases, rows: &rows, mu: &mu}
@@ -453,6 +473,7 @@ func TestExecute_RejectsOverQuota(t *testing.T) {
 	}
 	uc := sendagentic.NewUseCase(
 		&testutil.MockTicketRepository{},
+		&testutil.MockConversationHistory{},
 		&testutil.MockTicketTrackerRepository{},
 		&testutil.MockVCSRepositoryLinkRepository{},
 		&testutil.MockOrgAgentRepository{},

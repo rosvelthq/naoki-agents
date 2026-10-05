@@ -371,3 +371,64 @@ import _ "naokiagents/service/core/application/usecases/tickets/capabilities/tic
 		t.Errorf("caught %q", caught[0].Path)
 	}
 }
+
+// TestCollect_FindsServiceSliceRules gives each rule of a service's shape one
+// violating and one allowed case. They exist because the shape lived in prose
+// and two workers ignored it (conversations L6).
+func TestCollect_FindsServiceSliceRules(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	write(t, root, "source/services/talk/go.mod", "module naokiagents/services/talk\n\ngo 1.25.0\n")
+
+	// service-root-implementation: violating — the root reaches its own
+	// internal/ and the database.
+	write(t, root, "source/services/talk/talk.go", `package talk
+import (
+	_ "database/sql"
+	_ "naokiagents/services/talk/internal/store"
+)`)
+	// Allowed: a sibling implementation package may import both.
+	write(t, root, "source/services/talk/postgres/postgres.go", `package postgres
+import (
+	_ "database/sql"
+	_ "naokiagents/services/talk/internal/store"
+)`)
+
+	// execute-imports-io + service-slice-without-test: violating.
+	write(t, root, "source/services/talk/internal/messages/append/execute.go", `package append
+import _ "database/sql"`)
+	// Allowed: a slice whose policy depends only on its port, with its test,
+	// and its SQL in postgres.go.
+	write(t, root, "source/services/talk/internal/messages/tail/execute.go", `package tail
+import _ "context"`)
+	write(t, root, "source/services/talk/internal/messages/tail/execute_test.go", `package tail`)
+	write(t, root, "source/services/talk/internal/messages/tail/postgres.go", `package tail
+import _ "database/sql"`)
+	// Allowed: a query package has no execute.go and needs no slice test.
+	write(t, root, "source/services/talk/internal/messages/query.go", `package messages
+import _ "database/sql"`)
+
+	got, err := Collect(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	counts := map[string]int{}
+	for _, v := range got {
+		counts[v.Rule]++
+	}
+	want := map[string]int{
+		"service-root-implementation": 2,
+		"execute-imports-io":          1,
+		"service-slice-without-test":  1,
+	}
+	for rule, n := range want {
+		if counts[rule] != n {
+			t.Errorf("rule %s: got %d, want %d (all: %v)", rule, counts[rule], n, got)
+		}
+	}
+	for _, v := range got {
+		if _, ok := want[v.Rule]; !ok {
+			t.Errorf("unexpected violation: %v", v)
+		}
+	}
+}

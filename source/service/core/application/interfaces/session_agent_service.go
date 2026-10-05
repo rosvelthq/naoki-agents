@@ -38,7 +38,7 @@ type MessageAppendMeta struct {
 type SessionAgentTurnEvents struct {
 	OnConversationAppend    func(ctx context.Context, msg output.LLMMessage, meta MessageAppendMeta) error
 	OnContentDelta          func(ctx context.Context, delta string)
-	OnToolCallStarted       func(ctx context.Context, callID, name string, args []byte)
+	OnToolCallStarted       func(ctx context.Context, callID, name string, args []byte, preview string)
 	OnToolCallFinished      func(ctx context.Context, callID, status, preview string)
 	OnEnvironmentBooting    func(ctx context.Context, environmentID, ticketID, message string)
 	OnEnvironmentReady      func(ctx context.Context, environmentID string, endpoints []map[string]any)
@@ -47,6 +47,7 @@ type SessionAgentTurnEvents struct {
 	OnKeepalive             func(ctx context.Context)
 	// PullInboundMessages injects queued next_iteration user messages between loop iterations.
 	PullInboundMessages func(ctx context.Context) ([]output.LLMMessage, error)
+	ShouldStop          func(ctx context.Context) (bool, error)
 }
 
 // SessionAgentTurnResult is the terminal outcome of a session agent turn.

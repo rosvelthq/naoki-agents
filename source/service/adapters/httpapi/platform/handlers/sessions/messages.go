@@ -126,6 +126,7 @@ func (h *Handler) ListMessages(w http.ResponseWriter, r *http.Request) {
 		}
 		dto := MessageDTO{
 			ID:          m.ID,
+			AccountID:   m.AccountID,
 			Author:      string(m.Author),
 			Message:     m.Message,
 			Kind:        kind,

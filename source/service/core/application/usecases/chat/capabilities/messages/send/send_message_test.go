@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"naokiagents/service/core/application/interfaces"
+	agentloophistory "naokiagents/service/core/application/services/agentloop/history"
 	"testing"
 	"time"
 
@@ -17,6 +19,7 @@ import (
 	"naokiagents/service/core/domain/chat"
 	domainweb "naokiagents/service/core/domain/web"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/services/conversations"
 )
 
 // ── fakes ────────────────────────────────────────────────────────────────────
@@ -29,6 +32,7 @@ type fakeChatRepo struct {
 	appendErr          error
 	released           bool
 	releaseInterrupted bool
+	acquireCalls       int
 }
 
 func (f *fakeChatRepo) CreateConversationWithOwner(_ context.Context, conv chat.Conversation, _ string) (chat.Conversation, error) {
@@ -48,7 +52,10 @@ func (f *fakeChatRepo) AppendMessage(_ context.Context, msg chat.Message) (chat.
 	if f.appendErr != nil {
 		return chat.Message{}, f.appendErr
 	}
-	msg.ID = "msg-1"
+	if msg.ID == "" {
+		msg.ID = "msg-1"
+	}
+	msg.Position = 1
 	return msg, nil
 }
 func (f *fakeChatRepo) ListMessages(_ context.Context, _ string, _ int64, _ int) ([]chat.Message, error) {
@@ -57,8 +64,8 @@ func (f *fakeChatRepo) ListMessages(_ context.Context, _ string, _ int64, _ int)
 func (f *fakeChatRepo) GetMessage(_ context.Context, _, _ string) (chat.Message, error) {
 	return chat.Message{}, nil
 }
-func (f *fakeChatRepo) MarkLastAssistantInterrupted(_ context.Context, _ string) error { return nil }
 func (f *fakeChatRepo) AcquireSendLease(_ context.Context, _, _, _ string, _ time.Duration) (chat.LeaseAcquireResult, error) {
+	f.acquireCalls++
 	return f.leaseResult, f.leaseErr
 }
 func (f *fakeChatRepo) ReleaseSendLease(_ context.Context, _, _ string, interrupted bool) error {
@@ -141,11 +148,41 @@ func (stubWebSearch) Search(context.Context, output.WebSearchInput) ([]domainweb
 	return nil, nil
 }
 
+type fakeConversationHistory struct{}
+
+func (fakeConversationHistory) Tail(context.Context, conversations.Tail) ([]conversations.Message, error) {
+	return nil, nil
+}
+
+func (fakeConversationHistory) List(context.Context, conversations.List) (conversations.Page, error) {
+	return conversations.Page{}, nil
+}
+
+func (fakeConversationHistory) ThreadState(context.Context, conversations.GetThread) (conversations.ThreadState, error) {
+	return conversations.ThreadState{}, nil
+}
+
+func (fakeConversationHistory) GetMessage(_ context.Context, q conversations.GetMessage) (conversations.Message, error) {
+	position := int64(1)
+	return conversations.Message{ID: q.MessageID, Position: &position}, nil
+}
+
+func (fakeConversationHistory) Append(context.Context, conversations.Append) ([]conversations.Message, error) {
+	position := int64(2)
+	return []conversations.Message{{ID: "turn-ended", Position: &position}}, nil
+}
+
+// BuildLLMHistory uses the real builder: these tests exercise the chat turn,
+// not a stand-in for how history is assembled.
+func (fakeConversationHistory) BuildLLMHistory(ctx context.Context, rows []conversations.Message, opts interfaces.HistoryOptions) ([]output.LLMMessage, error) {
+	return agentloophistory.Build(ctx, rows, agentloophistory.Options{Attachments: opts.Attachments, Model: opts.Model, IncludeReasoning: opts.IncludeReasoning})
+}
+
 func newUC(repo *fakeChatRepo, loop agentloopsvc.AgentLoop, llm sendmessage.LLMClient) *sendmessage.UseCase {
 	if llm == nil {
 		llm = fakeLLM{}
 	}
-	return sendmessage.NewUseCase(repo, loop, llm, stubAssistantReads{}, nil, nil, nil, nil, sendmessage.Options{
+	return sendmessage.NewUseCase(repo, fakeConversationHistory{}, loop, llm, stubAssistantReads{}, nil, nil, nil, nil, sendmessage.Options{
 		DefaultModel: "deepseek/deepseek-v4-flash",
 		LeaseTimeout: 10 * time.Minute,
 		MaxMessages:  50,
@@ -234,6 +271,9 @@ func TestSend_CrossOrg_ReturnsNotFound_DoesNotStartStream(t *testing.T) {
 	if !errors.Is(err, chat.ErrNotFound) {
 		t.Fatalf("err = %v, want ErrNotFound", err)
 	}
+	if repo.acquireCalls != 0 {
+		t.Fatalf("AcquireSendLease called %d times before owner authorization", repo.acquireCalls)
+	}
 }
 
 func TestSend_NotCreator_ReturnsNotFound_DoesNotStartStream(t *testing.T) {
@@ -245,6 +285,9 @@ func TestSend_NotCreator_ReturnsNotFound_DoesNotStartStream(t *testing.T) {
 	_, err := uc.Execute(context.Background(), baseCmd())
 	if !errors.Is(err, chat.ErrNotFound) {
 		t.Fatalf("err = %v, want ErrNotFound", err)
+	}
+	if repo.acquireCalls != 0 {
+		t.Fatalf("AcquireSendLease called %d times before owner authorization", repo.acquireCalls)
 	}
 }
 
@@ -348,7 +391,7 @@ func TestSend_AllModesExposeWebSearchWhenConfigured(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			repo := &fakeChatRepo{conv: goodConv(), leaseResult: chat.LeaseAcquired}
 			loop := &recordingLoop{}
-			uc := sendmessage.NewUseCase(repo, loop, fakeLLM{}, stubAssistantReads{}, nil, nil, stubWebSearch{}, nil, sendmessage.Options{
+			uc := sendmessage.NewUseCase(repo, fakeConversationHistory{}, loop, fakeLLM{}, stubAssistantReads{}, nil, nil, stubWebSearch{}, nil, sendmessage.Options{
 				DefaultModel: "deepseek/deepseek-v4-flash",
 				LeaseTimeout: 10 * time.Minute,
 				MaxMessages:  50,
@@ -423,10 +466,9 @@ func TestSend_ClientDisconnect_CancelsLoopContext(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Execute: %v", err)
 	}
-	count := 0
-	for range resp.Events {
-		count++
-		if count == 1 {
+	// Stop at the loop's first frame; the user row's message_committed comes before it.
+	for ev := range resp.Events {
+		if ev.Kind == sendlib.EventTextDelta {
 			break
 		}
 	}
@@ -463,8 +505,11 @@ func TestSend_HappyPath_ReleasesLeaseAfterDone(t *testing.T) {
 		t.Fatalf("Execute: %v", err)
 	}
 	events := drainEvents(resp)
-	if len(events) == 0 || events[len(events)-1].Kind != sendlib.EventDone {
-		t.Fatalf("last event = %+v, want Done", events)
+	if got := tailKinds(events, 3); !equalKinds(got, []sendlib.EventKind{sendlib.EventMessageCommitted, sendlib.EventTurnEnded, sendlib.EventStreamEnd}) {
+		t.Fatalf("tail = %v, want message_committed(turn_ended row), turn_ended, stream_end", got)
+	}
+	if !hasKindBefore(events, sendlib.EventDone, sendlib.EventTurnEnded) {
+		t.Fatalf("events = %+v, want done before turn_ended", events)
 	}
 	if !repo.released {
 		t.Fatal("lease must be released after a successful run")
@@ -487,10 +532,58 @@ func TestSend_MidRunError_EmitsTerminalError(t *testing.T) {
 	if len(events) == 0 {
 		t.Fatal("expected at least one stream event")
 	}
-	last := events[len(events)-1]
-	if last.Kind != sendlib.EventError {
-		t.Fatalf("last event kind = %v, want Error", last.Kind)
+	if last := events[len(events)-1]; last.Kind != sendlib.EventStreamEnd {
+		t.Fatalf("last event kind = %v, want stream_end", last.Kind)
 	}
+	if !hasKindBefore(events, sendlib.EventError, sendlib.EventStreamEnd) {
+		t.Fatalf("events = %+v, want error before stream_end", events)
+	}
+	var ended []sendlib.StreamEvent
+	for _, ev := range events {
+		if ev.Kind == sendlib.EventTurnEnded {
+			ended = append(ended, ev)
+		}
+	}
+	if len(ended) != 1 || ended[0].TurnEnded.Status != "failed" {
+		t.Fatalf("turn_ended = %+v, want exactly one with status failed", ended)
+	}
+}
+
+func tailKinds(events []sendlib.StreamEvent, n int) []sendlib.EventKind {
+	if len(events) < n {
+		n = len(events)
+	}
+	out := make([]sendlib.EventKind, 0, n)
+	for _, ev := range events[len(events)-n:] {
+		out = append(out, ev.Kind)
+	}
+	return out
+}
+
+func equalKinds(a, b []sendlib.EventKind) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// hasKindBefore reports whether first appears and precedes the first then.
+func hasKindBefore(events []sendlib.StreamEvent, first, then sendlib.EventKind) bool {
+	seen := false
+	for _, ev := range events {
+		switch ev.Kind {
+		case first:
+			seen = true
+		case then:
+			return seen
+		}
+	}
+	return false
 }
 
 func TestSend_ClientDisconnect_ReleasesLeaseInterrupted(t *testing.T) {
@@ -528,5 +621,22 @@ func TestExecute_RejectsOverQuota(t *testing.T) {
 	var reached *billing.ErrLimitReached
 	if !errors.As(err, &reached) {
 		t.Fatalf("got %v, want ErrLimitReached", err)
+	}
+}
+
+// Only the conversation's owner may send. The old lease SQL enforced this
+// implicitly (type='ASSISTANT' AND created_by=…); the conversations lease is a
+// mechanism without authorization, so this check is now the only guard and
+// must run before the lease is taken.
+func TestSend_NonOwner_ReturnsNotFound_BeforeTakingTheLease(t *testing.T) {
+	repo := &fakeChatRepo{conv: chat.Conversation{ID: "conv-1", CreatedBy: "someone-else"}}
+	uc := newUC(repo, &fakeLoop{}, nil)
+
+	_, err := uc.Execute(context.Background(), baseCmd())
+	if !errors.Is(err, chat.ErrNotFound) {
+		t.Fatalf("err = %v, want ErrNotFound for a non-owner", err)
+	}
+	if repo.acquireCalls != 0 {
+		t.Fatalf("AcquireSendLease called %d times for a non-owner", repo.acquireCalls)
 	}
 }

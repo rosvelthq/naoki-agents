@@ -1,0 +1,23 @@
+[
+  {
+    "content": "Continue safely",
+    "content_parts": [],
+    "reasoning_content": "",
+    "role": "user",
+    "tool_calls": []
+  },
+  {
+    "content": "A persisted system notice",
+    "content_parts": [],
+    "reasoning_content": "",
+    "role": "system",
+    "tool_calls": []
+  },
+  {
+    "content": "I will continue safely.",
+    "content_parts": [],
+    "reasoning_content": "",
+    "role": "assistant",
+    "tool_calls": []
+  }
+]

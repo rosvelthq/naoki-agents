@@ -15,6 +15,7 @@ import (
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/ports/input"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/services/conversations"
 )
 
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
@@ -104,7 +105,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 
 	accountID := cmd.AccountID
 	userMsg := ticket.Message{ThreadID: cmd.ThreadID, ParentMessageID: parentID, AccountID: &accountID,
-		Author: ticket.AuthorUser, Kind: ticket.MessageKindProse, Message: content, Significance: ticket.SignificanceTurn}
+		ID: cmd.ClientMessageID, Author: ticket.AuthorUser, Kind: ticket.MessageKindProse, Message: content, Significance: ticket.SignificanceTurn}
 	var userCreatedAt time.Time
 	create := func(c context.Context) (string, error) {
 		id, at, err := u.tickets.CreateMessage(c, userMsg)
@@ -126,6 +127,14 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}
 	userMsg.ID, userMsg.CreatedAt = userMsgID, userCreatedAt
 	u.runtime.Publish(ctx, th.TicketID, userMsg)
+	userRow, err := u.runtime.Conversations.GetMessage(ctx, conversations.GetMessage{
+		OrganizationID: tk.OrganizationID, ThreadID: cmd.ThreadID, MessageID: userMsgID,
+	})
+	if err != nil {
+		_ = u.leases.ReleaseAgenticSendLease(context.Background(), cmd.ThreadID, leaseID)
+		return Response{}, err
+	}
+	prepared.InitialCommitted = []conversations.Message{userRow}
 	userLLM := output.LLMMessage{Role: output.LLMRoleUser, Content: content}
 	if u.attachments != nil && len(validated) > 0 {
 		threadAtts := make([]thread.MessageAttachment, len(validated))
@@ -154,13 +163,14 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if cmd.Stream {
 		return Response{
 			UserMessageID: userMsgID,
+			TurnID:        userMsgID,
 			AgentID:       agent.ID,
 			AgentName:     agent.Name,
 			Events:        u.runtime.StreamRunTurn(ctx, run),
 		}, nil
 	}
 	go u.runtime.RunTurn(context.WithoutCancel(ctx), run)
-	return Response{UserMessageID: userMsgID, AgentID: agent.ID, AgentName: agent.Name}, nil
+	return Response{UserMessageID: userMsgID, TurnID: userMsgID, AgentID: agent.ID, AgentName: agent.Name}, nil
 }
 
 func (u *UseCase) resolveParent(ctx context.Context, cmd Command) (*string, error) {

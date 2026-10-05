@@ -11,6 +11,7 @@ import (
 	sessionlib "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/library"
 	"naokiagents/service/core/domain/organization"
 	"naokiagents/service/core/domain/ticket"
+	"naokiagents/services/conversations"
 )
 
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
@@ -53,6 +54,9 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if !ok {
 		return Response{}, ticket.ErrNoPendingAskUser
 	}
+	if wantID := strings.TrimSpace(cmd.MessageID); wantID != "" && wantID != pending.AskMessageID {
+		return Response{}, fmt.Errorf("%w: message id does not match pending ask", ticket.ErrNoPendingAskUser)
+	}
 	if wantID := strings.TrimSpace(cmd.ToolCallID); wantID != "" && wantID != pending.ToolCallID {
 		return Response{}, fmt.Errorf("%w: toolCallId does not match pending ask", ticket.ErrNoPendingAskUser)
 	}
@@ -91,7 +95,8 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, fmt.Errorf("%w: unknown lease result", ticket.ErrInvalidAgenticSend)
 	}
 	toolName, callID, parentID, llm := askuser.ToolName, pending.ToolCallID, pending.ParentMessageID, content
-	resultMsg := ticket.Message{ThreadID: cmd.ThreadID, ParentMessageID: &parentID, Author: ticket.AuthorSystem,
+	accountID := cmd.AccountID
+	resultMsg := ticket.Message{ThreadID: cmd.ThreadID, ParentMessageID: &parentID, AccountID: &accountID, Author: ticket.AuthorSystem,
 		Kind: ticket.MessageKindToolResult, Message: content, LLMContent: &llm, ToolCallID: &callID, ToolName: &toolName, Significance: ticket.SignificanceTurn}
 	resultID, resultAt, err := u.tickets.CreateMessage(ctx, resultMsg)
 	if err != nil {
@@ -105,11 +110,27 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		_ = u.leases.ReleaseAgenticSendLease(context.Background(), cmd.ThreadID, leaseID)
 		return Response{}, err
 	}
+	resultRow, err := u.runtime.Conversations.GetMessage(ctx, conversations.GetMessage{
+		OrganizationID: tk.OrganizationID, ThreadID: cmd.ThreadID, MessageID: resultID,
+	})
+	if err != nil {
+		_ = u.leases.ReleaseAgenticSendLease(context.Background(), cmd.ThreadID, leaseID)
+		return Response{}, err
+	}
+	prepared.InitialCommitted = []conversations.Message{resultRow}
+	threadState, err := u.runtime.Conversations.ThreadState(ctx, conversations.GetThread{
+		OrganizationID: tk.OrganizationID, ThreadID: cmd.ThreadID,
+	})
+	if err != nil {
+		_ = u.leases.ReleaseAgenticSendLease(context.Background(), cmd.ThreadID, leaseID)
+		return Response{}, err
+	}
 	run := agenticlib.RunTurnInput{AccountID: cmd.AccountID, ThreadID: cmd.ThreadID,
 		Model: model, Ticket: tk, Agent: agent, Prepared: prepared, ReplyParent: parentID, LeaseID: leaseID}
 	if cmd.Stream {
 		return Response{
 			ToolResultMessageID: resultID,
+			TurnID:              threadState.OpenTurnID,
 			AgentID:             agent.ID,
 			AgentName:           agent.Name,
 			ToolCallID:          callID,
@@ -117,5 +138,5 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		}, nil
 	}
 	go u.runtime.RunTurn(context.WithoutCancel(ctx), run)
-	return Response{ToolResultMessageID: resultID, AgentID: agent.ID, AgentName: agent.Name, ToolCallID: callID}, nil
+	return Response{ToolResultMessageID: resultID, TurnID: threadState.OpenTurnID, AgentID: agent.ID, AgentName: agent.Name, ToolCallID: callID}, nil
 }

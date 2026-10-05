@@ -57,6 +57,8 @@ export type TicketThread = {
 /** Message in a ticket thread. */
 export type TicketMessage = {
   id: string;
+  /** /v2 transcript cursor; absent only for legacy /v1 readers. */
+  position?: number;
   author: string;
   /** Human-facing body (never a JSON envelope). */
   message: string;

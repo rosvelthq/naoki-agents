@@ -622,3 +622,4 @@ export function PlanCanvasCard({ card, disabled, onCreateProject, onDismiss }: P
     </div>
   );
 }
+

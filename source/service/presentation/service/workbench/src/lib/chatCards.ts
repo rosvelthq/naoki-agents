@@ -1,9 +1,5 @@
-import type { ChatSseFrame } from "@/lib/chatSse";
-
-// Rich cards rendered from a tool result. The backend tools return a small JSON
-// payload as their `preview` content tagged with a `card` discriminator; this
-// parses that payload off a `tool_call_finished` frame. Tools that return plain
-// text simply don't match and fall back to the normal tool-call chip.
+// Rich cards rendered from persisted /v2 tool results. The backend stores the
+// complete safe card object in `view.card`'s enclosing view object.
 
 export type RepoOption = {
   fullName: string;
@@ -411,26 +407,11 @@ function toCard(payload: Record<string, unknown>): ChatCard | null {
   }
 }
 
-/**
- * parseChatCardFrame returns a rich card when a `tool_call_finished` frame
- * carries a recognized JSON payload, otherwise null.
- */
-export function parseChatCardFrame(frame: ChatSseFrame): ChatCard | null {
-  if (frame.event !== "tool_call_finished") {
-    return null;
-  }
-  const o = record(frame.data);
-  if (!o || o.status === "error" || typeof o.preview !== "string") {
-    return null;
-  }
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(o.preview) as unknown;
-  } catch {
-    return null;
-  }
-  const payload = record(parsed);
-  if (!payload) {
+/** Parse the complete persisted card object exposed as a /v2 tool result view. */
+export function parseThreadResultCard(view: unknown): ChatCard | null {
+  const result = record(view);
+  const payload = record(result?.card);
+  if (!payload || typeof payload.card !== "string") {
     return null;
   }
   return toCard(payload);

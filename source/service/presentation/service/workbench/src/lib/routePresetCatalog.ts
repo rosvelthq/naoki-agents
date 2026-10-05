@@ -2,7 +2,7 @@ import type { RoutePreset, RouteScope } from "@/data/routePresets";
 import { ROUTE_PRESETS } from "@/data/routePresets";
 
 /** Baseline preset count — bump when adding routes to routes.go + routePresets.ts together. */
-export const ROUTE_PRESET_BASELINE = 75;
+export const ROUTE_PRESET_BASELINE = 80;
 
 export type ScopeFilter = RouteScope | "all";
 

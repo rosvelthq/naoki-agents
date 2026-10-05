@@ -4,7 +4,7 @@ import { MessageAttachmentGallery } from "@/components/workbench/AttachmentGalle
 import { markdownToSafeHtml } from "@/lib/markdownSafe";
 import { chatToolKind, chatToolLabel } from "@/lib/chatTools";
 import { toolPreview, type SessionThreadItem } from "@/lib/sessionContent";
-import type { StreamToolCall } from "@/lib/chatStreamState";
+import type { LiveToolCall } from "@/lib/threadV2";
 import type { MessageAttachmentView } from "@/lib/threadAttachments";
 
 function formatWhen(iso: string): string {
@@ -24,6 +24,7 @@ export function SessionProseBubble({
   inboundMeta,
   highlight,
   inboundActions,
+  author,
 }: {
   role: "user" | "assistant" | "system" | "assistant-stream";
   text: string;
@@ -34,6 +35,7 @@ export function SessionProseBubble({
   inboundMeta?: { delivery: string; state: "queued" | "armed" };
   highlight?: boolean;
   inboundActions?: { onEdit: () => void; onRetract: () => void; disabled?: boolean };
+  author?: string;
 }) {
   const isUser = role === "user";
   const rowClass = isUser ? "wb-chat-row wb-chat-row-user" : "wb-chat-row wb-chat-row-agent";
@@ -44,7 +46,7 @@ export function SessionProseBubble({
   ]
     .filter(Boolean)
     .join(" ");
-  const label = role === "user" ? "You" : role === "system" ? "System" : "Naoki";
+  const label = author || (role === "user" ? "You" : role === "system" ? "System" : "Naoki");
 
   return (
     <div className={rowClass}>
@@ -194,7 +196,7 @@ export function SessionLiveTools({
   live = true,
   createdAt,
 }: {
-  toolCalls: StreamToolCall[];
+  toolCalls: LiveToolCall[];
   /** False for sealed/past stream segments — never label them Working. */
   live?: boolean;
   createdAt?: string;
@@ -207,7 +209,7 @@ export function SessionLiveTools({
       live={live}
       createdAt={createdAt}
       toolCalls={toolCalls.map((tc) => ({
-        id: tc.callId,
+        id: tc.id,
         name: tc.name,
         status: tc.status,
         preview: tc.preview,

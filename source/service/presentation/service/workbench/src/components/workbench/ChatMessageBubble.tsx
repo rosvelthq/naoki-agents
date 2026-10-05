@@ -1,7 +1,7 @@
 import { MessageAttachmentGallery } from "@/components/workbench/AttachmentGallery";
 import type { ChatMessageRole } from "@/app/types";
 import { markdownToSafeHtml } from "@/lib/markdownSafe";
-import type { StreamToolCall } from "@/lib/chatStreamState";
+import type { LiveToolCall } from "@/lib/threadV2";
 import { chatToolKind, chatToolLabel } from "@/lib/chatTools";
 import type { MessageAttachmentView } from "@/lib/threadAttachments";
 
@@ -11,7 +11,8 @@ type Props = {
   createdAt?: string;
   interrupted?: boolean;
   streaming?: boolean;
-  toolCalls?: StreamToolCall[];
+  toolCalls?: LiveToolCall[];
+  author?: string;
   error?: string | null;
   attachments?: MessageAttachmentView[];
 };
@@ -47,6 +48,7 @@ export function ChatMessageBubble({
   toolCalls,
   error,
   attachments,
+  author,
 }: Props) {
   const isUser = role === "user";
   const isTool = role === "tool_result";
@@ -61,7 +63,7 @@ export function ChatMessageBubble({
     <div className={rowClass}>
       <div className={bubbleClass}>
         <div className="wb-chat-bubble-meta">
-          <span className="wb-chat-bubble-author">{roleLabel(role)}</span>
+          <span className="wb-chat-bubble-author">{author || roleLabel(role)}</span>
           {streaming ? <span className="wb-chat-streaming-dot" aria-hidden /> : null}
           {createdAt ? (
             <time className="wb-chat-bubble-time" dateTime={createdAt}>
@@ -89,7 +91,7 @@ export function ChatMessageBubble({
             {toolCalls.map((tc) => {
               const kind = chatToolKind(tc.name);
               return (
-                <li key={tc.callId} className="wb-chat-tool-item">
+                <li key={tc.id} className="wb-chat-tool-item">
                   <span className={`wb-chat-tool-kind wb-chat-tool-kind-${kind}`}>{kind}</span>
                   <span className="wb-chat-tool-name">{chatToolLabel(tc.name)}</span>
                   {tc.status ? <span className="wb-chat-tool-status">{tc.status}</span> : null}

@@ -27,6 +27,8 @@ export type SessionThreadItem =
       /** Agent reading order; set when inbound is claimed or row is published. */
       publishedAt?: string;
       attachments?: MessageAttachmentView[];
+      /** Server-resolved email for a user author, when available on /v2. */
+      author?: string;
     }
   | {
       type: "assistant_tools";

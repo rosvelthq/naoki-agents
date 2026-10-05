@@ -21,30 +21,20 @@ import {
   BROADCAST_KIND_MESSAGE_UPSERT,
   type MessageUpsertBroadcastData,
 } from "@/lib/broadcastEvents";
-import { parseAskUserFrame, type AskUserQuestion } from "@/lib/chatAsk";
 import {
   openEnvironment,
   parseEnvironmentEndpoints,
   pickEntryEndpoint,
 } from "@/lib/environmentSession";
-import { parseSessionThreadItems, findPendingAskFromSessionItems, parseSessionMessageRows, type SessionThreadItem } from "@/lib/sessionContent";
-import { sendSessionMessage, answerSessionAsk } from "@/lib/sessionSse";
+import { type SessionThreadItem } from "@/lib/sessionContent";
 import {
   deleteSessionInbound,
   enqueueSessionInbound,
-  interruptSession,
   listSessionInbound,
   pressureSessionInbound,
   updateSessionInbound,
   type SessionInboundItem,
 } from "@/lib/sessionInbound";
-import {
-  emptySessionStream,
-  reduceSessionStream,
-  sessionStreamHasContent,
-  sessionStreamVisible,
-  type SessionStreamState,
-} from "@/lib/sessionStreamState";
 import { isSupabaseRealtimeConfigured } from "@/lib/supabaseWorkbench";
 import type { PendingAttachment } from "@/lib/threadAttachments";
 import {
@@ -59,6 +49,21 @@ import {
 } from "@/lib/sessionTurnActivity";
 import { useTicketBroadcastChannel } from "@/lib/useTicketBroadcastChannel";
 import { useWorkbenchSession } from "@/lib/useWorkbenchSession";
+import {
+  answerThreadAsk,
+  emptyThreadStream,
+  getThreadMessages,
+  getThreadSnapshot,
+  interruptThread,
+  pendingAskQuestion,
+  reduceThreadStream,
+  sendThreadMessage,
+  type ThreadSseFrame,
+  type ThreadStreamState,
+  type ThreadV2Message,
+  viewText,
+  viewToolCalls,
+} from "@/lib/threadV2";
 
 function turnFinishedLabel(stopReason: string, message?: string): string {
   const detail = message?.trim();
@@ -121,8 +126,21 @@ function parsePreviewFromEnvsJSON(json: unknown): PreviewTarget | null {
   return null;
 }
 
-function parseMessageItems(json: unknown): SessionThreadItem[] {
-  return parseSessionThreadItems(parseSessionMessageRows(json));
+function parseMessageItems(messages: ThreadV2Message[], authors: Record<string, { email: string }>): SessionThreadItem[] {
+  const items: SessionThreadItem[] = [];
+  for (const message of messages) {
+    const createdAt = message.createdAt;
+    const publishedAt = message.publishedAt;
+    if (message.type === "tool_result") { items.push({ type: "tool_result", id: message.id, toolCallId: message.toolCallId ?? message.id, toolName: typeof message.view.name === "string" ? message.view.name : "tool", content: viewText(message), error: message.status === "error" ? viewText(message) : undefined, createdAt, publishedAt }); continue; }
+    if (message.type === "assistant") {
+      const text = viewText(message); const calls = viewToolCalls(message);
+      if (text || calls.length === 0) items.push({ type: "prose", id: message.id, role: "assistant", text, createdAt, publishedAt, author: message.author.kind === "agent" ? "Agent" : "System" });
+      if (calls.length) items.push({ type: "assistant_tools", id: `${message.id}-tools`, text: "", toolCalls: calls.map((call) => ({ id: call.id, name: call.name, status: call.status, preview: call.preview })), createdAt, publishedAt });
+      continue;
+    }
+    if (message.type !== "event") items.push({ type: "prose", id: message.id, role: message.author.kind === "user" ? "user" : "system", text: viewText(message), createdAt, publishedAt, attachments: message.attachments, author: message.author.kind === "user" && message.author.id ? authors[message.author.id]?.email : undefined });
+  }
+  return items;
 }
 
 export function AppSessionPage() {
@@ -131,6 +149,8 @@ export function AppSessionPage() {
   const [name, setName] = useState("Session");
   const [status, setStatus] = useState("");
   const [items, setItems] = useState<SessionThreadItem[]>([]);
+  const [messagesHasMore, setMessagesHasMore] = useState(false);
+  const [oldestPosition, setOldestPosition] = useState<number | null>(null);
   /**
    * Message ids present when this tab started the SSE turn. While set, hide mid-turn
    * assistant/tool rows from realtime (stream paints them). USER rows claimed mid-turn
@@ -138,10 +158,9 @@ export function AppSessionPage() {
    */
   const [turnBaselineIds, setTurnBaselineIds] = useState<Set<string> | null>(null);
   /** Prior stream segments sealed when inbound is claimed mid-SSE (after_turn / pressure). */
-  const [sealedStreams, setSealedStreams] = useState<SessionStreamState[]>([]);
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
-  const [stream, setStream] = useState<SessionStreamState>(emptySessionStream);
+  const [stream, setStream] = useState<ThreadStreamState>(emptyThreadStream);
   const [activity, setActivity] = useState<string | null>(null);
   const activityPhaseRef = useRef<SessionTurnActivityPhase | null>(null);
   const activityToolRef = useRef("");
@@ -151,7 +170,7 @@ export function AppSessionPage() {
   const [pendingUserAt, setPendingUserAt] = useState<string | null>(null);
   const [pendingUserAttachments, setPendingUserAttachments] = useState<PendingAttachment[]>([]);
   const [turnNote, setTurnNote] = useState<string | null>(null);
-  const [pendingQuestion, setPendingQuestion] = useState<AskUserQuestion | null>(null);
+  const [pendingQuestion, setPendingQuestion] = useState<ReturnType<typeof pendingAskQuestion>>(null);
   const [chatThreadId, setChatThreadId] = useState("");
   const [pendingAttachments, setPendingAttachments] = useState<PendingAttachment[]>([]);
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
@@ -333,26 +352,12 @@ export function AppSessionPage() {
       if (!canLoad) {
         return;
       }
-      // Prefer session messages endpoint so retracted inbound USER rows are filtered.
-      // Newest page (server maps offset=0 to the tail). Not the LLM history cap.
-      const path = `/v1/sessions/${encodeURIComponent(ticketId)}/messages?limit=500`;
-      const msgs = await apiFetch({
-        useProxy,
-        apiBaseUrl,
-        method: "GET",
-        path,
-        bearerToken,
-        organizationId,
-        withOrgHeader: true,
-      });
-      if (!msgs.ok) {
-        return;
-      }
-      const next = parseMessageItems(msgs.json);
+      if (!chatThreadId) return;
+      const page = await getThreadMessages({ useProxy, apiBaseUrl, bearerToken, organizationId, threadId: chatThreadId, limit: 200 });
+      const next = parseMessageItems(page.messages, page.authors);
       setItems(next);
-      if (!busyRef.current) {
-        setPendingQuestion(findPendingAskFromSessionItems(next));
-      }
+      setMessagesHasMore(page.hasMore);
+      setOldestPosition(page.messages[0]?.position ?? null);
       // Drop optimistic bubble once the server USER row is in history.
       setPendingUser((prev) => {
         if (prev === null) {
@@ -369,8 +374,18 @@ export function AppSessionPage() {
         return prev;
       });
     },
-    [canLoad, useProxy, apiBaseUrl, bearerToken, organizationId, ticketId],
+    [canLoad, useProxy, apiBaseUrl, bearerToken, organizationId, chatThreadId],
   );
+
+  const loadOlderMessages = useCallback(async () => {
+    if (!canLoad || !chatThreadId || !oldestPosition) return;
+    try {
+      const page = await getThreadMessages({ useProxy, apiBaseUrl, bearerToken, organizationId, threadId: chatThreadId, before: oldestPosition, limit: 200 });
+      setItems((current) => [...parseMessageItems(page.messages, page.authors), ...current]);
+      setMessagesHasMore(page.hasMore);
+      setOldestPosition(page.messages[0]?.position ?? null);
+    } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)); }
+  }, [canLoad, chatThreadId, oldestPosition, useProxy, apiBaseUrl, bearerToken, organizationId]);
 
   const refreshInbound = useCallback(async () => {
     if (!canLoad) {
@@ -394,7 +409,15 @@ export function AppSessionPage() {
       return;
     }
     setError(null);
-    await refreshSessionMeta();
+    const threadID = await refreshSessionMeta();
+    if (threadID) {
+      try {
+        const snapshot = await getThreadSnapshot({ useProxy, apiBaseUrl, bearerToken, organizationId, threadId: threadID });
+        setPendingQuestion(snapshot.pendingAsk ? pendingAskQuestion(snapshot.pendingAsk) : null);
+      } catch {
+        // Message loading still reports usable transcript errors independently.
+      }
+    }
     await Promise.all([refreshMessages(), refreshPreview(), refreshInbound()]);
   }, [canLoad, refreshSessionMeta, refreshMessages, refreshPreview, refreshInbound]);
 
@@ -501,15 +524,10 @@ export function AppSessionPage() {
   }
 
   function handleSessionFrame(
-    frame: import("@/lib/chatSse").ChatSseFrame,
-    state: { stopReason: string; stopMessage: string; lastAsk: AskUserQuestion | null },
+    frame: ThreadSseFrame,
+    state: { stopReason: string; stopMessage: string; lastAsk: ReturnType<typeof pendingAskQuestion> },
   ) {
-    setStream((prev) => reduceSessionStream(prev, frame));
-    const question = parseAskUserFrame(frame);
-    if (question) {
-      state.lastAsk = question;
-      setPendingQuestion(question);
-    }
+    setStream((prev) => reduceThreadStream(prev, frame));
     if (frame.event === "thinking") {
       if (activityPausedForStreamRef.current) {
         return;
@@ -528,14 +546,7 @@ export function AppSessionPage() {
         content?: string;
         delivery?: string;
       };
-      // Seal whatever the user already saw so the claimed USER paints *after* it,
-      // not above the still-live stream block at the bottom.
-      setStream((prev) => {
-        if (sessionStreamHasContent(prev)) {
-          setSealedStreams((sealed) => [...sealed, { ...prev, text: prev.text, done: prev.done }]);
-        }
-        return emptySessionStream;
-      });
+      setStream(emptyThreadStream);
       if (data.message_id) {
         markMessageAccepted(data.message_id);
         setItems((prev) => patchMessagePublishedAt(prev, data.message_id!, new Date().toISOString()));
@@ -622,8 +633,7 @@ export function AppSessionPage() {
     busyRef.current = true;
     setTurnBaselineIds(new Set(items.map((i) => i.id)));
     setBusy(true);
-    setSealedStreams([]);
-    setStream(emptySessionStream);
+    setStream(emptyThreadStream);
     beginTurnActivity("thinking", "", true);
     setError(null);
     setTurnNote(null);
@@ -635,14 +645,15 @@ export function AppSessionPage() {
     setPendingAttachments([]);
     setAttachmentError(null);
 
-    const state = { stopReason: "DONE", stopMessage: "", lastAsk: null as AskUserQuestion | null };
-    const result = await sendSessionMessage({
+    const state = { stopReason: "DONE", stopMessage: "", lastAsk: null as ReturnType<typeof pendingAskQuestion> };
+    const result = await sendThreadMessage({
       useProxy,
       apiBaseUrl,
-      ticketId,
       bearerToken,
       organizationId,
-      content,
+      threadId: chatThreadId,
+      clientMessageId: crypto.randomUUID(),
+      text: content,
       attachmentIds: attachmentIds.length ? attachmentIds : undefined,
       onFrame: (frame) => handleSessionFrame(frame, state),
     });
@@ -650,8 +661,7 @@ export function AppSessionPage() {
     setPendingUser(null);
     setPendingUserAt(null);
     setPendingUserAttachments([]);
-    setStream(emptySessionStream);
-    setSealedStreams([]);
+    setStream(emptyThreadStream);
     clearTurnActivity();
     localTurnRef.current = false;
     busyRef.current = false;
@@ -687,8 +697,7 @@ export function AppSessionPage() {
     busyRef.current = true;
     setTurnBaselineIds(new Set(items.map((i) => i.id)));
     setBusy(true);
-    setSealedStreams([]);
-    setStream(emptySessionStream);
+    setStream(emptyThreadStream);
     beginTurnActivity("thinking", "", true);
     setError(null);
     setTurnNote(null);
@@ -696,23 +705,23 @@ export function AppSessionPage() {
     setPendingUser(null);
     setPendingUserAt(null);
 
-    const state = { stopReason: "DONE", stopMessage: "", lastAsk: null as AskUserQuestion | null };
-    const result = await answerSessionAsk({
+    const state = { stopReason: "DONE", stopMessage: "", lastAsk: null as ReturnType<typeof pendingAskQuestion> };
+    const result = await answerThreadAsk({
       useProxy,
       apiBaseUrl,
-      ticketId,
       bearerToken,
       organizationId,
+      threadId: chatThreadId,
+      messageId: ask.messageId,
+      callId: ask.callId,
       answer,
-      toolCallId: ask.toolCallId,
       onFrame: (frame) => handleSessionFrame(frame, state),
     });
 
     setPendingUser(null);
     setPendingUserAt(null);
     setPendingUserAttachments([]);
-    setStream(emptySessionStream);
-    setSealedStreams([]);
+    setStream(emptyThreadStream);
     clearTurnActivity();
     localTurnRef.current = false;
     busyRef.current = false;
@@ -742,12 +751,12 @@ export function AppSessionPage() {
     }
     setInboundBusy(true);
     setError(null);
-    const res = await interruptSession({
+    const res = await interruptThread({
       useProxy,
       apiBaseUrl,
       bearerToken,
       organizationId,
-      ticketId,
+      threadId: chatThreadId,
     });
     setInboundBusy(false);
     if (!res.ok) {
@@ -755,7 +764,7 @@ export function AppSessionPage() {
       return;
     }
     clearTurnActivity();
-    setActivity(res.interrupted ? "Interrupt signalled…" : "No local turn to cancel (lease may still clear)");
+    setActivity("Interrupt signalled…");
     await Promise.all([refreshSessionMeta(), refreshInbound(), refreshMessages()]);
   }
 
@@ -898,7 +907,7 @@ export function AppSessionPage() {
   );
   const threadBefore = sortByPublishedAt(beforeStream);
   const threadClaimedUsers = sortByPublishedAt(claimedUsers);
-  const threadItemCount = threadBefore.length + threadClaimedUsers.length + sealedStreams.length;
+  const threadItemCount = threadBefore.length + threadClaimedUsers.length + stream.messages.length;
 
   useEffect(() => {
     if (!localTurn && !leaseWatching) {
@@ -909,11 +918,9 @@ export function AppSessionPage() {
     localTurn,
     leaseWatching,
     threadItemCount,
-    stream.blocks.length,
-    stream.text,
+    stream.messages.length,
     pendingUser,
     activity,
-    sealedStreams.length,
   ]);
 
   if (!signedIn) {
@@ -925,7 +932,7 @@ export function AppSessionPage() {
 
   const trackerBase = `/app/projects/${encodeURIComponent(projectId)}/trackers/${encodeURIComponent(trackerId)}`;
   const terminal = status === "DONE" || status === "CANCELLED";
-  const showStream = sessionStreamVisible(stream, localTurn);
+  const showStream = localTurn && stream.messages.length > 0;
   const pendingUserPainted =
     pendingUser !== null &&
     [...threadBefore, ...threadClaimedUsers].some(
@@ -941,6 +948,7 @@ export function AppSessionPage() {
           text={item.text}
           displayAt={item.publishedAt || item.createdAt}
           attachments={item.attachments}
+          author={item.author}
           highlight={highlightMessageIds.has(item.id)}
         />
       );
@@ -964,40 +972,8 @@ export function AppSessionPage() {
     return <SessionToolResultRow key={item.id} item={item} />;
   }
 
-  function renderStreamPaint(s: SessionStreamState, keyPrefix: string, streaming: boolean) {
-    return (
-      <>
-        {s.blocks.map((block) => {
-          if (block.type === "prose") {
-            return (
-              <SessionProseBubble
-                key={`${keyPrefix}-${block.id}`}
-                role="assistant"
-                text={block.text}
-                displayAt={block.at}
-              />
-            );
-          }
-          return (
-            <SessionLiveTools
-              key={`${keyPrefix}-${block.id}`}
-              live={streaming}
-              createdAt={block.at}
-              toolCalls={block.toolCalls}
-            />
-          );
-        })}
-        {(s.text || (streaming && !s.done && s.blocks.length === 0 && !activity)) && (
-          <SessionProseBubble
-            key={`${keyPrefix}-tail`}
-            role="assistant-stream"
-            text={s.text}
-            displayAt={s.textAt ?? undefined}
-            streaming={streaming && !s.done}
-          />
-        )}
-      </>
-    );
+  function renderStreamPaint(s: ThreadStreamState, keyPrefix: string, streaming: boolean) {
+    return <>{s.messages.map((message) => message.toolCalls.length > 0 ? <SessionLiveTools key={`${keyPrefix}-${message.id}`} live={streaming && !message.committedPosition} toolCalls={message.toolCalls} /> : <SessionProseBubble key={`${keyPrefix}-${message.id}`} role="assistant-stream" text={message.text} streaming={streaming && !message.committedPosition} />)}</>;
   }
 
   return (
@@ -1054,6 +1030,7 @@ export function AppSessionPage() {
           </Callout>
         ) : null}
         <div ref={threadScrollRef} className="wb-session-thread space-y-3">
+          {messagesHasMore ? <WbButton type="button" onClick={() => void loadOlderMessages()}>Load earlier messages</WbButton> : null}
           {threadBefore.map((item) => renderThreadItem(item))}
 
           {(pendingUser !== null && !pendingUserPainted) || pendingUserAttachments.length > 0 ? (
@@ -1065,10 +1042,6 @@ export function AppSessionPage() {
             />
           ) : null}
 
-          {sealedStreams.map((sealed, idx) => (
-            <div key={`sealed-${idx}`}>{renderStreamPaint(sealed, `sealed-${idx}`, false)}</div>
-          ))}
-
           {threadClaimedUsers.map((item) => renderThreadItem(item))}
 
           {activity ? (
@@ -1079,6 +1052,8 @@ export function AppSessionPage() {
           ) : null}
 
           {showStream ? renderStreamPaint(stream, "live", localTurn) : null}
+
+          {stream.turnEnds.map((turn, index) => <div key={`${turn.turnId}-${index}`} className="wb-session-turn-done" role="status">Turn {turn.status}{turn.stopReason ? ` · ${turn.stopReason}` : ""}</div>)}
 
           {stream.error ? (
             <p className="text-sm text-red-800" role="alert">
@@ -1203,7 +1178,7 @@ export function AppSessionPage() {
             attachments={pendingAttachments}
             onChange={setPendingAttachments}
             onError={setAttachmentError}
-            disabled={terminal || Boolean(pendingQuestion) || inboundBusy || Boolean(localTurn && stream.done)}
+            disabled={terminal || Boolean(pendingQuestion) || inboundBusy || Boolean(localTurn && stream.streamEnded)}
           />
           <WbTextarea
             rows={3}

@@ -717,6 +717,45 @@ export const ROUTE_PRESETS: RoutePreset[] = [
     path: "/v1/chat/conversations/{conversationId}/messages/{messageId}",
     scope: "org",
   },
+  // Unified /v2 thread transcript and turn control.
+  {
+    id: "threads-v2-get",
+    label: "Threads v2 — get state and pending ask",
+    method: "GET",
+    path: "/v2/threads/{threadId}",
+    scope: "org",
+  },
+  {
+    id: "threads-v2-messages-list",
+    label: "Threads v2 — list transcript",
+    method: "GET",
+    path: "/v2/threads/{threadId}/messages?limit=50&before={position}",
+    scope: "org",
+  },
+  {
+    id: "threads-v2-messages-send",
+    label: "Threads v2 — send message (SSE)",
+    method: "POST",
+    path: "/v2/threads/{threadId}/messages",
+    scope: "org",
+    defaultBody: '{\n  "clientMessageId": "00000000-0000-4000-8000-000000000001",\n  "text": "Please summarize the current work.",\n  "mode": "default"\n}',
+  },
+  {
+    id: "threads-v2-answer",
+    label: "Threads v2 — answer pending ask (SSE)",
+    method: "POST",
+    path: "/v2/threads/{threadId}/messages/{messageId}/answer",
+    scope: "org",
+    defaultBody: '{\n  "callId": "{callId}",\n  "answer": "Yes"\n}',
+  },
+  {
+    id: "threads-v2-interrupt",
+    label: "Threads v2 — interrupt running turn",
+    method: "POST",
+    path: "/v2/threads/{threadId}/interrupt",
+    scope: "org",
+    defaultBody: "{}",
+  },
 ];
 
 export function presetById(id: string): RoutePreset | undefined {

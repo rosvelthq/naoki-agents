@@ -161,27 +161,3 @@ export async function deleteSessionInbound(
   }
   return { ok: true };
 }
-
-export async function interruptSession(
-  input: SessionApiBase,
-): Promise<{ ok: true; interrupted: boolean; leaseHeld: boolean } | { ok: false; status: number; message: string }> {
-  const res = await apiFetch({
-    useProxy: input.useProxy,
-    apiBaseUrl: input.apiBaseUrl,
-    method: "POST",
-    path: `/v1/sessions/${encodeURIComponent(input.ticketId)}/interrupt`,
-    bearerToken: input.bearerToken,
-    organizationId: input.organizationId,
-    withOrgHeader: true,
-    body: {},
-  });
-  if (!res.ok) {
-    return failFrom(res);
-  }
-  const body = res.json && typeof res.json === "object" ? (res.json as Record<string, unknown>) : {};
-  return {
-    ok: true,
-    interrupted: body.interrupted === true,
-    leaseHeld: body.leaseHeld === true,
-  };
-}

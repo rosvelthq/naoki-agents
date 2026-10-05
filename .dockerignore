@@ -2,8 +2,9 @@
 **/.DS_Store
 **/node_modules
 
-# Only source/service is ever COPYed into the image, but keep the context
-# small and make sure nothing sensitive can be sent to the daemon regardless.
+# Only source/service and source/services are COPYed into the image (see the
+# Dockerfile), but keep the context small and make sure nothing sensitive can
+# be sent to the daemon regardless.
 docs/
 scripts/
 supabase/

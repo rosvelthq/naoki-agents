@@ -17,6 +17,14 @@ import (
 // paths, which each used a different text.
 const MissingToolResult = `{"ok":false,"error":"missing tool result"}`
 
+// InterruptedTurnNote tells the model that the user stopped the previous turn
+// on purpose, so it does not resume what was cut. Same convention as Claude
+// Code ("[Request interrupted by user]", a user message in the transcript);
+// Codex does the same with a developer message after its turn_aborted event.
+// A user message, not a system one: providers such as Gemini lift system
+// messages out of the history, and the note must stay where it happened.
+const InterruptedTurnNote = "[Request interrupted by user]"
+
 // Options controls provider-specific replay behavior.
 type Options struct {
 	// Attachments enriches user messages with image parts (or the no-vision
@@ -38,8 +46,13 @@ func Build(ctx context.Context, rows []conversations.Message, opts Options) ([]o
 		return nil, err
 	}
 
-	decoded := make([]output.LLMMessage, 0, len(rows))
-	for _, row := range rows {
+	interrupted, lastOfTurn, err := interruptedTurns(rows)
+	if err != nil {
+		return nil, err
+	}
+
+	decoded := make([]output.LLMMessage, 0, len(rows)+len(interrupted))
+	for i, row := range rows {
 		if row.Type == conversations.TypeToolResult && row.Redacted() {
 			return nil, fmt.Errorf("history: message %q: %w", row.ID, conversations.ErrRedacted)
 		}
@@ -51,8 +64,43 @@ func Build(ctx context.Context, rows []conversations.Message, opts Options) ([]o
 		if include {
 			decoded = append(decoded, message)
 		}
+		if turn := turnOf(row); interrupted[turn] && lastOfTurn[turn] == i {
+			decoded = append(decoded, output.LLMMessage{Role: output.LLMRoleUser, Content: InterruptedTurnNote})
+		}
 	}
 	return repairToolHistory(decoded), nil
+}
+
+// turnOf is the turn a row belongs to: its turn_id, or its own id for the user
+// row that opened the turn.
+func turnOf(row conversations.Message) string {
+	if row.TurnID != nil && *row.TurnID != "" {
+		return *row.TurnID
+	}
+	return row.ID
+}
+
+// interruptedTurns finds the turns a user stopped (turn_ended{interrupted}) and
+// the index of each turn's last row. The note goes after that row, not where
+// the event sits: rows migrated from the old chat carry the event before the
+// turn's response, and a note there would split the turn and its tool round.
+func interruptedTurns(rows []conversations.Message) (map[string]bool, map[string]int, error) {
+	interrupted := map[string]bool{}
+	last := make(map[string]int, len(rows))
+	for i, row := range rows {
+		last[turnOf(row)] = i
+		if row.Type != conversations.TypeEvent {
+			continue
+		}
+		var view conversations.EventView
+		if err := row.Payload.DecodeView(&view); err != nil {
+			return nil, nil, decodeError(row, "view", err)
+		}
+		if view.Kind == conversations.EventTurnEnded && view.Status == conversations.TurnInterrupted {
+			interrupted[turnOf(row)] = true
+		}
+	}
+	return interrupted, last, nil
 }
 
 // trimCutTurn drops the leading rows of a turn whose opening row is outside

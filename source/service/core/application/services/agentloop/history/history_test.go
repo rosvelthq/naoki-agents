@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -207,5 +208,67 @@ func TestBuildTrimsATurnCutByTheWindow(t *testing.T) {
 		if len(got) != c.wantLen || got[0].Content != c.wantFirst {
 			t.Errorf("%s: got %d messages starting with %q, want %d starting with %q", c.name, len(got), got[0].Content, c.wantLen, c.wantFirst)
 		}
+	}
+}
+
+// A stopped turn tells the model it was stopped on purpose, where it happened,
+// so it does not resume the request that was cut (Claude Code's
+// "[Request interrupted by user]"; Codex's turn_aborted). Completed and failed
+// turns leave nothing.
+func TestBuildNotesAnInterruptedTurnWhereItHappened(t *testing.T) {
+	user := func(id string) conversations.Message {
+		return message(t, conversations.TypeUser, id, nil, conversations.UserView{Text: id}, nil)
+	}
+	ended := func(turn string, status conversations.TurnStatus) conversations.Message {
+		return withTurn(message(t, conversations.TypeEvent, "e-"+turn, nil,
+			conversations.EventView{Kind: conversations.EventTurnEnded, Status: status, StopReason: string(status)}, nil), turn)
+	}
+	rows := []conversations.Message{
+		user("u0"), ended("u0", conversations.TurnInterrupted),
+		user("u1"), ended("u1", conversations.TurnCompleted),
+		user("u2"), ended("u2", conversations.TurnFailed),
+		user("u3"),
+	}
+	got, err := Build(context.Background(), rows, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var shape []string
+	for _, m := range got {
+		shape = append(shape, string(m.Role)+":"+m.Content)
+	}
+	want := []string{"user:u0", "user:" + InterruptedTurnNote, "user:u1", "user:u2", "user:u3"}
+	if strings.Join(shape, "|") != strings.Join(want, "|") {
+		t.Fatalf("history = %v, want %v", shape, want)
+	}
+}
+
+// Rows migrated from the old chat carry turn_ended{interrupted} before the
+// turn's response. The note still goes after the turn's last row: never
+// between a call and its result, which would make the repair invent a missing
+// result and drop the real one.
+func TestBuildNotesTheInterruptedTurnAtItsEndWhereverTheEventSits(t *testing.T) {
+	call := "c1"
+	user := func(id string) conversations.Message {
+		return message(t, conversations.TypeUser, id, nil, conversations.UserView{Text: id}, nil)
+	}
+	event := withTurn(message(t, conversations.TypeEvent, "e0", nil,
+		conversations.EventView{Kind: conversations.EventTurnEnded, Status: conversations.TurnInterrupted, StopReason: "INTERRUPTED"}, nil), "u0")
+	reply := withTurn(message(t, conversations.TypeAssistant, "a0", nil,
+		conversations.AssistantView{Text: "I will inspect it.", Calls: []conversations.CallView{{ID: call, Name: "read"}}},
+		conversations.AssistantLLM{Calls: []conversations.CallLLM{{ID: call, Arguments: []byte(`{}`)}}}), "u0")
+	result := withTurn(message(t, conversations.TypeToolResult, "r0", &call, conversations.ToolResultView{Preview: "ok"}, conversations.ToolResultLLM{Output: "real result"}), "u0")
+
+	got, err := Build(context.Background(), []conversations.Message{user("u0"), event, reply, result, user("u1")}, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var shape []string
+	for _, m := range got {
+		shape = append(shape, string(m.Role)+":"+m.Content)
+	}
+	want := []string{"user:u0", "assistant:I will inspect it.", "tool:c1:real result", "user:" + InterruptedTurnNote, "user:u1"}
+	if strings.Join(shape, "|") != strings.Join(want, "|") {
+		t.Fatalf("history = %v\nwant      %v", shape, want)
 	}
 }

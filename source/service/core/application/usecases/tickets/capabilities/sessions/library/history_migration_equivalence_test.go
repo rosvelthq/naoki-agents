@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"naokiagents/service/core/application/services/sessions/turngate"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -70,7 +71,7 @@ func TestHistoryMigratedLoaderEquivalence(t *testing.T) {
 
 	for _, fixture := range fixtures {
 		t.Run(fixture.Thread.ID, func(t *testing.T) {
-			got := realMigratedHistory(t, db, fixture)
+			got := acceptInterruptedTurnNotes(t, db, fixture, realMigratedHistory(t, db, fixture))
 			actual, err := marshalHistory(got)
 			if err != nil {
 				t.Fatalf("marshal migrated history: %v", err)
@@ -105,6 +106,7 @@ func realMigratedHistory(t *testing.T, db *sql.DB, fixture historyFixture) []out
 			nil,
 			nil,
 			migrationAttachments{fixtureAttachments: attachments},
+			turngate.NewService(),
 			chatsend.Options{DefaultModel: "mock/historygolden-no-vision", MaxMessages: maxRows},
 		)
 		accountID := ""
@@ -505,6 +507,37 @@ func migratedGolden(t *testing.T, root string, fixture historyFixture) []byte {
 		t.Fatalf("marshal normalized golden: %v", err)
 	}
 	return append(data, '\n')
+}
+
+// acceptInterruptedTurnNotes drops history.InterruptedTurnNote from the loader's
+// output: the old builders never told the model a turn was stopped, the
+// unified loader does (as Claude Code and Codex do). Its placement is covered
+// by the loader's own tests; here it may only appear in a thread that has an
+// interrupted turn.
+func acceptInterruptedTurnNotes(t *testing.T, db *sql.DB, fixture historyFixture, got []output.LLMMessage) []output.LLMMessage {
+	t.Helper()
+	out := got[:0:0]
+	notes := 0
+	for _, m := range got {
+		if m.Role == output.LLMRoleUser && m.Content == history.InterruptedTurnNote {
+			notes++
+			continue
+		}
+		out = append(out, m)
+	}
+	if notes == 0 {
+		return out
+	}
+	var interrupted int
+	if err := db.QueryRow(`SELECT count(*) FROM thr_messages WHERE thread_id = $1 AND type = 'event'
+		AND payload->'view'->>'kind' = 'turn_ended' AND payload->'view'->>'status' = 'interrupted'`, fixture.Thread.ID).Scan(&interrupted); err != nil {
+		t.Fatalf("count interrupted turns: %v", err)
+	}
+	if interrupted == 0 {
+		t.Fatalf("%d interrupted-turn notes in a thread with no interrupted turn", notes)
+	}
+	t.Logf("accepted difference: %d interrupted-turn note(s) for %d interrupted turn(s)", notes, interrupted)
+	return out
 }
 
 var legacyMissingToolResults = map[string]struct{}{

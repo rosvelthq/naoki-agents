@@ -30,4 +30,7 @@ type ConversationHistory interface {
 	GetMessage(ctx context.Context, q conversations.GetMessage) (conversations.Message, error)
 	Append(ctx context.Context, cmd conversations.Append) ([]conversations.Message, error)
 	BuildLLMHistory(ctx context.Context, rows []conversations.Message, opts HistoryOptions) ([]output.LLMMessage, error)
+	// RepairLLMHistory applies the same in-memory tool-round repair as the
+	// flat-row loader without reloading rows.
+	RepairLLMHistory(messages []output.LLMMessage) []output.LLMMessage
 }

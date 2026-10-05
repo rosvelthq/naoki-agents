@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"naokiagents/service/core/domain/chat"
+	"naokiagents/services/conversations"
 )
 
 // AnalyzeMessages scans the conversation history and extracts topics that have
@@ -14,7 +15,7 @@ import (
 // 1. naoki_ask_user tool calls with topic field and their user responses
 // 2. naoki_choose_design_style tool calls and selections
 // 3. Inferred answers from user messages that clearly state preferences
-func AnalyzeMessages(messages []chat.Message) chat.ConversationContext {
+func AnalyzeMessages(messages []conversations.Message) chat.ConversationContext {
 	ctx := chat.ConversationContext{
 		AnsweredTopics: make(map[string]chat.AnsweredTopic),
 	}
@@ -23,20 +24,25 @@ func AnalyzeMessages(messages []chat.Message) chat.ConversationContext {
 	pendingQuestions := make(map[string]pendingQuestion)
 
 	for i, msg := range messages {
-		switch msg.Role {
-		case chat.RoleAssistant:
-			// Parse assistant content to find tool calls
-			var content chat.AssistantContent
-			if err := json.Unmarshal(msg.Content, &content); err != nil {
+		switch msg.Type {
+		case conversations.TypeAssistant:
+			var view conversations.AssistantView
+			if err := msg.Payload.DecodeView(&view); err != nil {
 				continue
 			}
+			var llm conversations.AssistantLLM
+			_ = msg.Payload.DecodeLLM(&llm)
+			arguments := make(map[string]json.RawMessage, len(llm.Calls))
+			for _, call := range llm.Calls {
+				arguments[call.ID] = call.Arguments
+			}
 
-			for _, tc := range content.ToolCalls {
-				switch tc.ToolName {
+			for _, call := range view.Calls {
+				switch call.Name {
 				case "naoki_ask_user":
-					pq := parseAskUserCall(tc)
+					pq := parseAskUserCall(arguments[call.ID])
 					if pq.topic != "" && pq.question != "" {
-						pendingQuestions[tc.CallID] = pq
+						pendingQuestions[call.ID] = pq
 					}
 
 				case "naoki_choose_design_style":
@@ -48,14 +54,13 @@ func AnalyzeMessages(messages []chat.Message) chat.ConversationContext {
 				}
 			}
 
-		case chat.RoleUser:
-			// Parse user content for responses to pending questions
-			var content chat.UserContent
-			if err := json.Unmarshal(msg.Content, &content); err != nil {
+		case conversations.TypeUser:
+			var view conversations.UserView
+			if err := msg.Payload.DecodeView(&view); err != nil {
 				continue
 			}
 
-			text := strings.TrimSpace(content.Text)
+			text := strings.TrimSpace(view.Text)
 			if text == "" {
 				continue
 			}
@@ -78,10 +83,9 @@ func AnalyzeMessages(messages []chat.Message) chat.ConversationContext {
 			// Infer product type from clear statements
 			inferProductType(&ctx, text)
 
-		case chat.RoleToolResult:
-			// Check for design style results
-			var result chat.ToolResultContent
-			if err := json.Unmarshal(msg.Content, &result); err != nil {
+		case conversations.TypeToolResult:
+			var result conversations.ToolResultLLM
+			if err := msg.Payload.DecodeLLM(&result); err != nil {
 				continue
 			}
 
@@ -106,13 +110,13 @@ type pendingQuestion struct {
 	options  []string
 }
 
-func parseAskUserCall(tc chat.ToolCallContent) pendingQuestion {
+func parseAskUserCall(arguments []byte) pendingQuestion {
 	var args struct {
 		Question string   `json:"question"`
 		Topic    string   `json:"topic"`
 		Options  []string `json:"options"`
 	}
-	if err := json.Unmarshal(tc.Arguments, &args); err != nil {
+	if err := json.Unmarshal(arguments, &args); err != nil {
 		return pendingQuestion{}
 	}
 	return pendingQuestion{

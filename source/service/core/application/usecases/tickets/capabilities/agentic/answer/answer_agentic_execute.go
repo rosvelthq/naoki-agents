@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"naokiagents/service/core/application/library/askuser"
-	"naokiagents/service/core/application/library/threadwindow"
+	"naokiagents/service/core/application/library/pendingask"
 	agenticlib "naokiagents/service/core/application/usecases/tickets/capabilities/agentic/library"
 	sessionlib "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/library"
 	"naokiagents/service/core/domain/organization"
@@ -46,15 +46,17 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if tk == nil {
 		return Response{}, fmt.Errorf("%w: ticket not found", ticket.ErrInvalidAgenticSend)
 	}
-	rows, err := threadwindow.Tail(ctx, u.tickets, cmd.ThreadID, u.maxMessages)
+	rows, err := u.runtime.Conversations.Tail(ctx, conversations.Tail{
+		OrganizationID: tk.OrganizationID, ThreadID: cmd.ThreadID, MaxRows: u.maxMessages,
+	})
 	if err != nil {
 		return Response{}, fmt.Errorf("list messages: %w", err)
 	}
-	pending, ok := askuser.FindPendingAskUser(rows)
+	pending, ok := pendingask.Find(rows, conversations.ThreadDiscussion)
 	if !ok {
 		return Response{}, ticket.ErrNoPendingAskUser
 	}
-	if wantID := strings.TrimSpace(cmd.MessageID); wantID != "" && wantID != pending.AskMessageID {
+	if wantID := strings.TrimSpace(cmd.MessageID); wantID != "" && wantID != pending.MessageID {
 		return Response{}, fmt.Errorf("%w: message id does not match pending ask", ticket.ErrNoPendingAskUser)
 	}
 	if wantID := strings.TrimSpace(cmd.ToolCallID); wantID != "" && wantID != pending.ToolCallID {

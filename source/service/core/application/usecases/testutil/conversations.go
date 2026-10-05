@@ -15,6 +15,14 @@ type MockConversationHistory struct {
 	StateFn  func(context.Context, conversations.GetThread) (conversations.ThreadState, error)
 	GetFn    func(context.Context, conversations.GetMessage) (conversations.Message, error)
 	AppendFn func(context.Context, conversations.Append) ([]conversations.Message, error)
+	RepairFn func([]output.LLMMessage) []output.LLMMessage
+}
+
+func (m *MockConversationHistory) RepairLLMHistory(messages []output.LLMMessage) []output.LLMMessage {
+	if m != nil && m.RepairFn != nil {
+		return m.RepairFn(messages)
+	}
+	return messages
 }
 
 // BuildLLMHistory delegates to BuildFn. Tests that need the real builder set

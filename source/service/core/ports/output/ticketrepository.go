@@ -48,13 +48,13 @@ type TicketRepository interface {
 
 	// Messages
 	CreateMessage(ctx context.Context, m ticket.Message) (id string, createdAt time.Time, err error)
-	// UpdateMessageContent rewrites thr_messages.message for any author (SYSTEM job parent seal).
+	// UpdateMessageContent replaces the visible text for any author (SYSTEM job parent seal).
 	UpdateMessageContent(ctx context.Context, messageID, content string) error
 	// UpdateUserMessageContent updates prose for a USER message (pending inbound edit).
 	UpdateUserMessageContent(ctx context.Context, messageID, content string) error
 	// DeleteUserMessage removes a USER prose row (pending inbound retract). Attachments cascade.
 	DeleteUserMessage(ctx context.Context, messageID string) error
-	// PublishMessages sets published_at (agent reading order) without rewriting created_at.
+	// PublishMessages assigns queued rows their history position and publication time.
 	PublishMessages(ctx context.Context, messageIDs []string, at time.Time) error
 	GetMessageByID(ctx context.Context, id string) (*ticket.Message, error)
 	ListMessages(ctx context.Context, threadID string, offset, limit int) ([]ticket.Message, int, error)

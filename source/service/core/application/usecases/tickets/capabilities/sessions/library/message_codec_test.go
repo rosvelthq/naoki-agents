@@ -10,7 +10,7 @@ import (
 	"naokiagents/service/core/ports/output"
 )
 
-func TestEncodeDecode_AssistantWithTools(t *testing.T) {
+func TestEncodeAssistantWithTools(t *testing.T) {
 	row, err := sendlib.EncodeLLMMessage(output.LLMMessage{
 		Role:    output.LLMRoleAssistant,
 		Content: "Working on it.",
@@ -34,16 +34,9 @@ func TestEncodeDecode_AssistantWithTools(t *testing.T) {
 	if row.ToolCalls[0].HumanPreview != "write a.ts" {
 		t.Fatalf("human preview=%q", row.ToolCalls[0].HumanPreview)
 	}
-	msg, ok := sendlib.DecodeMessage(row)
-	if !ok {
-		t.Fatal("decode failed")
-	}
-	if msg.Content != "Working on it." || len(msg.ToolCalls) != 1 || msg.ToolCalls[0].Name != "write_file" {
-		t.Fatalf("got %+v", msg)
-	}
 }
 
-func TestEncodeDecode_ToolResult_HumanVsLLM_AndName(t *testing.T) {
+func TestEncodeToolResult_HumanVsLLM_AndName(t *testing.T) {
 	secret := `{"token":"super-secret"}`
 	row, err := sendlib.EncodeLLMMessage(output.LLMMessage{
 		Role:    output.LLMMessageRole("tool:c1"),
@@ -69,21 +62,6 @@ func TestEncodeDecode_ToolResult_HumanVsLLM_AndName(t *testing.T) {
 	}
 	if row.ToolName == nil || *row.ToolName != "write_file" {
 		t.Fatalf("tool_name=%v", row.ToolName)
-	}
-	msg, ok := sendlib.DecodeMessage(row)
-	if !ok || string(msg.Role) != "tool:c1" || msg.Content != secret {
-		t.Fatalf("got %+v ok=%v", msg, ok)
-	}
-}
-
-func TestDecode_LegacyPlainAndSkipsToolCallsStub(t *testing.T) {
-	msg, ok := sendlib.DecodeMessage(ticket.Message{Author: ticket.AuthorUser, Message: "hello"})
-	if !ok || msg.Content != "hello" {
-		t.Fatalf("legacy prose: %+v", msg)
-	}
-	_, ok = sendlib.DecodeMessage(ticket.Message{Author: ticket.AuthorAgent, Message: "tool_calls:2"})
-	if ok {
-		t.Fatal("tool_calls stub must be skipped for LLM history")
 	}
 }
 

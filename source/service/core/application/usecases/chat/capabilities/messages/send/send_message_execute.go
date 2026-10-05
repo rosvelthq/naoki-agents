@@ -162,12 +162,8 @@ func (u *UseCase) prepareRun(ctx context.Context, cmd Command, model string, org
 	}
 	historyRows = sendlib.TruncateByTokens(historyRows, u.maxHistoryTokens)
 
-	// Analyze conversation history to build context about already-answered topics
-	legacyRows, err := u.chats.ListMessages(ctx, cmd.ConversationID, 0, u.maxMessages)
-	if err != nil {
-		return preparedRun{}, err
-	}
-	convContext := contextanalysis.AnalyzeMessages(legacyRows)
+	// Analyze the same newest flat rows that are replayed to the model.
+	convContext := contextanalysis.AnalyzeMessages(rows)
 	promptState, err := threadprompt.Load(ctx, u.conversations, orgID, cmd.ConversationID, rows)
 	if err != nil {
 		return preparedRun{}, err

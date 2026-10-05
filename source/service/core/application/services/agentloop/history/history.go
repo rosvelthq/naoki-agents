@@ -68,7 +68,7 @@ func Build(ctx context.Context, rows []conversations.Message, opts Options) ([]o
 			decoded = append(decoded, output.LLMMessage{Role: output.LLMRoleUser, Content: InterruptedTurnNote})
 		}
 	}
-	return repairToolHistory(decoded), nil
+	return RepairToolHistory(decoded), nil
 }
 
 // turnOf is the turn a row belongs to: its turn_id, or its own id for the user
@@ -238,9 +238,9 @@ func decodeError(row conversations.Message, part string, err error) error {
 	return fmt.Errorf("history: decode %s for message %q: %w", part, row.ID, err)
 }
 
-// repairToolHistory keeps each assistant tool round contiguous and inserts one
+// RepairToolHistory keeps each assistant tool round contiguous and inserts one
 // deterministic result for every call whose stored result is absent.
-func repairToolHistory(messages []output.LLMMessage) []output.LLMMessage {
+func RepairToolHistory(messages []output.LLMMessage) []output.LLMMessage {
 	out := make([]output.LLMMessage, 0, len(messages))
 	var pending *pendingRound
 	flush := func() {

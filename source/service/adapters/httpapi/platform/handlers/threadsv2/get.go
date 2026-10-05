@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
+	"naokiagents/service/core/application/library/pendingask"
 	"naokiagents/services/conversations"
 )
 
@@ -43,17 +44,8 @@ func (h *Handler) GetThread(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// pendingAsk finds the newest published assistant row with an interactive
-// call and reports its first call that no later tool result answers. Only
-// that row counts: an older ask is superseded by a newer one.
-//
-// It walks the history backwards. A tool result answers the call with its id
-// in the nearest preceding assistant row that has one (call ids repeat across
-// a thread), so the results seen so far are kept as unmatched until an older
-// assistant row claims them. The assistant chat has no human tool result: the
-// user answers by writing, so there a newer user row answers any ask.
 func (h *Handler) pendingAsk(ctx context.Context, q conversations.GetThread, typ conversations.ThreadType) (*PendingAskDTO, error) {
-	unmatched := map[string]int{}
+	var history []conversations.Message
 	var before int64
 	for scanned := 0; scanned < pendingAskScanRows; {
 		rows, err := h.conv.Tail(ctx, conversations.Tail{
@@ -65,47 +57,16 @@ func (h *Handler) pendingAsk(ctx context.Context, q conversations.GetThread, typ
 		if err != nil {
 			return nil, err
 		}
-		for i := len(rows) - 1; i >= 0; i-- {
-			m := rows[i]
-			switch m.Type {
-			case conversations.TypeUser:
-				if typ == conversations.ThreadAssistant {
-					return nil, nil
-				}
-			case conversations.TypeToolResult:
-				if m.ToolCallID != nil {
-					unmatched[*m.ToolCallID]++
-				}
-			case conversations.TypeAssistant:
-				var view conversations.AssistantView
-				if err := m.Payload.DecodeView(&view); err != nil {
-					continue
-				}
-				asks := false
-				for _, call := range view.Calls {
-					if call.Interaction == nil {
-						continue
-					}
-					asks = true
-					if unmatched[call.ID] == 0 {
-						return &PendingAskDTO{MessageID: m.ID, CallID: call.ID, Interaction: call.Interaction}, nil
-					}
-				}
-				if asks {
-					return nil, nil
-				}
-				for _, call := range view.Calls {
-					if unmatched[call.ID] > 0 {
-						unmatched[call.ID]--
-					}
-				}
-			}
-		}
+		history = append(rows, history...)
 		scanned += len(rows)
-		if len(rows) < pendingAskPage || rows[0].Position == nil {
-			return nil, nil
+		if len(rows) == 0 || len(rows) < pendingAskPage || rows[0].Position == nil {
+			break
 		}
 		before = *rows[0].Position
 	}
-	return nil, nil
+	ask, ok := pendingask.Find(history, typ)
+	if !ok {
+		return nil, nil
+	}
+	return &PendingAskDTO{MessageID: ask.MessageID, CallID: ask.ToolCallID, Interaction: ask.Interaction}, nil
 }

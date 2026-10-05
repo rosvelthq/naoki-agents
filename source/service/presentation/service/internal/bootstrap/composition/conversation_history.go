@@ -3,8 +3,8 @@ package composition
 import (
 	"context"
 
-	agentloophistory "naokiagents/service/core/application/services/agentloop/history"
 	"naokiagents/service/core/application/interfaces"
+	agentloophistory "naokiagents/service/core/application/services/agentloop/history"
 	"naokiagents/service/core/ports/output"
 	"naokiagents/services/conversations"
 )
@@ -23,4 +23,8 @@ func (h conversationHistory) BuildLLMHistory(ctx context.Context, rows []convers
 		Model:            opts.Model,
 		IncludeReasoning: opts.IncludeReasoning,
 	})
+}
+
+func (conversationHistory) RepairLLMHistory(messages []output.LLMMessage) []output.LLMMessage {
+	return agentloophistory.RepairToolHistory(messages)
 }

@@ -43,6 +43,7 @@ func (history) Append(context.Context, conversations.Append) ([]conversations.Me
 func (history) BuildLLMHistory(context.Context, []conversations.Message, interfaces.HistoryOptions) ([]output.LLMMessage, error) {
 	return nil, nil
 }
+func (history) RepairLLMHistory(messages []output.LLMMessage) []output.LLMMessage { return messages }
 
 // Turn 300 of a long PLAN MODE thread: the message that set the mode is far
 // outside the tail, and the rules still reach the system prompt.

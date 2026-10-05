@@ -30,10 +30,11 @@ type history struct{ conversations.Conversations }
 func (history) BuildLLMHistory(context.Context, []conversations.Message, interfaces.HistoryOptions) ([]output.LLMMessage, error) {
 	return nil, nil
 }
+func (history) RepairLLMHistory(messages []output.LLMMessage) []output.LLMMessage { return messages }
 
 type readTool struct{}
 
-func (readTool) Schema() output.ToolSchema              { return output.ToolSchema{Name: "read_file"} }
+func (readTool) Schema() output.ToolSchema               { return output.ToolSchema{Name: "read_file"} }
 func (readTool) ToHumanString(output.LLMToolCall) string { return "read_file" }
 func (readTool) Execute(context.Context, output.LLMToolCall) (agentloop.ToolOutput, error) {
 	return agentloop.ToolOutput{Content: "ok"}, nil

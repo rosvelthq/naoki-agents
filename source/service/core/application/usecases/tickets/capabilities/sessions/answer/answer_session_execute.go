@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"naokiagents/service/core/application/library/askuser"
-	"naokiagents/service/core/application/library/threadwindow"
+	"naokiagents/service/core/application/library/pendingask"
 	sessionlib "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/library"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/services/conversations"
@@ -30,15 +30,17 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, err
 	}
 
-	rows, err := threadwindow.Tail(ctx, u.tickets, *state.ChatThreadID, u.maxMessages)
+	rows, err := u.runtime.Conversations.Tail(ctx, conversations.Tail{
+		OrganizationID: tk.OrganizationID, ThreadID: *state.ChatThreadID, MaxRows: u.maxMessages,
+	})
 	if err != nil {
 		return Response{}, fmt.Errorf("list messages: %w", err)
 	}
-	pending, ok := askuser.FindPendingAskUser(rows)
+	pending, ok := pendingask.Find(rows, conversations.ThreadChat)
 	if !ok {
 		return Response{}, ticket.ErrNoPendingAskUser
 	}
-	if wantMessageID := strings.TrimSpace(cmd.MessageID); wantMessageID != "" && wantMessageID != pending.AskMessageID {
+	if wantMessageID := strings.TrimSpace(cmd.MessageID); wantMessageID != "" && wantMessageID != pending.MessageID {
 		return Response{}, fmt.Errorf("%w: message id does not match pending ask", ticket.ErrNoPendingAskUser)
 	}
 	wantID := strings.TrimSpace(cmd.ToolCallID)
@@ -87,13 +89,13 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, fmt.Errorf("create tool result: %w", err)
 	}
 	// Older unanswered asks (USER noise between HITL pauses) must not stay
-	// unpaired — close them so history repair and FindPendingAskUser stay clean.
-	if err := u.closeLeftoverPendingAsks(ctx, *state.ChatThreadID); err != nil {
+	// unpaired — close them so history repair and pending-ask detection stay clean.
+	if err := u.closeLeftoverPendingAsks(ctx, tk.OrganizationID, *state.ChatThreadID); err != nil {
 		_ = u.sessionState.ReleaseSendLease(context.Background(), cmd.TicketID, leaseID)
 		return Response{}, err
 	}
 
-	preclaimed, err := sessionlib.DrainStrandedInboundPending(ctx, u.sessionState, u.tickets, u.runtime.Broadcast, cmd.TicketID)
+	preclaimed, err := sessionlib.DrainStrandedInboundPending(ctx, u.sessionState, u.tickets, u.runtime.Conversations, u.runtime.Broadcast, cmd.TicketID)
 	if err != nil {
 		_ = u.sessionState.ReleaseSendLease(context.Background(), cmd.TicketID, leaseID)
 		return Response{}, fmt.Errorf("drain stranded inbound: %w", err)
@@ -129,14 +131,16 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}, leaseID, prepared)}, nil
 }
 
-func (u *UseCase) closeLeftoverPendingAsks(ctx context.Context, threadID string) error {
+func (u *UseCase) closeLeftoverPendingAsks(ctx context.Context, organizationID, threadID string) error {
 	const max = 8
 	for range max {
-		rows, err := threadwindow.Tail(ctx, u.tickets, threadID, u.maxMessages)
+		rows, err := u.runtime.Conversations.Tail(ctx, conversations.Tail{
+			OrganizationID: organizationID, ThreadID: threadID, MaxRows: u.maxMessages,
+		})
 		if err != nil {
 			return fmt.Errorf("list messages: %w", err)
 		}
-		leftover, ok := askuser.FindPendingAskUser(rows)
+		leftover, ok := pendingask.Find(rows, conversations.ThreadChat)
 		if !ok {
 			return nil
 		}

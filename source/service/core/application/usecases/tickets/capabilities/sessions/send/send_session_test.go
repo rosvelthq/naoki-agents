@@ -13,6 +13,7 @@ import (
 	"naokiagents/service/core/domain/billing"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/services/conversations"
 )
 
 type stubLLM struct{}
@@ -172,24 +173,20 @@ func TestExecute_RejectsWhenAwaitingAskUser(t *testing.T) {
 	t.Parallel()
 	chatID := "thread-chat"
 	callID := "ask-1"
-	toolName := "naoki_ask_user"
 	tickets := &testutil.MockTicketRepository{
 		GetByIDFn: func(ctx context.Context, id string) (*ticket.Ticket, error) {
-			return &ticket.Ticket{ID: id, Kind: ticket.KindInteractive, Status: ticket.StatusInProgress}, nil
-		},
-		ListMessagesFn: func(ctx context.Context, threadID string, offset, limit int) ([]ticket.Message, int, error) {
-			return []ticket.Message{{
-				ID:     "m1",
-				Kind:   ticket.MessageKindAssistant,
-				Author: ticket.AuthorAgent,
-				ToolCalls: []ticket.MessageToolCall{{
-					ToolCallID: callID,
-					Name:       toolName,
-					Arguments:  `{"question":"Ship it?","kind":"confirm"}`,
-				}},
-			}}, 1, nil
+			return &ticket.Ticket{ID: id, OrganizationID: "org-1", Kind: ticket.KindInteractive, Status: ticket.StatusInProgress}, nil
 		},
 	}
+	payload, err := conversations.NewPayload(conversations.AssistantView{Calls: []conversations.CallView{{
+		ID: callID, Name: conversations.AskToolName, Interaction: &conversations.Interaction{Kind: "confirm", Question: "Ship it?"},
+	}}}, conversations.AssistantLLM{Calls: []conversations.CallLLM{{ID: callID, Arguments: []byte(`{"question":"Ship it?"}`)}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	history := &testutil.MockConversationHistory{TailFn: func(context.Context, conversations.Tail) ([]conversations.Message, error) {
+		return []conversations.Message{{ID: "m1", Type: conversations.TypeAssistant, Payload: payload}}, nil
+	}}
 	members := &testutil.MockTicketMemberRepository{
 		ListAccountIDsByTicketIDFn: func(ctx context.Context, ticketID string) ([]string, error) {
 			return []string{"a"}, nil
@@ -200,8 +197,8 @@ func TestExecute_RejectsWhenAwaitingAskUser(t *testing.T) {
 			return &ticket.SessionState{TicketID: ticketID, ChatThreadID: &chatID}, nil
 		},
 	}
-	uc := newSendUC(tickets, members, state)
-	_, err := uc.Execute(context.Background(), sendsession.Command{AccountID: "a", TicketID: "t", Content: "hi", Model: "mock/model"})
+	uc := sendsession.NewUseCase(tickets, history, members, state, nil, nil, nil, stubSessionAgent{}, stubLLM{}, nil, sendsession.Options{})
+	_, err = uc.Execute(context.Background(), sendsession.Command{AccountID: "a", TicketID: "t", Content: "hi", Model: "mock/model"})
 	if !errors.Is(err, ticket.ErrSessionAwaitingUser) {
 		t.Fatalf("got %v, want ErrSessionAwaitingUser", err)
 	}

@@ -6,11 +6,11 @@ import (
 	"strings"
 
 	"naokiagents/service/core/application/interfaces"
-	"naokiagents/service/core/application/library/askuser"
-	"naokiagents/service/core/application/library/threadwindow"
+	"naokiagents/service/core/application/library/pendingask"
 	sessionlib "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/library"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/ports/input"
+	"naokiagents/services/conversations"
 )
 
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
@@ -33,11 +33,13 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, err
 	}
 
-	rows, err := threadwindow.Tail(ctx, u.tickets, *state.ChatThreadID, u.maxMessages)
+	rows, err := u.runtime.Conversations.Tail(ctx, conversations.Tail{
+		OrganizationID: tk.OrganizationID, ThreadID: *state.ChatThreadID, MaxRows: u.maxMessages,
+	})
 	if err != nil {
 		return Response{}, fmt.Errorf("list messages: %w", err)
 	}
-	if _, pending := askuser.FindPendingAskUser(rows); pending {
+	if _, pending := pendingask.Find(rows, conversations.ThreadChat); pending {
 		return Response{}, ticket.ErrSessionAwaitingUser
 	}
 
@@ -62,7 +64,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, fmt.Errorf("%w: unknown lease result", ticket.ErrInvalidSession)
 	}
 
-	preclaimed, err := sessionlib.DrainStrandedInboundPending(ctx, u.sessionState, u.tickets, u.runtime.Broadcast, cmd.TicketID)
+	preclaimed, err := sessionlib.DrainStrandedInboundPending(ctx, u.sessionState, u.tickets, u.runtime.Conversations, u.runtime.Broadcast, cmd.TicketID)
 	if err != nil {
 		_ = u.sessionState.ReleaseSendLease(context.Background(), cmd.TicketID, leaseID)
 		return Response{}, fmt.Errorf("drain stranded inbound: %w", err)

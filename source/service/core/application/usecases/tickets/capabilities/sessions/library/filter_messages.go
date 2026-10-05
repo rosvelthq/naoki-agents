@@ -2,6 +2,7 @@ package library
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -12,30 +13,6 @@ import (
 	"naokiagents/service/core/ports/output"
 	"naokiagents/services/conversations"
 )
-
-// FilterOutMessageIDs drops rows whose IDs appear in skip (e.g. retracted inbound).
-func FilterOutMessageIDs(rows []ticket.Message, skipIDs []string) []ticket.Message {
-	if len(rows) == 0 || len(skipIDs) == 0 {
-		return rows
-	}
-	skip := make(map[string]struct{}, len(skipIDs))
-	for _, id := range skipIDs {
-		if id != "" {
-			skip[id] = struct{}{}
-		}
-	}
-	if len(skip) == 0 {
-		return rows
-	}
-	out := make([]ticket.Message, 0, len(rows))
-	for _, m := range rows {
-		if _, hide := skip[m.ID]; hide {
-			continue
-		}
-		out = append(out, m)
-	}
-	return out
-}
 
 // FilterOutConversationRows keeps queued or cancelled inbound rows out of the
 // provider history until the session state machine publishes them.
@@ -87,6 +64,7 @@ func HiddenInboundMessageIDs(ctx context.Context, state output.SessionStateRepos
 func promoteClaimedInbound(
 	ctx context.Context,
 	tickets output.TicketRepository,
+	history ConversationHistory,
 	broadcast interfaces.BroadcastService,
 	ticketID string,
 	rows []ticket.SessionInbound,
@@ -111,36 +89,40 @@ func promoteClaimedInbound(
 			publishSessionMessage(ctx, broadcast, ticketID, *msg)
 		}
 	}
-	return claimedInboundToLLM(ctx, tickets, attachments, model, rows)
+	return claimedInboundToLLM(ctx, history, attachments, model, rows)
 }
 
 func claimedInboundToLLM(
 	ctx context.Context,
-	tickets output.TicketRepository,
+	history ConversationHistory,
 	attachments interfaces.MessageAttachmentsService,
 	model string,
 	rows []ticket.SessionInbound,
 ) ([]output.LLMMessage, error) {
-	if !InboundRowsHaveAttachments(rows) || tickets == nil || attachments == nil {
+	if !InboundRowsHaveAttachments(rows) || history == nil || attachments == nil {
 		return inboundToLLMMessages(rows), nil
 	}
-	msgRows := make([]ticket.Message, 0, len(rows))
+	msgRows := make([]conversations.Message, 0, len(rows))
 	for _, row := range rows {
 		if row.MessageID == nil || *row.MessageID == "" {
 			continue
 		}
-		msg, err := tickets.GetMessageByID(ctx, *row.MessageID)
+		msg, err := history.GetMessage(ctx, conversations.GetMessage{
+			OrganizationID: row.OrganizationID,
+			MessageID:      *row.MessageID,
+		})
+		if errors.Is(err, conversations.ErrNotFound) {
+			continue // gone since it was queued: same as before, it is skipped
+		}
 		if err != nil {
 			return nil, fmt.Errorf("get inbound message %s: %w", *row.MessageID, err)
 		}
-		if msg != nil {
-			msgRows = append(msgRows, *msg)
-		}
+		msgRows = append(msgRows, msg)
 	}
 	if len(msgRows) == 0 {
 		return inboundToLLMMessages(rows), nil
 	}
-	return MessagesToLLM(ctx, msgRows, attachments, model)
+	return history.BuildLLMHistory(ctx, msgRows, interfaces.HistoryOptions{Attachments: attachments, Model: model})
 }
 
 func publishSessionMessage(ctx context.Context, broadcast interfaces.BroadcastService, ticketID string, m ticket.Message) {
@@ -241,6 +223,7 @@ func DrainStrandedInboundPending(
 	ctx context.Context,
 	sessionState output.SessionStateRepository,
 	tickets output.TicketRepository,
+	history ConversationHistory,
 	broadcast interfaces.BroadcastService,
 	ticketID string,
 ) ([]ticket.SessionInbound, error) {
@@ -254,14 +237,14 @@ func DrainStrandedInboundPending(
 	if len(rows) == 0 {
 		return nil, nil
 	}
-	if _, err := promoteClaimedInbound(ctx, tickets, broadcast, ticketID, rows, nil, ""); err != nil {
+	if _, err := promoteClaimedInbound(ctx, tickets, history, broadcast, ticketID, rows, nil, ""); err != nil {
 		return nil, err
 	}
 	return rows, nil
 }
 
 // InboundRowsHaveAttachments is true when any claimed row carries attachment IDs.
-// Those need MessagesToLLM / PrepareHistory so image parts are hydrated.
+// Those need BuildLLMHistory / PrepareHistory so image parts are hydrated.
 func InboundRowsHaveAttachments(rows []ticket.SessionInbound) bool {
 	for _, row := range rows {
 		if len(row.AttachmentIDs) > 0 {
@@ -273,7 +256,7 @@ func InboundRowsHaveAttachments(rows []ticket.SessionInbound) bool {
 
 // CompactPreparedHistory keeps the leading system message, then truncates and
 // repairs tool pairing — same post-steps as PrepareHistory without a DB reload.
-func CompactPreparedHistory(history []output.LLMMessage, maxTokens int) []output.LLMMessage {
+func CompactPreparedHistory(history []output.LLMMessage, maxTokens int, conversations ConversationHistory) []output.LLMMessage {
 	if len(history) == 0 {
 		return history
 	}
@@ -285,7 +268,7 @@ func CompactPreparedHistory(history []output.LLMMessage, maxTokens int) []output
 		rest = history[1:]
 	}
 	rest = TruncateByTokens(rest, maxTokens)
-	rest = RepairToolHistory(rest)
+	rest = conversations.RepairLLMHistory(rest)
 	if sys == nil {
 		return rest
 	}

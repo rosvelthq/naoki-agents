@@ -7,8 +7,7 @@ import (
 	"time"
 
 	"naokiagents/service/core/application/interfaces"
-	"naokiagents/service/core/application/library/askuser"
-	"naokiagents/service/core/application/library/threadwindow"
+	"naokiagents/service/core/application/library/pendingask"
 	agenticlib "naokiagents/service/core/application/usecases/tickets/capabilities/agentic/library"
 	sessionlib "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/library"
 	"naokiagents/service/core/domain/thread"
@@ -62,11 +61,13 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if err != nil {
 		return Response{}, err
 	}
-	rows, err := threadwindow.Tail(ctx, u.tickets, cmd.ThreadID, u.maxMessages)
+	rows, err := u.runtime.Conversations.Tail(ctx, conversations.Tail{
+		OrganizationID: tk.OrganizationID, ThreadID: cmd.ThreadID, MaxRows: u.maxMessages,
+	})
 	if err != nil {
 		return Response{}, fmt.Errorf("list messages: %w", err)
 	}
-	if _, pending := askuser.FindPendingAskUser(rows); pending {
+	if _, pending := pendingask.Find(rows, conversations.ThreadDiscussion); pending {
 		return Response{}, ticket.ErrAgenticAwaitingUser
 	}
 	parentID, err := u.resolveParent(ctx, cmd)

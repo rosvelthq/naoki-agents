@@ -35,7 +35,6 @@ VCS **installation** and **repository** rows are **platform-scoped** (no `organi
 idn_accounts ──┬── org_members ── org_organizations
                │                      │
                │                      ├── thr_threads ── thr_messages ── thr_message_attachments
-               │                      │                      └── thr_message_tool_calls
                │                      │       └── thr_ticket_threads ── tkt_tickets (optional attach)
                │                      │
                │                      ├── prj_projects ── prj_members
@@ -67,7 +66,7 @@ wsp_image_builds, wsp_naokifiles, wsp_mcp_*  (workspace module)
 | Organizations | `org_organizations`, `org_members`, `org_roles`, `org_permissions`, `invite_tokens` | Organization isolation and RBAC. |
 | Projects | `prj_projects`, `prj_members`, `prj_roles`, … | Projects under an org. |
 | Tickets | `tkt_trackers`, `tkt_tickets` (`kind`, active runtime prefs), `tkt_ticket_members`, `tkt_session_state`, `tkt_*` children (not threads) | Ticket aggregate, interactive sessions, evaluations. |
-| Threads | `thr_threads`, `thr_ticket_threads`, `thr_messages`, `thr_message_tool_calls`, `thr_message_attachments`, `thr_thread_members` | Org-scoped conversations; optional ticket attach via `thr_ticket_threads`. Types: DISCUSSION, CHAT, SYSTEM, ASSISTANT. Message image attachments link `thr_messages` → `stg_objects`. |
+| Threads | `thr_threads`, `thr_ticket_threads`, `thr_messages`, `thr_message_attachments`, `thr_thread_members` | Org-scoped conversations; optional ticket attach via `thr_ticket_threads`. Types: DISCUSSION, CHAT, SYSTEM, ASSISTANT. Message image attachments link `thr_messages` → `stg_objects`. |
 | VCS | `vcs_installations`, `vcs_identities`, `vcs_repositories`, `vcs_links`, `vcs_templates` | GitHub App, repos, project links. |
 | Workspace | `wsp_variables`, `wsp_ticket_variable_overlays`, `wsp_directives`, `wsp_image_builds`, `wsp_naokifiles`, `wsp_mcp_servers`, `wsp_mcp_server_connections`, `wsp_mcp_server_projects` | Per-repo variables (`value_target` + `sensitive` store shape), ticket overlays; NAOKIFILE artifacts; org MCP catalog. |
 | Orchestrator | `orc_jobs`, `orc_job_logs`, `orc_environments`, `orc_environment_endpoints`, `orc_llm_usage_turns`, `orc_llm_usage_messages`, `orc_llm_usage_message_calculations`, `orc_llm_usage_plates` | Background job queue; ticket-scoped web environments; raw LLM metering, append-only priced calculations, and correction-aware projections. `orc_llm_usage_message_effective` selects the latest append. |
@@ -76,6 +75,27 @@ wsp_image_builds, wsp_naokifiles, wsp_mcp_*  (workspace module)
 | App vars | `apv_entries`, `apv_loaders`, `apv_llm_models` (`supports_vision`), `apv_llm_model_pricings`, `apv_usd_conversions`, `apv_usd_credits` | SQL-generated dotenv matrix plus the mutable model, pricing, FX, and USD-credit catalog. Cross-cutting infra — see [architecture/modules.md](../architecture/modules.md#app-vars-apv_). |
 
 Legacy unprefixed names (`accounts`, `jobs`, …) appear only in older docs — the live schema uses prefixes above.
+
+## Conversation messages (`thr_messages`)
+
+Conversation history is a flat, position-ordered stream. Each row has one of
+four types: `user`, `assistant`, `tool_result`, or `event`. One assistant row
+contains the response text, reasoning metadata, and all tool calls for that
+provider response; tool results arrive as later rows and pair to calls through
+`tool_call_id`.
+
+`position` is the authoritative history order. A null position means the row
+is queued and not yet visible to the agent; publishing assigns both its
+position and `published_at`. Rows from one agent turn share `turn_id`, while
+`account_id`, `agent_id`, and `parent_message_id` carry authorship and reply
+relationships.
+
+The `payload` JSON has versioned `view` and optional `llm` members. `view` is
+safe for public APIs and survives retention. `llm` contains provider replay
+data such as raw tool arguments, full results, reasoning, and signatures; it
+never leaves through `/v2` and redaction removes it without deleting the row.
+Attachments remain normalized in `thr_message_attachments` rather than being
+duplicated in the payload.
 
 ## Storage (`stg_`)
 

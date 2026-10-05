@@ -1,20 +1,15 @@
 package postgresql_test
 
-// contextanalysis reads the chat JSON of the messages the bridge projects (R15).
-// It lives in an adapter module because the core may not import adapters
-// (depguard core-inward-only), and this module already depends on both.
-
 import (
 	"encoding/json"
 	"testing"
 
-	"naokiagents/service/adapters/repositories/conversationsbridge"
 	"naokiagents/service/core/application/services/chat/contextanalysis"
 	"naokiagents/service/core/domain/chat"
 	"naokiagents/services/conversations"
 )
 
-func TestAnalyzeMessagesStillReadsAssistantJSONProjectedByBridge(t *testing.T) {
+func TestAnalyzeMessagesReadsFlatConversationPayload(t *testing.T) {
 	assistantPayload, err := conversations.NewPayload(
 		conversations.AssistantView{Calls: []conversations.CallView{{ID: "ask-1", Name: "naoki_ask_user"}}},
 		conversations.AssistantLLM{Calls: []conversations.CallLLM{{
@@ -29,12 +24,9 @@ func TestAnalyzeMessagesStillReadsAssistantJSONProjectedByBridge(t *testing.T) {
 		t.Fatal(err)
 	}
 	first, second := int64(1), int64(2)
-	rows, err := conversationsbridge.ChatRows([]conversations.Message{
+	rows := []conversations.Message{
 		{ID: "assistant", Type: conversations.TypeAssistant, Position: &first, Payload: assistantPayload},
 		{ID: "user", Type: conversations.TypeUser, Position: &second, Payload: userPayload},
-	})
-	if err != nil {
-		t.Fatal(err)
 	}
 	got := contextanalysis.AnalyzeMessages(rows)
 	topic, ok := got.AnsweredTopics[chat.TopicProductSurface]

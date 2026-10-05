@@ -7,6 +7,7 @@ import (
 	"naokiagents/service/core/application/interfaces"
 	agentloophistory "naokiagents/service/core/application/services/agentloop/history"
 	"naokiagents/service/core/application/services/sessions/turngate"
+	"strings"
 	"testing"
 	"time"
 
@@ -90,6 +91,15 @@ type recordingLoop struct {
 
 func (r *recordingLoop) Run(_ context.Context, in agentloopsvc.RunInput) (agentloopsvc.RunResult, error) {
 	r.tools = in.Tools
+	return agentloopsvc.RunResult{StopReason: agentloopsvc.StopDone}, nil
+}
+
+type conversationRecordingLoop struct {
+	conversation agentloopsvc.Conversation
+}
+
+func (r *conversationRecordingLoop) Run(_ context.Context, in agentloopsvc.RunInput) (agentloopsvc.RunResult, error) {
+	r.conversation = append(agentloopsvc.Conversation(nil), in.Conversation...)
 	return agentloopsvc.RunResult{StopReason: agentloopsvc.StopDone}, nil
 }
 
@@ -179,6 +189,52 @@ func (fakeConversationHistory) BuildLLMHistory(ctx context.Context, rows []conve
 	return agentloophistory.Build(ctx, rows, agentloophistory.Options{Attachments: opts.Attachments, Model: opts.Model, IncludeReasoning: opts.IncludeReasoning})
 }
 
+func (fakeConversationHistory) RepairLLMHistory(messages []output.LLMMessage) []output.LLMMessage {
+	return agentloophistory.RepairToolHistory(messages)
+}
+
+type windowConversationHistory struct {
+	rows []conversations.Message
+}
+
+func (h windowConversationHistory) Tail(_ context.Context, q conversations.Tail) ([]conversations.Message, error) {
+	start := len(h.rows) - q.MaxRows
+	if start < 0 {
+		start = 0
+	}
+	return append([]conversations.Message(nil), h.rows[start:]...), nil
+}
+
+func (h windowConversationHistory) List(_ context.Context, q conversations.List) (conversations.Page, error) {
+	limit := q.Limit
+	if limit <= 0 || limit > len(h.rows) {
+		limit = len(h.rows)
+	}
+	return conversations.Page{Messages: append([]conversations.Message(nil), h.rows[:limit]...)}, nil
+}
+
+func (windowConversationHistory) ThreadState(context.Context, conversations.GetThread) (conversations.ThreadState, error) {
+	return conversations.ThreadState{}, nil
+}
+
+func (windowConversationHistory) GetMessage(_ context.Context, q conversations.GetMessage) (conversations.Message, error) {
+	position := int64(10)
+	return conversations.Message{ID: q.MessageID, Position: &position}, nil
+}
+
+func (windowConversationHistory) Append(_ context.Context, cmd conversations.Append) ([]conversations.Message, error) {
+	position := int64(11)
+	return []conversations.Message{{ID: "turn-ended", Type: cmd.Messages[0].Type, Position: &position}}, nil
+}
+
+func (windowConversationHistory) BuildLLMHistory(ctx context.Context, rows []conversations.Message, opts interfaces.HistoryOptions) ([]output.LLMMessage, error) {
+	return agentloophistory.Build(ctx, rows, agentloophistory.Options{Attachments: opts.Attachments, Model: opts.Model, IncludeReasoning: opts.IncludeReasoning})
+}
+
+func (windowConversationHistory) RepairLLMHistory(messages []output.LLMMessage) []output.LLMMessage {
+	return agentloophistory.RepairToolHistory(messages)
+}
+
 func newUC(repo *fakeChatRepo, loop agentloopsvc.AgentLoop, llm sendmessage.LLMClient) *sendmessage.UseCase {
 	if llm == nil {
 		llm = fakeLLM{}
@@ -228,6 +284,46 @@ func TestSend_RejectsEmptyContent(t *testing.T) {
 	if !errors.Is(err, chat.ErrInvalid) {
 		t.Fatalf("err = %v, want ErrInvalid", err)
 	}
+}
+
+func TestSend_ContextAnalysisUsesNewestMaxMessages(t *testing.T) {
+	rows := []conversations.Message{
+		conversationUser(t, "old", 1, "Build a browser web app"),
+		conversationUser(t, "middle", 2, "The audience is designers"),
+		conversationUser(t, "new", 3, "Actually make it a mobile app"),
+	}
+	history := windowConversationHistory{rows: rows}
+	repo := &fakeChatRepo{conv: goodConv(), leaseResult: chat.LeaseAcquired}
+	loop := &conversationRecordingLoop{}
+	uc := sendmessage.NewUseCase(repo, history, loop, fakeLLM{}, stubAssistantReads{}, nil, nil, nil, nil, turngate.NewService(), sendmessage.Options{
+		DefaultModel: "deepseek/deepseek-v4-flash",
+		LeaseTimeout: 10 * time.Minute,
+		MaxMessages:  2,
+	})
+	resp, err := uc.Execute(context.Background(), baseCmd())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = drainEvents(resp)
+	if len(loop.conversation) == 0 {
+		t.Fatal("agent loop did not receive a conversation")
+	}
+	system := loop.conversation[0].Content
+	if !strings.Contains(system, "Product surface: Phone / mobile app") {
+		t.Fatalf("system prompt does not contain newest mobile context")
+	}
+	if strings.Contains(system, "Product surface: Browser / web app") {
+		t.Fatalf("system prompt used oldest context instead of tail")
+	}
+}
+
+func conversationUser(t *testing.T, id string, position int64, text string) conversations.Message {
+	t.Helper()
+	payload, err := conversations.NewPayload(conversations.UserView{Text: text}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return conversations.Message{ID: id, Type: conversations.TypeUser, Position: &position, Payload: payload}
 }
 
 func TestSend_RejectsModelWithoutProviderPrefix(t *testing.T) {

@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	agentloophistory "naokiagents/service/core/application/services/agentloop/history"
+	"naokiagents/service/core/application/usecases/testutil"
 	sendlib "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/library"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/ports/output"
@@ -69,7 +71,8 @@ func TestCompactPreparedHistory_KeepsSystemAndTruncates(t *testing.T) {
 		)
 	}
 	// Tiny budget forces drop of older pairs; system must remain first.
-	got := sendlib.CompactPreparedHistory(history, 50)
+	conversations := &testutil.MockConversationHistory{RepairFn: agentloophistory.RepairToolHistory}
+	got := sendlib.CompactPreparedHistory(history, 50, conversations)
 	if len(got) == 0 || got[0].Role != output.LLMRoleSystem || got[0].Content != "sys" {
 		t.Fatalf("system not preserved: %+v", got)
 	}

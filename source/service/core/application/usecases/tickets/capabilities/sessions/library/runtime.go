@@ -396,7 +396,7 @@ func (r Runtime) RunSessionTurn(ctx context.Context, in TurnInput, leaseID strin
 		if len(claimed) == 0 {
 			return
 		}
-		if _, promErr := promoteClaimedInbound(ctx, r.Tickets, r.Broadcast, in.TicketID, claimed, r.Attachments, prepared.Model); promErr != nil {
+		if _, promErr := promoteClaimedInbound(ctx, r.Tickets, r.Conversations, r.Broadcast, in.TicketID, claimed, r.Attachments, prepared.Model); promErr != nil {
 			emit(ErrorStreamEvent(promErr))
 			return
 		}
@@ -420,7 +420,7 @@ func (r Runtime) RunSessionTurn(ctx context.Context, in TurnInput, leaseID strin
 			continue
 		}
 		prepared.History = ExtendPreparedHistoryForAfterTurn(prepared.History, claimed)
-		prepared.History = CompactPreparedHistory(prepared.History, r.MaxHistoryTokens)
+		prepared.History = CompactPreparedHistory(prepared.History, r.MaxHistoryTokens, r.Conversations)
 	}
 }
 
@@ -436,7 +436,7 @@ func (r Runtime) runOneAgentTurn(
 		return "", fmt.Errorf("consume pre-turn next_iteration inbound: %w", claimErr)
 	}
 	if len(claimed) > 0 {
-		injected, promErr := promoteClaimedInbound(ctx, r.Tickets, r.Broadcast, in.TicketID, claimed, r.Attachments, prepared.Model)
+		injected, promErr := promoteClaimedInbound(ctx, r.Tickets, r.Conversations, r.Broadcast, in.TicketID, claimed, r.Attachments, prepared.Model)
 		if promErr != nil {
 			return "", promErr
 		}
@@ -567,7 +567,7 @@ func (r Runtime) runOneAgentTurn(
 				if claimErr != nil {
 					return nil, claimErr
 				}
-				msgs, promErr := promoteClaimedInbound(c, r.Tickets, r.Broadcast, in.TicketID, rows, r.Attachments, prepared.Model)
+				msgs, promErr := promoteClaimedInbound(c, r.Tickets, r.Conversations, r.Broadcast, in.TicketID, rows, r.Attachments, prepared.Model)
 				if promErr != nil {
 					return nil, promErr
 				}

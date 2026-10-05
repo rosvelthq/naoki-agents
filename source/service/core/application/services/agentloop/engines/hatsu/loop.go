@@ -37,7 +37,7 @@ func (s *loopState) runLoop(ctx context.Context) (agentloop.RunResult, error) {
 		s.compactIfNeeded()
 		s.iterate()
 
-		resp, err := s.callLLM(ctx)
+		resp, err := s.callLLMWatchingInterrupts(ctx)
 		if err != nil {
 			s.emitTurn(ctx, nil, err)
 			s.logger.Log(domainlog.NewError("agentloop: llm call failed",

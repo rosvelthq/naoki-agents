@@ -19,6 +19,10 @@ type Config struct {
 	CompactionThresholdBytes int
 	KeepRecentToolResults    int
 	ReusablePrefix           bool
+
+	// InterruptPollEvery is how often a running LLM call checks for an
+	// interrupt requested on another replica.
+	InterruptPollEvery time.Duration
 }
 
 func DefaultConfig() Config {
@@ -32,6 +36,7 @@ func DefaultConfig() Config {
 		CompactionThresholdBytes: 0,
 		KeepRecentToolResults:    8,
 		ReusablePrefix:           false,
+		InterruptPollEvery:       2 * time.Second,
 	}
 }
 
@@ -42,6 +47,9 @@ func (c Config) withDefaults() Config {
 	}
 	if c.MaxIterations == 0 {
 		c.MaxIterations = d.MaxIterations
+	}
+	if c.InterruptPollEvery <= 0 {
+		c.InterruptPollEvery = d.InterruptPollEvery
 	}
 	if c.MaxWallClock == 0 {
 		c.MaxWallClock = d.MaxWallClock

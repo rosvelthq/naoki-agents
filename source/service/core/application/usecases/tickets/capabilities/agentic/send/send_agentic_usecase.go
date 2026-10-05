@@ -46,11 +46,6 @@ func (u *UseCase) WithEntitlements(entitlements interfaces.EntitlementsService) 
 	return u
 }
 
-func (u *UseCase) WithTurnGate(turnGate interfaces.TurngateService) *UseCase {
-	u.runtime.TurnGate = turnGate
-	return u
-}
-
 func NewUseCase(
 	tickets output.TicketRepository,
 	conversations sessionlib.ConversationHistory,
@@ -63,9 +58,11 @@ func NewUseCase(
 	broadcast interfaces.BroadcastService,
 	llm LLMClient,
 	logger output.Logger,
+	// turnGate lets an interrupt on this replica cancel the running turn at once.
+	turnGate interfaces.TurngateService,
 	opts Options,
 ) *UseCase {
-	if tickets == nil || conversations == nil || trackers == nil || orgAgents == nil || resolveSystem == nil || agent == nil || leases == nil || llm == nil {
+	if tickets == nil || conversations == nil || trackers == nil || orgAgents == nil || resolveSystem == nil || agent == nil || leases == nil || llm == nil || turnGate == nil {
 		panic("send agentic: required dependency is nil")
 	}
 	if opts.MaxMessages <= 0 {
@@ -83,6 +80,7 @@ func NewUseCase(
 		maxMessages:  opts.MaxMessages,
 		leaseTimeout: opts.LeaseTimeout,
 		runtime: agenticlib.Runtime{
+			TurnGate:         turnGate,
 			Tickets:          tickets,
 			Conversations:    conversations,
 			Trackers:         trackers,

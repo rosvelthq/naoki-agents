@@ -1381,6 +1381,7 @@ func registerChatUseCases(app *App, deps RegisterDeps) {
 			di.MustGet[interfaces.AssistantPlanService](r),
 			deps.WebSearch,
 			di.MustGet[interfaces.MessageAttachmentsService](r),
+			di.MustGet[interfaces.TurngateService](r),
 			sendchatmessage.Options{
 				DefaultModel:     deps.Chat.DefaultModel,
 				LeaseTimeout:     lease,
@@ -1709,6 +1710,7 @@ func registerAgenticUseCases(app *App, deps RegisterDeps) {
 			deps.Broadcast,
 			deps.LLMRegistry.StrictRoutingClient(),
 			deps.Logger,
+			di.MustGet[interfaces.TurngateService](r),
 			sendagenticmessage.Options{
 				DefaultModel:     deps.Agentic.DefaultModel,
 				MaxMessages:      deps.Agentic.MaxHistoryMessages,
@@ -1744,6 +1746,7 @@ func registerAgenticUseCases(app *App, deps RegisterDeps) {
 			deps.Broadcast,
 			deps.LLMRegistry.StrictRoutingClient(),
 			deps.Logger,
+			di.MustGet[interfaces.TurngateService](r),
 			answeragenticmessage.Options{
 				DefaultModel:     deps.Agentic.DefaultModel,
 				MaxMessages:      deps.Agentic.MaxHistoryMessages,

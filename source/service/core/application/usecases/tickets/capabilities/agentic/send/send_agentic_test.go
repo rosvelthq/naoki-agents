@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"naokiagents/service/core/application/services/sessions/turngate"
 	"sync"
 	"testing"
 	"time"
@@ -234,6 +235,7 @@ func newFixture(t *testing.T, ticketKind ticket.Kind) fixture {
 
 	uc := sendagentic.NewUseCase(
 		tickets, conversationsPort, trackers, links, orgAgents, prompts.resolve, agentTurn, leases, broadcast, stubLLM{}, nil,
+		turngate.NewService(),
 		sendagentic.Options{DefaultModel: "test-model"},
 	)
 	return fixture{uc: uc, agentTurn: agentTurn, prompts: prompts, broadcast: broadcast, tickets: tickets, leases: leases, rows: &rows, mu: &mu}
@@ -483,6 +485,7 @@ func TestExecute_RejectsOverQuota(t *testing.T) {
 		&capturedBroadcast{},
 		stubLLM{},
 		nil,
+		turngate.NewService(),
 		sendagentic.Options{DefaultModel: "test-model"},
 	).WithEntitlements(ent)
 	ctx := currentorganization.WithContextOrganizationID(context.Background(), "org-1")

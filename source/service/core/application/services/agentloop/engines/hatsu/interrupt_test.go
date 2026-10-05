@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"testing"
+	"time"
 
 	"naokiagents/service/core/application/services/agentloop"
 	"naokiagents/service/core/ports/output"
@@ -74,5 +75,50 @@ func TestRun_InterruptDuringLLMCallIsInterruptedNotProviderError(t *testing.T) {
 	}
 	if res.StopReason != agentloop.StopInterrupted {
 		t.Fatalf("StopReason = %q, want INTERRUPTED, not PROVIDER_ERROR", res.StopReason)
+	}
+}
+
+// slowAgent is one long LLM call: it answers after 3 s unless its context ends.
+type slowAgent struct{ started chan struct{} }
+
+func (a *slowAgent) SendMessage(ctx context.Context, _ []output.LLMMessage, _ []output.ToolSchema, _ output.LLMSendOptions) (output.LLMSendResponse, error) {
+	close(a.started)
+	select {
+	case <-ctx.Done():
+		return output.LLMSendResponse{}, ctx.Err()
+	case <-time.After(3 * time.Second):
+		return output.LLMSendResponse{Content: "the whole essay", FinishReason: output.FinishStop}, nil
+	}
+}
+func (*slowAgent) ModelLimits(string) output.ModelLimits { return output.ModelLimits{} }
+func (*slowAgent) Complete(context.Context, []output.LLMMessage, output.LLMCompleteOptions) (output.LLMCompleteResult, error) {
+	return output.LLMCompleteResult{}, nil
+}
+
+// An interrupt that reached another replica stops a turn mid-call, not at the
+// next iteration: a response without tools has none (stage, 2026-10-05: Stop
+// let a whole essay finish).
+func TestRun_InterruptFromAnotherReplicaCutsTheLLMCall(t *testing.T) {
+	agent := &slowAgent{started: make(chan struct{})}
+	in := newRunInput(agent)
+	in.Events = &agentloop.RunEvents{ShouldStop: func(context.Context) (bool, error) {
+		select {
+		case <-agent.started:
+			return true, nil // requested while the call is in flight
+		default:
+			return false, nil
+		}
+	}}
+
+	t0 := time.Now()
+	res, err := New(Config{InterruptPollEvery: 20 * time.Millisecond}, nil).Run(context.Background(), in)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if res.StopReason != agentloop.StopInterrupted {
+		t.Fatalf("StopReason = %q, want INTERRUPTED", res.StopReason)
+	}
+	if d := time.Since(t0); d > time.Second {
+		t.Fatalf("stopped after %s; the call should be cut within a few polls", d)
 	}
 }

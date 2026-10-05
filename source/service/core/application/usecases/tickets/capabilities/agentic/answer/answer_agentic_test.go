@@ -28,7 +28,7 @@ func TestNewUseCasePanicsOnNilRequired(t *testing.T) {
 			t.Fatal("expected panic")
 		}
 	}()
-	answer.NewUseCase(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, answer.Options{})
+	answer.NewUseCase(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, answer.Options{})
 }
 
 func TestExecuteRejectsEmptyContent(t *testing.T) {

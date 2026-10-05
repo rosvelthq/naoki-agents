@@ -134,6 +134,40 @@ func (s *loopState) shouldStop(ctx context.Context) bool {
 	return stop
 }
 
+// callLLMWatchingInterrupts makes one LLM call and, while it is in flight,
+// polls ShouldStop: an interrupt that reached another replica cancels the call
+// within cfg.InterruptPollEvery instead of waiting for the next iteration (a
+// response without tools has no next iteration). The cancelled call then ends
+// the turn as INTERRUPTED through the provider-error path.
+func (s *loopState) callLLMWatchingInterrupts(ctx context.Context) (output.LLMSendResponse, error) {
+	if s.events == nil || s.events.ShouldStop == nil {
+		return s.callLLM(ctx)
+	}
+	every := s.cfg.InterruptPollEvery // read here: the goroutine may outlive the call briefly
+	callCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	finished := make(chan struct{})
+	defer close(finished)
+	go func() {
+		ticker := time.NewTicker(every)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-finished:
+				return
+			case <-callCtx.Done():
+				return
+			case <-ticker.C:
+				if s.shouldStop(ctx) {
+					cancel()
+					return
+				}
+			}
+		}
+	}()
+	return s.callLLM(callCtx)
+}
+
 func (s *loopState) iterate() { s.iterations++ }
 
 func (s *loopState) budgetGuard() (string, bool) {

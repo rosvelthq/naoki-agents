@@ -66,11 +66,6 @@ func (u *UseCase) WithAttachments(attachments interfaces.MessageAttachmentsServi
 	return u
 }
 
-func (u *UseCase) WithTurnGate(turnGate interfaces.TurngateService) *UseCase {
-	u.turnGate = turnGate
-	return u
-}
-
 func NewUseCase(
 	chats output.ChatRepository,
 	conversations conversationHistory,
@@ -81,6 +76,8 @@ func NewUseCase(
 	assistantPlan interfaces.AssistantPlanService,
 	webSearch output.WebSearchProvider,
 	attachments interfaces.MessageAttachmentsService,
+	// turnGate lets an interrupt on this replica cancel the running turn at once.
+	turnGate interfaces.TurngateService,
 	opts Options,
 ) *UseCase {
 	if chats == nil {
@@ -95,6 +92,9 @@ func NewUseCase(
 	if llm == nil {
 		panic("send chat message: llm client is required")
 	}
+	if turnGate == nil {
+		panic("send chat message: turn gate is required")
+	}
 	if assistantReads == nil {
 		panic("send chat message: assistant reads service is required")
 	}
@@ -105,6 +105,7 @@ func NewUseCase(
 		opts.MaxMessages = 200
 	}
 	return &UseCase{
+		turnGate:         turnGate,
 		chats:            chats,
 		conversations:    conversations,
 		loop:             loop,

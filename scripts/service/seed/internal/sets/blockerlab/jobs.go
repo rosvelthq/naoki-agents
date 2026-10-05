@@ -16,7 +16,9 @@ func enqueueEvaluationJob(ctx context.Context, deps *wiring.Deps, ticketID, proj
 	jobKey := "org:" + orgID + ":ticket:" + ticketID + ":tickets_evaluation"
 	lockKey := "org:" + orgID + ":project:" + projectID
 	// Same keys the live enqueue declares (job.TicketKey / job.ProjectKey).
-	keys := []string{"ticket:" + ticketID, "project:" + projectID}
+	// Sent as an array literal so any database/sql driver takes it (pgx
+	// accepts a []string; the rest do not). Ids carry no commas or quotes.
+	keys := "{ticket:" + ticketID + ",project:" + projectID + "}"
 	payload, err := json.Marshal(map[string][]string{"tickets": {ticketID}})
 	if err != nil {
 		return fmt.Errorf("marshal payload: %w", err)

@@ -51,7 +51,7 @@ func TestApplyTextualReference_StagesTodoBoardAndEnqueuesEval(t *testing.T) {
 		WithArgs("org-alj", "ticket-rate", fullstackAgentID).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(`INSERT INTO orc_jobs`).
-		WithArgs("org-alj", sqlmock.AnyArg(), "org:org-alj:ticket:ticket-rate:tickets_evaluation", "org:org-alj:project:proj-kbn").
+		WithArgs("org-alj", sqlmock.AnyArg(), "org:org-alj:ticket:ticket-rate:tickets_evaluation", "org:org-alj:project:proj-kbn", "{ticket:ticket-rate,project:proj-kbn}").
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	if err := applyTextualReference(context.Background(), deps); err != nil {

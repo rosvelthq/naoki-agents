@@ -395,6 +395,7 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 		PricingCatalog:                 d.Infra.LLMPricing,
 		Parser:                         parser,
 		JobsEnabled:                    cfg.Jobs.Enabled,
+		JobsAgentic:                    cfg.Jobs.Agentic,
 		ProjectSecretKey:               cfg.Secrets.ProjectKey,
 		ProjectSecretKeyID:             cfg.Secrets.ProjectKeyID,
 		InviteEmailDispatch:            emailSender != nil,

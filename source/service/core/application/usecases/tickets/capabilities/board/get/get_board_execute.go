@@ -31,6 +31,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, err
 	}
 
+	var orgID string
 	resp := Response{
 		MembersByProject: map[string][]string{},
 		MyRoleByProject:  map[string]string{},
@@ -77,6 +78,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 			return Response{}, fmt.Errorf("list tickets: %w", err)
 		}
 		for _, t := range tickets {
+			orgID = t.OrganizationID
 			bt, err := u.buildTicket(ctx, p.ID, p.Name, *tracker, t)
 			if err != nil {
 				return Response{}, err
@@ -86,7 +88,30 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}
 
 	u.resolveRelationNames(resp.Tickets)
+	u.applyLastActivity(ctx, resp.Tickets, orgID)
 	return resp, nil
+}
+
+// applyLastActivity raises LastActivityAt to the newest thread message of each
+// ticket in one grouped read. It is decoration: if the read fails the board
+// still answers, with LastActivityAt = UpdatedAt.
+func (u *UseCase) applyLastActivity(ctx context.Context, tickets []BoardTicket, orgID string) {
+	if orgID == "" || len(tickets) == 0 {
+		return
+	}
+	ids := make([]string, len(tickets))
+	for i, t := range tickets {
+		ids[i] = t.ID
+	}
+	latest, err := u.threads.LastActivityByTickets(ctx, orgID, ids)
+	if err != nil {
+		return
+	}
+	for i := range tickets {
+		if at, ok := latest[tickets[i].ID]; ok && at.After(tickets[i].LastActivityAt) {
+			tickets[i].LastActivityAt = at
+		}
+	}
 }
 
 // canReadTickets reports whether the caller may read tickets in the project.
@@ -183,6 +208,8 @@ func (u *UseCase) buildTicket(ctx context.Context, projectID, projectName string
 		Relations:         outgoing,
 		CreatedAt:         t.CreatedAt,
 		DueDate:           t.DueDate,
+		UpdatedAt:         t.UpdatedAt,
+		LastActivityAt:    t.UpdatedAt,
 	}, nil
 }
 

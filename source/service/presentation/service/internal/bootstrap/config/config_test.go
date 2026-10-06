@@ -1,6 +1,7 @@
 package config_test
 
 import (
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -48,6 +49,48 @@ func TestLoad_DefaultsWithoutOverrides(t *testing.T) {
 		t.Fatalf("Billing.DefaultPlanCode = %q", cfg.Billing.DefaultPlanCode)
 	}
 }
+
+func TestLoad_JobsAgenticFromEnv(t *testing.T) {
+	const key = "INTERNAL__JOBS__AGENTIC__ENABLED"
+
+	tests := []struct {
+		name  string
+		value *string
+		want  bool
+	}{
+		{name: "key absent defaults false", want: false},
+		{name: "true enables agentic tickets", value: ptr("true"), want: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if tt.value == nil {
+				prior, wasSet := os.LookupEnv(key)
+				if err := os.Unsetenv(key); err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() {
+					if wasSet {
+						_ = os.Setenv(key, prior)
+						return
+					}
+					_ = os.Unsetenv(key)
+				})
+			} else {
+				t.Setenv(key, *tt.value)
+			}
+
+			cfg, err := config.Load()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.Jobs.Agentic != tt.want {
+				t.Fatalf("Jobs.Agentic = %v, want %v", cfg.Jobs.Agentic, tt.want)
+			}
+		})
+	}
+}
+
+func ptr(s string) *string { return &s }
 
 func TestLoad_BillingEnabledRequiresStripe(t *testing.T) {
 	t.Setenv("INTERNAL__BILLING__ENABLED", "true")

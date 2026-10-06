@@ -47,7 +47,7 @@ If local keys ever change after `supabase db reset` or a new linked project, com
 
 ## Jobs after minimal setup
 
-`--minimal` does not configure Docker **insecure-registries** or root compose (`mailpit-smtp`, `compose-registry`). With `INTERNAL__JOBS__ENABLED=true` and `INTERNAL__ENVIRONMENT__PROVIDER=docker`, run full preflight before relying on worker containers:
+`--minimal` does not configure Docker **insecure-registries** or root compose (`mailpit-smtp`, `compose-registry`). With `INTERNAL__JOBS__ENABLED=true` and `INTERNAL__ENVIRONMENT__PROVIDER=docker`, run full preflight before relying on worker containers. Autonomous ticket evaluation also requires `INTERNAL__JOBS__AGENTIC__ENABLED=true` (default `false`):
 
 ```bash
 go run -C scripts/service/preflight .

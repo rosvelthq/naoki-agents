@@ -110,6 +110,7 @@ func WireVCS(cfg config.Config, d *dependencies.Dependencies, s *state) error {
 					VCSInstallation: r.VCSInstallation,
 					VCSRepository:   r.VCSRepository,
 					Template:        r.Template,
+					JobQueue:        s.jobQueueAll,
 				},
 			},
 			VCSUserIdentity:       r.VCSUserIdentity,

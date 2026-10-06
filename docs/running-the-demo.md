@@ -56,6 +56,7 @@ EXTERNALS__GITHUB__OAUTH__STATE_SECRET=<32-byte random>
 # --- Evaluation loop (required) ---
 INTERNAL__ENVIRONMENT__PROVIDER=docker
 INTERNAL__JOBS__ENABLED=true
+INTERNAL__JOBS__AGENTIC__ENABLED=false
 
 # --- LLM (recommended) ---
 EXTERNALS__DEEPSEEK__API_KEY=sk-...

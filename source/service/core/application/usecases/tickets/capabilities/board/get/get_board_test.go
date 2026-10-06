@@ -20,7 +20,7 @@ func newBoardUseCase(
 	prjMembers *testutil.MockProjectMemberRepository,
 	perms *testutil.MockPermissionEnforcer,
 ) *getboard.UseCase {
-	return getboard.NewUseCase(projects, trackers, tickets, members, prjMembers, &testutil.MockProjectRoleRepository{}, perms)
+	return getboard.NewUseCase(projects, trackers, tickets, members, prjMembers, &testutil.MockProjectRoleRepository{}, perms, &fakeThreads{})
 }
 
 func TestExecute_AggregatesTicketsAndMembers(t *testing.T) {
@@ -170,7 +170,7 @@ func TestExecute_MyRoleByProject(t *testing.T) {
 		},
 	}
 
-	uc := getboard.NewUseCase(projects, trackers, tickets, &testutil.MockTicketMemberRepository{}, prjMembers, roles, &testutil.MockPermissionEnforcer{})
+	uc := getboard.NewUseCase(projects, trackers, tickets, &testutil.MockTicketMemberRepository{}, prjMembers, roles, &testutil.MockPermissionEnforcer{}, &fakeThreads{})
 	resp, err := uc.Execute(context.Background(), getboard.Command{AccountID: "acc-1"})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -209,7 +209,7 @@ func TestExecute_MyRoleByProject_OmitsNonMembers(t *testing.T) {
 		},
 	}
 
-	uc := getboard.NewUseCase(projects, trackers, tickets, &testutil.MockTicketMemberRepository{}, prjMembers, roles, &testutil.MockPermissionEnforcer{})
+	uc := getboard.NewUseCase(projects, trackers, tickets, &testutil.MockTicketMemberRepository{}, prjMembers, roles, &testutil.MockPermissionEnforcer{}, &fakeThreads{})
 	resp, err := uc.Execute(context.Background(), getboard.Command{AccountID: "acc-1"})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)

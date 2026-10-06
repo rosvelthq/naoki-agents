@@ -181,3 +181,41 @@ func TestExecute_AllowsProjectWithoutLinkedRepositories(t *testing.T) {
 		t.Errorf("ID = %q, want session-2", resp.ID)
 	}
 }
+
+func TestExecute_NamesTheSessionFromWhatTheUserWrote(t *testing.T) {
+	cases := []struct {
+		name, gotName, gotDesc, wantName, wantDesc string
+	}{
+		{"user text wins", "Fix the navigation", "  Fix the navigation bar on mobile  ", "Fix the navigation", "Fix the navigation bar on mobile"},
+		{"blank keeps the defaults", " ", "", "New session", "Interactive workspace session"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var created ticket.Ticket
+			uc := createsession.NewUseCase(
+				&testutil.MockProjectRepository{GetByIDFn: func(_ context.Context, id string) (*project.Project, error) {
+					return &project.Project{ID: id}, nil
+				}},
+				&testutil.MockTicketTrackerRepository{ListByProjectFn: func(context.Context, string, int, int) ([]tickettracker.TicketTracker, int, error) {
+					return []tickettracker.TicketTracker{{ID: "tracker-1"}}, 1, nil
+				}},
+				&testutil.MockTicketRepository{
+					CreateFn:       func(_ context.Context, tk ticket.Ticket) (string, error) { created = tk; return "s-1", nil },
+					CreateThreadFn: func(context.Context, ticket.Thread) (string, error) { return "th", nil },
+					ListThreadsFn:  func(context.Context, string, int, int) ([]ticket.Thread, int, error) { return nil, 0, nil },
+				},
+				&testutil.MockTicketMemberRepository{},
+				&testutil.MockSessionStateRepository{},
+				broadcastutil.NoopBroadcast,
+			)
+			if _, err := uc.Execute(context.Background(), createsession.Command{
+				AccountID: "acct-1", ProjectID: "proj-1", Name: tc.gotName, Description: tc.gotDesc,
+			}); err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if created.Name != tc.wantName || created.Description != tc.wantDesc {
+				t.Errorf("created = %q / %q, want %q / %q", created.Name, created.Description, tc.wantName, tc.wantDesc)
+			}
+		})
+	}
+}

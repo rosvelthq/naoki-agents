@@ -22,15 +22,20 @@ func (h *Handler) CreateSession(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var req struct{}
+	var req struct {
+		Name        string `json:"name"`
+		Description string `json:"description"`
+	}
 	if err := httputil.DecodeBody(r, &req); err != nil && !errors.Is(err, io.EOF) {
 		httputil.WriteError(w, http.StatusBadRequest, "invalid request body: "+err.Error())
 		return
 	}
 
 	resp, err := uc.Execute(r.Context(), createsession.Command{
-		AccountID: accountID,
-		ProjectID: r.PathValue("projectId"),
+		AccountID:   accountID,
+		ProjectID:   r.PathValue("projectId"),
+		Name:        req.Name,
+		Description: req.Description,
 	})
 	if err != nil {
 		writeSessionError(w, err)

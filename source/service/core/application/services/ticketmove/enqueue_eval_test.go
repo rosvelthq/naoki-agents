@@ -184,7 +184,7 @@ func (*fakeQueue) GetByIDs(context.Context, []string) (map[string]*job.Job, erro
 func (*fakeQueue) Snooze(context.Context, job.Lease, string, time.Time) error { panic("unused") }
 func (*fakeQueue) TouchActivityBatch(context.Context, []string) error         { return nil }
 
-func seedEvalEnqueuer() (*fakeTickets, *fakeTrackers, *fakeTicketAgents, *fakeLinks, *fakeQueue, *EvalEnqueuer) {
+func seedEvalEnqueuer(agentic bool) (*fakeTickets, *fakeTrackers, *fakeTicketAgents, *fakeLinks, *fakeQueue, *EvalEnqueuer) {
 	agentID := agent.FullstackAgentID
 	ft := &fakeTickets{t: &ticket.Ticket{
 		ID: "t-1", TicketTrackerID: "tt-1", Status: ticket.StatusToDo,
@@ -196,12 +196,12 @@ func seedEvalEnqueuer() (*fakeTickets, *fakeTrackers, *fakeTicketAgents, *fakeLi
 		ID: "l-1", ProjectID: "p-1", RepositoryID: "repo-1",
 	}}}
 	fq := &fakeQueue{}
-	enq := NewEvalEnqueuer(ft, fta, ftr, fl, jobdispatch.New(fq, nil))
+	enq := NewEvalEnqueuer(ft, fta, ftr, fl, jobdispatch.New(fq, nil), agentic)
 	return ft, ftr, fta, fl, fq, enq
 }
 
 func TestEvalEnqueuer_EnqueueIfWorkable_HappyPath(t *testing.T) {
-	_, _, _, _, fq, enq := seedEvalEnqueuer()
+	_, _, _, _, fq, enq := seedEvalEnqueuer(true)
 	resp, err := enq.EnqueueIfWorkable(context.Background(), "t-1")
 	if err != nil {
 		t.Fatalf("execute: %v", err)
@@ -228,8 +228,36 @@ func TestEvalEnqueuer_EnqueueIfWorkable_HappyPath(t *testing.T) {
 	}
 }
 
+func TestEvalEnqueuer_EnqueueIfWorkable_AgenticSwitch(t *testing.T) {
+	tests := []struct {
+		name         string
+		agentic      bool
+		ticketID     string
+		wantEnqueued bool
+		wantEnqueues int
+	}{
+		{name: "off skips all evaluation work", agentic: false, ticketID: "", wantEnqueued: false, wantEnqueues: 0},
+		{name: "on preserves workable ticket evaluation", agentic: true, ticketID: "t-1", wantEnqueued: true, wantEnqueues: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, _, _, _, queue, enqueuer := seedEvalEnqueuer(tt.agentic)
+			got, err := enqueuer.EnqueueIfWorkable(context.Background(), tt.ticketID)
+			if err != nil {
+				t.Fatalf("EnqueueIfWorkable: %v", err)
+			}
+			if got.Enqueued != tt.wantEnqueued {
+				t.Fatalf("Enqueued = %v, want %v", got.Enqueued, tt.wantEnqueued)
+			}
+			if len(queue.enqueues) != tt.wantEnqueues {
+				t.Fatalf("enqueues = %d, want %d", len(queue.enqueues), tt.wantEnqueues)
+			}
+		})
+	}
+}
+
 func TestEvalEnqueuer_EnqueueIfWorkable_Idempotent(t *testing.T) {
-	_, _, _, _, fq, enq := seedEvalEnqueuer()
+	_, _, _, _, fq, enq := seedEvalEnqueuer(true)
 	if _, err := enq.EnqueueIfWorkable(context.Background(), "t-1"); err != nil {
 		t.Fatal(err)
 	}
@@ -242,7 +270,7 @@ func TestEvalEnqueuer_EnqueueIfWorkable_Idempotent(t *testing.T) {
 }
 
 func TestEvalEnqueuer_EnqueueIfWorkable_NotWorkable_WrongStatus(t *testing.T) {
-	ft, _, _, _, fq, enq := seedEvalEnqueuer()
+	ft, _, _, _, fq, enq := seedEvalEnqueuer(true)
 	ft.t.Status = ticket.StatusBacklog
 	resp, err := enq.EnqueueIfWorkable(context.Background(), "t-1")
 	if err != nil || resp.Enqueued {
@@ -254,7 +282,7 @@ func TestEvalEnqueuer_EnqueueIfWorkable_NotWorkable_WrongStatus(t *testing.T) {
 }
 
 func TestEvalEnqueuer_EnqueueIfWorkable_BlockedDependency(t *testing.T) {
-	ft, _, _, _, fq, enq := seedEvalEnqueuer()
+	ft, _, _, _, fq, enq := seedEvalEnqueuer(true)
 	dep := ticket.AgenticDependency
 	ft.t.Status = ticket.StatusBlocked
 	ft.t.Agentic = &dep
@@ -268,7 +296,7 @@ func TestEvalEnqueuer_EnqueueIfWorkable_BlockedDependency(t *testing.T) {
 }
 
 func TestEvalEnqueuer_EnqueueIfWorkable_BlockedNonDependency(t *testing.T) {
-	ft, _, _, _, fq, enq := seedEvalEnqueuer()
+	ft, _, _, _, fq, enq := seedEvalEnqueuer(true)
 	unworkable := ticket.AgenticUnworkable
 	ft.t.Status = ticket.StatusBlocked
 	ft.t.Agentic = &unworkable
@@ -279,7 +307,7 @@ func TestEvalEnqueuer_EnqueueIfWorkable_BlockedNonDependency(t *testing.T) {
 }
 
 func TestEvalEnqueuer_EnqueueIfWorkable_NotWorkable_NoAgent(t *testing.T) {
-	_, _, fta, _, fq, enq := seedEvalEnqueuer()
+	_, _, fta, _, fq, enq := seedEvalEnqueuer(true)
 	fta.active = false
 	resp, _ := enq.EnqueueIfWorkable(context.Background(), "t-1")
 	if resp.Enqueued || len(fq.enqueues) != 0 {
@@ -288,7 +316,7 @@ func TestEvalEnqueuer_EnqueueIfWorkable_NotWorkable_NoAgent(t *testing.T) {
 }
 
 func TestEvalEnqueuer_EnqueueIfWorkable_NotWorkable_NoRepoLinks(t *testing.T) {
-	_, _, _, fl, fq, enq := seedEvalEnqueuer()
+	_, _, _, fl, fq, enq := seedEvalEnqueuer(true)
 	fl.items = nil
 	resp, err := enq.EnqueueIfWorkable(context.Background(), "t-1")
 	if err != nil || resp.Enqueued {
@@ -300,7 +328,7 @@ func TestEvalEnqueuer_EnqueueIfWorkable_NotWorkable_NoRepoLinks(t *testing.T) {
 }
 
 func TestEvalEnqueuer_EnqueueIfWorkable_TicketNotFound(t *testing.T) {
-	_, _, _, _, _, enq := seedEvalEnqueuer()
+	_, _, _, _, _, enq := seedEvalEnqueuer(true)
 	_, err := enq.EnqueueIfWorkable(context.Background(), "missing")
 	if err == nil {
 		t.Fatal("expected error on missing ticket")
@@ -308,7 +336,7 @@ func TestEvalEnqueuer_EnqueueIfWorkable_TicketNotFound(t *testing.T) {
 }
 
 func TestEvalEnqueuer_EnqueueIfWorkable_InteractiveNeverEnqueues(t *testing.T) {
-	ft, _, _, _, fq, enq := seedEvalEnqueuer()
+	ft, _, _, _, fq, enq := seedEvalEnqueuer(true)
 	ft.t.Kind = ticket.KindInteractive
 	resp, err := enq.EnqueueIfWorkable(context.Background(), "t-1")
 	if err != nil {
@@ -320,7 +348,7 @@ func TestEvalEnqueuer_EnqueueIfWorkable_InteractiveNeverEnqueues(t *testing.T) {
 }
 
 func TestEvalEnqueuer_EnqueueIfWorkable_PriorityPropagated(t *testing.T) {
-	ft, _, _, _, fq, enq := seedEvalEnqueuer()
+	ft, _, _, _, fq, enq := seedEvalEnqueuer(true)
 	ft.t.Priority = 3
 	_, err := enq.EnqueueIfWorkable(context.Background(), "t-1")
 	if err != nil {

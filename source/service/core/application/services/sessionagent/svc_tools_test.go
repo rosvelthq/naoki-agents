@@ -23,6 +23,7 @@ type stubWrites struct {
 }
 
 func (s stubWrites) Tools(string) []agentloopsvc.Tool            { return s.full }
+func (s stubWrites) HelpTools(string) []agentloopsvc.Tool        { return nil }
 func (s stubWrites) InteractionTools(string) []agentloopsvc.Tool { return s.interaction }
 func (s stubWrites) TicketTools(string) []agentloopsvc.Tool      { return nil }
 func (s stubWrites) MCPTools(string) []agentloopsvc.Tool         { return s.mcp }
@@ -57,7 +58,7 @@ func TestTools_IncludesWorkspaceAndSessionWriteTools(t *testing.T) {
 			session: []agentloopsvc.Tool{
 				namedTool{name: "naoki_ask_user"},
 				namedTool{name: "naoki_update_ticket"},
-				namedTool{name: "naoki_create_agent"},
+				namedTool{name: "naoki_create_ticket"},
 			},
 			full:      []agentloopsvc.Tool{namedTool{name: "naoki_delete_project"}},
 			lastScope: &scope,
@@ -90,7 +91,7 @@ func TestTools_IncludesWorkspaceAndSessionWriteTools(t *testing.T) {
 		names[tool.Schema().Name] = true
 	}
 	for _, want := range []string{
-		"naoki_ask_user", "naoki_update_ticket", "naoki_create_agent",
+		"naoki_ask_user", "naoki_update_ticket", "naoki_create_ticket",
 		"naoki_enable_workspace", "naoki_refresh_session_summary",
 		"write_file", "read_file", "shell_run",
 	} {

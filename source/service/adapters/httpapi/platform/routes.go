@@ -227,6 +227,8 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 			requirePrjPerm("project", "read")(integrationsH.ListRepositoryLinkBranches))
 		orgProtected.HandleFunc("PATCH /v1/projects/{projectId}/repository-links/{linkId}/default-branch",
 			requirePrjPerm("project", "update")(integrationsH.UpdateRepositoryLinkBranch))
+		orgProtected.HandleFunc("POST /v1/projects/{projectId}/repository-links/{linkId}/evaluate",
+			requirePrjPerm("project", "update")(integrationsH.EvaluateRepositoryLink))
 	}
 
 	// Slack integration (org-scoped connect / status / disconnect). Like the

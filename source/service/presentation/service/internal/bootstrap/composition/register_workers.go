@@ -201,6 +201,7 @@ func registerWorkerWorkspaceUseCases(app *App, deps WorkerRegisterDeps) {
 				di.MustGet[output.TicketTrackerRepository](r),
 				di.MustGet[output.VCSRepositoryLinkRepository](r),
 				deps.JobDispatch,
+				deps.JobsAgentic,
 			)
 		}
 		return repoinitprocess.NewUseCase(

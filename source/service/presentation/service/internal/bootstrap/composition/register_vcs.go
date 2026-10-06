@@ -5,6 +5,7 @@ import (
 	listinstallations "naokiagents/service/core/application/usecases/vcs/resources/installations/list"
 	createlink "naokiagents/service/core/application/usecases/vcs/resources/links/create"
 	deletelink "naokiagents/service/core/application/usecases/vcs/resources/links/delete"
+	evaluatelink "naokiagents/service/core/application/usecases/vcs/resources/links/evaluate"
 	listrepolinks "naokiagents/service/core/application/usecases/vcs/resources/links/list"
 	listbranches "naokiagents/service/core/application/usecases/vcs/resources/links/listbranches"
 	updatebranch "naokiagents/service/core/application/usecases/vcs/resources/links/updatebranch"
@@ -80,6 +81,14 @@ func RegisterVCSOrgUseCases(app *App, deps VCSOrgRegisterDeps) {
 			return updatebranch.NewUseCase(
 				di.MustGet[output.ProjectRepository](r),
 				di.MustGet[output.VCSRepositoryLinkRepository](r),
+			), nil
+		})
+		AddScoped(app, func(r di.Resolver) (*evaluatelink.UseCase, error) {
+			return evaluatelink.NewUseCase(
+				di.MustGet[output.ProjectRepository](r),
+				di.MustGet[output.VCSRepositoryLinkRepository](r),
+				deps.Platform.JobQueue,
+				deps.JobDispatch,
 			), nil
 		})
 	}

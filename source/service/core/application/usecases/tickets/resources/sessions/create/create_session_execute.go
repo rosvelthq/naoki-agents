@@ -3,6 +3,7 @@ package create
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	createbroadcast "naokiagents/service/core/application/usecases/tickets/resources/tickets/create/library"
@@ -41,7 +42,14 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}
 	tracker := trackers[0]
 
-	t, err := ticket.NewTicket(tracker.ID, defaultSessionName, defaultSessionDescription)
+	name, description := defaultSessionName, defaultSessionDescription
+	if n := strings.TrimSpace(cmd.Name); n != "" {
+		name = n
+	}
+	if d := strings.TrimSpace(cmd.Description); d != "" {
+		description = d
+	}
+	t, err := ticket.NewTicket(tracker.ID, name, description)
 	if err != nil {
 		return Response{}, fmt.Errorf("new session ticket: %w", err)
 	}

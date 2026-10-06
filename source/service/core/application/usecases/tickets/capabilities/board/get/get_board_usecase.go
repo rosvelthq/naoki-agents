@@ -17,6 +17,7 @@ type UseCase struct {
 	projectMembers output.ProjectMemberRepository
 	projectRoles   output.ProjectRoleRepository
 	perms          output.PermissionEnforcer
+	threads        output.ThreadRepository
 }
 
 func NewUseCase(
@@ -27,6 +28,7 @@ func NewUseCase(
 	projectMembers output.ProjectMemberRepository,
 	projectRoles output.ProjectRoleRepository,
 	perms output.PermissionEnforcer,
+	threads output.ThreadRepository,
 ) *UseCase {
 	if projects == nil {
 		panic("get_board: project repository is required")
@@ -49,6 +51,9 @@ func NewUseCase(
 	if perms == nil {
 		panic("get_board: permission enforcer is required")
 	}
+	if threads == nil {
+		panic("get_board: thread repository is required")
+	}
 	return &UseCase{
 		projects:       projects,
 		trackers:       trackers,
@@ -57,6 +62,7 @@ func NewUseCase(
 		projectMembers: projectMembers,
 		projectRoles:   projectRoles,
 		perms:          perms,
+		threads:        threads,
 	}
 }
 

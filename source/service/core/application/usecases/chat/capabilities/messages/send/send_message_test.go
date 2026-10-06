@@ -2,6 +2,7 @@ package send_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"naokiagents/service/core/application/interfaces"
@@ -153,6 +154,79 @@ type stubAssistantReads struct{}
 
 func (stubAssistantReads) Tools() []agentloopsvc.Tool { return nil }
 
+type namedTool struct{ name string }
+
+func (t namedTool) Schema() output.ToolSchema { return output.ToolSchema{Name: t.name} }
+func (namedTool) Execute(context.Context, output.LLMToolCall) (agentloopsvc.ToolOutput, error) {
+	return agentloopsvc.ToolOutput{}, nil
+}
+func (t namedTool) ToHumanString(output.LLMToolCall) string { return t.name }
+
+func namedTools(names ...string) []agentloopsvc.Tool {
+	tools := make([]agentloopsvc.Tool, len(names))
+	for i, name := range names {
+		tools[i] = namedTool{name: name}
+	}
+	return tools
+}
+
+type surfaceAssistantReads struct{}
+
+func (surfaceAssistantReads) Tools() []agentloopsvc.Tool {
+	return namedTools(
+		"naoki_get_ticket", "naoki_list_tickets", "naoki_list_threads",
+		"naoki_get_thread", "naoki_list_relations", "naoki_list_activity",
+	)
+}
+
+type helpOnlyWrites struct{}
+
+func (helpOnlyWrites) Tools(string) []agentloopsvc.Tool { return namedTools("naoki_create_ticket") }
+func (helpOnlyWrites) HelpTools(string) []agentloopsvc.Tool {
+	return namedTools(
+		"naoki_ask_user", "naoki_suggest_actions", "naoki_list_projects",
+		"naoki_connect_github", "naoki_list_github_installations", "naoki_list_github_repositories",
+		"naoki_create_project_from_repository", "naoki_list_project_repos", "naoki_link_repo_to_project",
+		"naoki_list_mcp_servers", "naoki_configure_mcp_server", "naoki_delete_mcp_server",
+		"naoki_link_mcp_server", "naoki_unlink_mcp_server", "naoki_connect_mcp_server",
+	)
+}
+func (helpOnlyWrites) InteractionTools(string) []agentloopsvc.Tool { return nil }
+func (helpOnlyWrites) TicketTools(string) []agentloopsvc.Tool      { return nil }
+func (helpOnlyWrites) SessionTools(string, interfaces.SessionToolScope) []agentloopsvc.Tool {
+	return nil
+}
+func (helpOnlyWrites) MCPTools(string) []agentloopsvc.Tool    { return nil }
+func (helpOnlyWrites) GitHubTools(string) []agentloopsvc.Tool { return nil }
+
+type disabledPlanTools struct{}
+
+func (disabledPlanTools) Tools(string) []agentloopsvc.Tool { return namedTools("naoki_plan_backlog") }
+
+type stubMCPServers struct{}
+
+func (stubMCPServers) ListForProject(context.Context, string, string) ([]interfaces.MCPServerInfo, error) {
+	return nil, nil
+}
+func (stubMCPServers) ListForOrg(context.Context, string) ([]interfaces.MCPServerInfo, error) {
+	return nil, nil
+}
+func (stubMCPServers) EndpointFor(context.Context, string, string, string) (output.MCPServerEndpoint, error) {
+	return output.MCPServerEndpoint{}, nil
+}
+func (stubMCPServers) EndpointForCatalog(context.Context, string, string) (output.MCPServerEndpoint, error) {
+	return output.MCPServerEndpoint{}, nil
+}
+
+type stubMCPProvider struct{}
+
+func (stubMCPProvider) ListTools(context.Context, output.MCPServerEndpoint) ([]output.MCPToolDescriptor, error) {
+	return nil, nil
+}
+func (stubMCPProvider) CallTool(context.Context, output.MCPServerEndpoint, string, json.RawMessage) (output.MCPToolResult, error) {
+	return output.MCPToolResult{}, nil
+}
+
 type stubWebSearch struct{}
 
 func (stubWebSearch) Search(context.Context, output.WebSearchInput) ([]domainweb.SearchResult, error) {
@@ -286,7 +360,7 @@ func TestSend_RejectsEmptyContent(t *testing.T) {
 	}
 }
 
-func TestSend_ContextAnalysisUsesNewestMaxMessages(t *testing.T) {
+func TestSend_ContextAnalysisDoesNotAddProjectCreationGuidance(t *testing.T) {
 	rows := []conversations.Message{
 		conversationUser(t, "old", 1, "Build a browser web app"),
 		conversationUser(t, "middle", 2, "The audience is designers"),
@@ -309,11 +383,8 @@ func TestSend_ContextAnalysisUsesNewestMaxMessages(t *testing.T) {
 		t.Fatal("agent loop did not receive a conversation")
 	}
 	system := loop.conversation[0].Content
-	if !strings.Contains(system, "Product surface: Phone / mobile app") {
-		t.Fatalf("system prompt does not contain newest mobile context")
-	}
-	if strings.Contains(system, "Product surface: Browser / web app") {
-		t.Fatalf("system prompt used oldest context instead of tail")
+	if strings.Contains(system, "Product surface:") {
+		t.Fatalf("help prompt must not carry project-creation context: %q", system)
 	}
 }
 
@@ -509,6 +580,56 @@ func TestSend_AllModesExposeWebSearchWhenConfigured(t *testing.T) {
 			}
 			t.Fatalf("mode %q did not expose %s; tools=%v", mode, websearch.Name, toolNames(loop.tools))
 		})
+	}
+}
+
+func TestSend_ToolsetIsHelpOnly(t *testing.T) {
+	repo := &fakeChatRepo{conv: goodConv(), leaseResult: chat.LeaseAcquired}
+	loop := &recordingLoop{}
+	uc := sendmessage.NewUseCase(repo, fakeConversationHistory{}, loop, fakeLLM{}, surfaceAssistantReads{}, helpOnlyWrites{}, disabledPlanTools{}, stubWebSearch{}, nil, turngate.NewService(), sendmessage.Options{
+		DefaultModel: "deepseek/deepseek-v4-flash",
+		LeaseTimeout: 10 * time.Minute,
+		MaxMessages:  50,
+	}).WithMCP(stubMCPProvider{}, stubMCPServers{})
+	resp, err := uc.Execute(context.Background(), baseCmd())
+	if err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	_ = drainEvents(resp)
+
+	want := map[string]bool{}
+	for _, name := range []string{
+		"naoki_get_ticket", "naoki_list_tickets", "naoki_list_threads", "naoki_get_thread", "naoki_list_relations", "naoki_list_activity",
+		websearch.Name,
+		"naoki_ask_user", "naoki_suggest_actions", "naoki_list_projects",
+		"naoki_connect_github", "naoki_list_github_installations", "naoki_list_github_repositories",
+		"naoki_create_project_from_repository", "naoki_list_project_repos", "naoki_link_repo_to_project",
+		"naoki_list_mcp_servers", "naoki_configure_mcp_server", "naoki_delete_mcp_server",
+		"naoki_link_mcp_server", "naoki_unlink_mcp_server", "naoki_connect_mcp_server",
+		"mcp_list_servers", "mcp_list_tools", "mcp_call_tool",
+	} {
+		want[name] = true
+	}
+	got := map[string]bool{}
+	for _, tool := range loop.tools {
+		got[tool.Schema().Name] = true
+	}
+	if len(got) != len(want) {
+		t.Fatalf("tool names = %v, want %v", toolNames(loop.tools), want)
+	}
+	for name := range want {
+		if !got[name] {
+			t.Errorf("missing tool %q", name)
+		}
+	}
+	for _, name := range []string{
+		"naoki_plan_backlog", "naoki_create_project_from_plan", "naoki_choose_design_style",
+		"naoki_search_templates", "naoki_create_agent", "naoki_create_skill", "naoki_create_directive",
+		"naoki_create_ticket", "naoki_update_ticket", "naoki_transition_ticket", "naoki_delete_ticket",
+	} {
+		if got[name] {
+			t.Errorf("help toolset must not expose %q", name)
+		}
 	}
 }
 

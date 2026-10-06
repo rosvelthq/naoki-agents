@@ -3,6 +3,7 @@ package entitlements_test
 import (
 	"context"
 	"testing"
+	"time"
 
 	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/application/services/billing/entitlements"
@@ -118,6 +119,10 @@ type fakeThreads struct{ n int64 }
 
 func (f fakeThreads) CountNonSystemByTicket(context.Context, string, string) (int64, error) {
 	return f.n, nil
+}
+
+func (f fakeThreads) LastActivityByTickets(context.Context, string, []string) (map[string]time.Time, error) {
+	return nil, nil
 }
 
 type fakeMCP struct{ n int64 }

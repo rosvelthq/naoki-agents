@@ -8,14 +8,16 @@ import agentloopsvc "naokiagents/service/core/application/services/agentloop"
 // cases.
 type AssistantWritesService interface {
 	Tools(accountID string) []agentloopsvc.Tool
+	// HelpTools returns the restricted organization-management surface exposed
+	// by the help-only Rosvelt Assistant.
+	HelpTools(accountID string) []agentloopsvc.Tool
 	InteractionTools(accountID string) []agentloopsvc.Tool
 	// TicketTools returns the ticket-scoped mutating tools used by agentic
 	// chat: transition (status moves) and update (reassign, priority, edits).
 	TicketTools(accountID string) []agentloopsvc.Tool
 	// SessionTools returns the authoring surface of an interactive session:
-	// its own ticket, tickets in its own project, and the organization agent
-	// and skill catalog. The scope confines every ticket write to the session's
-	// project — org resources stay confined by the resolving scope itself.
+	// its own ticket and tickets in its own project. The scope confines every
+	// ticket write to the session's project.
 	SessionTools(accountID string, scope SessionToolScope) []agentloopsvc.Tool
 	// MCPTools returns the organization MCP catalog surface: list, configure,
 	// delete, link, unlink and connect. Chat gets it inside Tools; session and

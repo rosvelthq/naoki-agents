@@ -62,6 +62,14 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, fmt.Errorf("ensure ticket threads: %w", err)
 	}
 
+	// Whoever creates a ticket owns it until someone reassigns it.
+	if cmd.AccountID != "" {
+		if err := h.members.Add(ctx, id, cmd.AccountID); err != nil {
+			_ = h.tickets.Delete(ctx, id)
+			return Response{}, fmt.Errorf("assign creator: %w", err)
+		}
+	}
+
 	if t.AssignedAgentID != nil && *t.AssignedAgentID != "" && h.ticketAgents != nil {
 		if err := h.ticketAgents.SetAssignment(ctx, id, t.AssignedAgentID); err != nil {
 			return Response{}, fmt.Errorf("assign agent to ticket: %w", err)

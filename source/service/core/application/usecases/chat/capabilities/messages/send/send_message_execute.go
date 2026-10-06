@@ -398,22 +398,16 @@ func (u *UseCase) finishTurn(ctx context.Context, prepared preparedRun, threadID
 	_ = emit(sendlib.StreamEvent{Kind: sendlib.EventTurnEnded, TurnEnded: sendlib.TurnEndedPayload{Status: string(status), StopReason: stopReason}})
 }
 
-// toolset assembles the assistant's tool surface. It is identical for every
-// mode: the mode only changes the flow (via the system prompt), never which
-// tools exist. The redundant creation shortcuts (from_template, simple) have
-// been removed from the write/plan services, so the only way to create a full
-// product is naoki_create_project_from_plan, an empty project is
-// naoki_create_project, and an existing repo is naoki_create_project_from_repository.
+// toolset assembles the help-only assistant's tool surface. It is identical for
+// every mode; modes remain parsed for backwards compatibility but do not alter
+// the help experience.
 func (u *UseCase) toolset(accountID, orgID, projectID string) []agentloop.Tool {
 	tools := u.assistantReads.Tools()
 	if u.webSearch != nil {
 		tools = append(tools, websearch.New(u.webSearch))
 	}
-	if u.assistantPlan != nil {
-		tools = append(tools, u.assistantPlan.Tools(accountID)...)
-	}
 	if u.assistantWrites != nil {
-		tools = append(tools, u.assistantWrites.Tools(accountID)...)
+		tools = append(tools, u.assistantWrites.HelpTools(accountID)...)
 	}
 	// MCP meta-tools: org scope by default (is_org_scoped servers); a
 	// selected project widens to its visible set. Off unless wired.

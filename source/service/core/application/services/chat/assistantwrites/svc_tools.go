@@ -75,6 +75,33 @@ func (s *service) Tools(accountID string) []agentloopsvc.Tool {
 	}
 }
 
+// HelpTools is the floating assistant's constrained surface. Full Tools stays
+// available for the disabled product-creation flow, but chat only uses this
+// subset while the assistant is help-only.
+func (s *service) HelpTools(accountID string) []agentloopsvc.Tool {
+	if accountID == "" {
+		panic("assistant writes: account id is required")
+	}
+	b := toolBinding{svc: s, accountID: accountID}
+	return []agentloopsvc.Tool{
+		&askUserTool{b},
+		&suggestActionsTool{b},
+		&listProjectsTool{b},
+		&connectGitHubTool{b},
+		&listGitHubInstallationsTool{b},
+		&listGitHubRepositoriesTool{b},
+		&createProjectFromRepositoryTool{b},
+		&listProjectReposTool{b},
+		&linkRepoToProjectTool{b},
+		&listMCPServersTool{b},
+		&configureMCPServerTool{b},
+		&deleteMCPServerTool{b},
+		&linkMCPServerTool{b},
+		&unlinkMCPServerTool{b},
+		&connectMCPServerTool{b},
+	}
+}
+
 func (s *service) InteractionTools(accountID string) []agentloopsvc.Tool {
 	if accountID == "" {
 		panic("assistant writes: account id is required")
@@ -86,11 +113,9 @@ func (s *service) InteractionTools(accountID string) []agentloopsvc.Tool {
 }
 
 // SessionTools is the write surface of an interactive session. A session owns a
-// ticket inside one project, so it gets to author that project's work — edit its
-// own ticket, file follow-up tickets — and to shape how the org's agents run:
-// create agents, write skills, wire skills onto agents. What it does not get is
-// the org-wide PM surface (projects, other trackers, deletes, MCP catalogs):
-// those belong to chat, where the user is steering the whole organization.
+// ticket inside one project, so it can edit its own ticket and file follow-up
+// tickets. It does not get the org-wide PM surface (projects, other trackers,
+// deletes, MCP catalogs) or the agent and skill catalog.
 func (s *service) SessionTools(accountID string, scope interfaces.SessionToolScope) []agentloopsvc.Tool {
 	if accountID == "" {
 		panic("assistant writes: account id is required")
@@ -102,16 +127,6 @@ func (s *service) SessionTools(accountID string, scope interfaces.SessionToolSco
 		// Tickets — scoped to this session's ticket and project
 		&createTicketTool{b},
 		&updateTicketTool{b},
-		// Agents (organization scoped by the resolving scope)
-		&createAgentTool{b},
-		&updateAgentTool{b},
-		&listAgentsTool{b},
-		&linkSkillTool{b},
-		&unlinkSkillTool{b},
-		// Skills
-		&createSkillTool{b},
-		&updateSkillTool{b},
-		&listSkillsTool{b},
 	}
 }
 

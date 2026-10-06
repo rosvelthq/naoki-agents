@@ -329,7 +329,7 @@ func TestMove_ReenqueueEval_SetsReevaluating(t *testing.T) {
 	ticketAgents := &testutil.MockTicketAgentRepository{
 		HasActiveAssignmentFn: func(context.Context, string) (bool, error) { return true, nil },
 	}
-	enqueueUC := ticketmove.NewEvalEnqueuer(tickets, ticketAgents, trackers, links, dispatch)
+	enqueueUC := ticketmove.NewEvalEnqueuer(tickets, ticketAgents, trackers, links, dispatch, true)
 
 	sm := ticketmove.NewTicketMoveService(trackers, tickets, nil, enqueueUC, nil, dispatch, broadcastutil.NoopBroadcast)
 	if _, err := sm.Move(context.Background(), "t-1", ticket.MoveCommand{

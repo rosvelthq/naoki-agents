@@ -41,7 +41,7 @@ func TestExecute_HappyPath(t *testing.T) {
 		},
 	}
 
-	uc := createticket.NewUseCase(trackers, tickets, &testutil.MockTicketAgentRepository{}, &testutil.MockOrgAgentRepository{}, broadcastutil.NoopBroadcast, entitlementsOK())
+	uc := createticket.NewUseCase(trackers, tickets, &testutil.MockTicketMemberRepository{}, &testutil.MockTicketAgentRepository{}, &testutil.MockOrgAgentRepository{}, broadcastutil.NoopBroadcast, entitlementsOK())
 	resp, err := uc.Execute(context.Background(), createticket.Command{
 		AccountID:   "a-1",
 		TrackerID:   "tracker-1",
@@ -80,7 +80,7 @@ func TestExecute_AssignsAgent(t *testing.T) {
 	}
 
 	agentID := "agent-9"
-	uc := createticket.NewUseCase(trackers, tickets, ticketAgents, &testutil.MockOrgAgentRepository{}, broadcastutil.NoopBroadcast, entitlementsOK())
+	uc := createticket.NewUseCase(trackers, tickets, &testutil.MockTicketMemberRepository{}, ticketAgents, &testutil.MockOrgAgentRepository{}, broadcastutil.NoopBroadcast, entitlementsOK())
 	_, err := uc.Execute(context.Background(), createticket.Command{
 		AccountID:       "a-1",
 		TrackerID:       "tracker-1",
@@ -117,7 +117,7 @@ func TestExecute_MapsCanonicalFullstackAgentID(t *testing.T) {
 		},
 	}
 	canonical := agent.FullstackAgentID
-	uc := createticket.NewUseCase(trackers, tickets, &testutil.MockTicketAgentRepository{}, orgAgents, broadcastutil.NoopBroadcast, entitlementsOK())
+	uc := createticket.NewUseCase(trackers, tickets, &testutil.MockTicketMemberRepository{}, &testutil.MockTicketAgentRepository{}, orgAgents, broadcastutil.NoopBroadcast, entitlementsOK())
 	if _, err := uc.Execute(context.Background(), createticket.Command{
 		AccountID: "a-1", TrackerID: "tracker-1", Name: "Calc", Description: "Build",
 		AssignedAgentID: &canonical,
@@ -136,7 +136,7 @@ func TestExecute_TrackerNotFound(t *testing.T) {
 		},
 	}
 
-	uc := createticket.NewUseCase(trackers, &testutil.MockTicketRepository{}, &testutil.MockTicketAgentRepository{}, &testutil.MockOrgAgentRepository{}, broadcastutil.NoopBroadcast, entitlementsOK())
+	uc := createticket.NewUseCase(trackers, &testutil.MockTicketRepository{}, &testutil.MockTicketMemberRepository{}, &testutil.MockTicketAgentRepository{}, &testutil.MockOrgAgentRepository{}, broadcastutil.NoopBroadcast, entitlementsOK())
 	_, err := uc.Execute(context.Background(), createticket.Command{
 		AccountID:   "a-1",
 		TrackerID:   "nope",
@@ -155,7 +155,7 @@ func TestExecute_ValidationFails(t *testing.T) {
 		},
 	}
 
-	uc := createticket.NewUseCase(trackers, &testutil.MockTicketRepository{}, &testutil.MockTicketAgentRepository{}, &testutil.MockOrgAgentRepository{}, broadcastutil.NoopBroadcast, entitlementsOK())
+	uc := createticket.NewUseCase(trackers, &testutil.MockTicketRepository{}, &testutil.MockTicketMemberRepository{}, &testutil.MockTicketAgentRepository{}, &testutil.MockOrgAgentRepository{}, broadcastutil.NoopBroadcast, entitlementsOK())
 	_, err := uc.Execute(context.Background(), createticket.Command{
 		AccountID:   "a-1",
 		TrackerID:   "tracker-1",
@@ -179,7 +179,7 @@ func TestExecute_CreateFails(t *testing.T) {
 		},
 	}
 
-	uc := createticket.NewUseCase(trackers, tickets, &testutil.MockTicketAgentRepository{}, &testutil.MockOrgAgentRepository{}, broadcastutil.NoopBroadcast, entitlementsOK())
+	uc := createticket.NewUseCase(trackers, tickets, &testutil.MockTicketMemberRepository{}, &testutil.MockTicketAgentRepository{}, &testutil.MockOrgAgentRepository{}, broadcastutil.NoopBroadcast, entitlementsOK())
 	_, err := uc.Execute(context.Background(), createticket.Command{
 		AccountID:   "a-1",
 		TrackerID:   "tracker-1",
@@ -197,7 +197,7 @@ func TestNewUseCase_PanicsWithoutEntitlements(t *testing.T) {
 			t.Fatal("expected panic")
 		}
 	}()
-	createticket.NewUseCase(nil, nil, nil, nil, broadcastutil.NoopBroadcast, nil)
+	createticket.NewUseCase(nil, nil, nil, nil, nil, broadcastutil.NoopBroadcast, nil)
 }
 
 func TestExecute_ChecksTicketsBeforeWrite(t *testing.T) {
@@ -219,7 +219,7 @@ func TestExecute_ChecksTicketsBeforeWrite(t *testing.T) {
 			return nil
 		},
 	}
-	uc := createticket.NewUseCase(trackers, tickets, &testutil.MockTicketAgentRepository{}, &testutil.MockOrgAgentRepository{}, broadcastutil.NoopBroadcast, ent)
+	uc := createticket.NewUseCase(trackers, tickets, &testutil.MockTicketMemberRepository{}, &testutil.MockTicketAgentRepository{}, &testutil.MockOrgAgentRepository{}, broadcastutil.NoopBroadcast, ent)
 	if _, err := uc.Execute(context.Background(), createticket.Command{
 		AccountID: "a-1", TrackerID: "tracker-1", Name: "Test", Description: "Desc",
 	}); err != nil {
@@ -250,7 +250,7 @@ func TestExecute_LimitReachedSkipsWrite(t *testing.T) {
 			return billing.LimitReached(billing.FeatureTickets, 50, 50)
 		},
 	}
-	uc := createticket.NewUseCase(trackers, tickets, &testutil.MockTicketAgentRepository{}, &testutil.MockOrgAgentRepository{}, broadcastutil.NoopBroadcast, ent)
+	uc := createticket.NewUseCase(trackers, tickets, &testutil.MockTicketMemberRepository{}, &testutil.MockTicketAgentRepository{}, &testutil.MockOrgAgentRepository{}, broadcastutil.NoopBroadcast, ent)
 	_, err := uc.Execute(context.Background(), createticket.Command{
 		AccountID: "a-1", TrackerID: "tracker-1", Name: "Test", Description: "Desc",
 	})
@@ -277,7 +277,7 @@ func TestExecute_CountFailureSkipsWrite(t *testing.T) {
 			return errors.New("count failed")
 		},
 	}
-	uc := createticket.NewUseCase(trackers, tickets, &testutil.MockTicketAgentRepository{}, &testutil.MockOrgAgentRepository{}, broadcastutil.NoopBroadcast, ent)
+	uc := createticket.NewUseCase(trackers, tickets, &testutil.MockTicketMemberRepository{}, &testutil.MockTicketAgentRepository{}, &testutil.MockOrgAgentRepository{}, broadcastutil.NoopBroadcast, ent)
 	if _, err := uc.Execute(context.Background(), createticket.Command{
 		AccountID: "a-1", TrackerID: "tracker-1", Name: "Test", Description: "Desc",
 	}); err == nil {
@@ -299,7 +299,7 @@ func TestExecute_UnlimitedAllowsCreate(t *testing.T) {
 	ent := &testutil.MockEntitlementsService{
 		CheckFn: func(context.Context, interfaces.EntitlementCheck) error { return nil },
 	}
-	uc := createticket.NewUseCase(trackers, tickets, &testutil.MockTicketAgentRepository{}, &testutil.MockOrgAgentRepository{}, broadcastutil.NoopBroadcast, ent)
+	uc := createticket.NewUseCase(trackers, tickets, &testutil.MockTicketMemberRepository{}, &testutil.MockTicketAgentRepository{}, &testutil.MockOrgAgentRepository{}, broadcastutil.NoopBroadcast, ent)
 	if _, err := uc.Execute(context.Background(), createticket.Command{
 		AccountID: "a-1", TrackerID: "tracker-1", Name: "Test", Description: "Desc",
 	}); err != nil {
@@ -323,7 +323,7 @@ func TestExecute_CancelledSkipsQuota(t *testing.T) {
 	}
 	ent := &testutil.MockEntitlementsService{}
 	status := string(ticket.StatusCancelled)
-	uc := createticket.NewUseCase(trackers, tickets, &testutil.MockTicketAgentRepository{}, &testutil.MockOrgAgentRepository{}, broadcastutil.NoopBroadcast, ent)
+	uc := createticket.NewUseCase(trackers, tickets, &testutil.MockTicketMemberRepository{}, &testutil.MockTicketAgentRepository{}, &testutil.MockOrgAgentRepository{}, broadcastutil.NoopBroadcast, ent)
 	if _, err := uc.Execute(context.Background(), createticket.Command{
 		AccountID: "a-1", TrackerID: "tracker-1", Name: "Test", Description: "Desc", Status: &status,
 	}); err != nil {
@@ -346,7 +346,7 @@ func TestExecute_DefaultThreadsDoNotConsumeThreadQuota(t *testing.T) {
 		},
 	}
 	ent := &testutil.MockEntitlementsService{}
-	uc := createticket.NewUseCase(trackers, tickets, &testutil.MockTicketAgentRepository{}, &testutil.MockOrgAgentRepository{}, broadcastutil.NoopBroadcast, ent)
+	uc := createticket.NewUseCase(trackers, tickets, &testutil.MockTicketMemberRepository{}, &testutil.MockTicketAgentRepository{}, &testutil.MockOrgAgentRepository{}, broadcastutil.NoopBroadcast, ent)
 	if _, err := uc.Execute(context.Background(), createticket.Command{
 		AccountID: "a-1", TrackerID: "tracker-1", Name: "Test", Description: "Desc",
 	}); err != nil {
@@ -354,5 +354,56 @@ func TestExecute_DefaultThreadsDoNotConsumeThreadQuota(t *testing.T) {
 	}
 	if ent.LastCheck.Feature != billing.FeatureTickets {
 		t.Fatalf("feature = %q, want tickets (SYSTEM defaults do not consume threads_per_ticket)", ent.LastCheck.Feature)
+	}
+}
+
+func creatorTestRepos(deleted *string) (*testutil.MockTicketTrackerRepository, *testutil.MockTicketRepository) {
+	trackers := &testutil.MockTicketTrackerRepository{
+		GetByIDFn: func(_ context.Context, id string) (*tickettracker.TicketTracker, error) {
+			return &tickettracker.TicketTracker{ID: id, OrganizationID: "org-1"}, nil
+		},
+	}
+	tickets := &testutil.MockTicketRepository{
+		CreateFn: func(context.Context, ticket.Ticket) (string, error) { return "ticket-1", nil },
+		ListThreadsFn: func(context.Context, string, int, int) ([]ticket.Thread, int, error) {
+			return nil, 0, nil
+		},
+		CreateThreadFn: func(_ context.Context, th ticket.Thread) (string, error) { return "th-" + string(th.Type), nil },
+		DeleteFn:       func(_ context.Context, id string) error { *deleted = id; return nil },
+	}
+	return trackers, tickets
+}
+
+func TestExecute_AssignsTheCreator(t *testing.T) {
+	var deleted string
+	trackers, tickets := creatorTestRepos(&deleted)
+	var added []string
+	members := &testutil.MockTicketMemberRepository{
+		AddFn: func(_ context.Context, ticketID, accountID string) error {
+			added = append(added, ticketID+"/"+accountID)
+			return nil
+		},
+	}
+	uc := createticket.NewUseCase(trackers, tickets, members, &testutil.MockTicketAgentRepository{}, &testutil.MockOrgAgentRepository{}, broadcastutil.NoopBroadcast, entitlementsOK())
+	if _, err := uc.Execute(context.Background(), createticket.Command{AccountID: "a-1", TrackerID: "tr", Name: "n", Description: "d"}); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(added) != 1 || added[0] != "ticket-1/a-1" {
+		t.Fatalf("members added = %v, want [ticket-1/a-1]", added)
+	}
+}
+
+func TestExecute_UndoesTheTicketWhenTheCreatorCannotBeAssigned(t *testing.T) {
+	var deleted string
+	trackers, tickets := creatorTestRepos(&deleted)
+	members := &testutil.MockTicketMemberRepository{
+		AddFn: func(context.Context, string, string) error { return errors.New("db down") },
+	}
+	uc := createticket.NewUseCase(trackers, tickets, members, &testutil.MockTicketAgentRepository{}, &testutil.MockOrgAgentRepository{}, broadcastutil.NoopBroadcast, entitlementsOK())
+	if _, err := uc.Execute(context.Background(), createticket.Command{AccountID: "a-1", TrackerID: "tr", Name: "n", Description: "d"}); err == nil {
+		t.Fatal("expected an error")
+	}
+	if deleted != "ticket-1" {
+		t.Fatalf("deleted = %q, want ticket-1", deleted)
 	}
 }

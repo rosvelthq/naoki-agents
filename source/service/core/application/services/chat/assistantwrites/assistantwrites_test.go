@@ -368,6 +368,30 @@ func TestTools_ExposesFullSet(t *testing.T) {
 	}
 }
 
+func TestHelpTools_ExposesExactSet(t *testing.T) {
+	deps, _, _ := newDeps()
+	svc := assistantwrites.NewService(deps)
+	want := []string{
+		"naoki_ask_user", "naoki_suggest_actions", "naoki_list_projects",
+		"naoki_connect_github", "naoki_list_github_installations", "naoki_list_github_repositories",
+		"naoki_create_project_from_repository", "naoki_list_project_repos", "naoki_link_repo_to_project",
+		"naoki_list_mcp_servers", "naoki_configure_mcp_server", "naoki_delete_mcp_server",
+		"naoki_link_mcp_server", "naoki_unlink_mcp_server", "naoki_connect_mcp_server",
+	}
+	got := map[string]bool{}
+	for _, tool := range svc.HelpTools("acc-1") {
+		got[tool.Schema().Name] = true
+	}
+	if len(got) != len(want) {
+		t.Fatalf("help tools = %d, want %d (%v)", len(got), len(want), got)
+	}
+	for _, name := range want {
+		if !got[name] {
+			t.Errorf("missing help tool %q", name)
+		}
+	}
+}
+
 func TestTools_PanicsWithoutAccount(t *testing.T) {
 	deps, _, _ := newDeps()
 	svc := assistantwrites.NewService(deps)
@@ -935,9 +959,6 @@ func TestSessionTools_ExposesProjectScopedSurface(t *testing.T) {
 	want := []string{
 		"naoki_ask_user",
 		"naoki_create_ticket", "naoki_update_ticket",
-		"naoki_create_agent", "naoki_update_agent", "naoki_list_agents",
-		"naoki_link_agent_skill", "naoki_unlink_agent_skill",
-		"naoki_create_skill", "naoki_update_skill", "naoki_list_skills",
 	}
 	tools := svc.SessionTools("acc-1", sessionScope())
 	if len(tools) != len(want) {
@@ -952,10 +973,11 @@ func TestSessionTools_ExposesProjectScopedSurface(t *testing.T) {
 			t.Errorf("missing session tool %q", n)
 		}
 	}
-	// The org-wide surface — projects, deletes, MCP catalog — stays with chat.
+	// The org-wide surface — projects, agents, skills, deletes, MCP catalog — stays with chat.
 	for _, n := range []string{
 		"naoki_delete_ticket", "naoki_transition_ticket", "naoki_create_project",
-		"naoki_delete_agent", "naoki_delete_skill", "naoki_list_mcp_servers",
+		"naoki_create_agent", "naoki_create_skill", "naoki_delete_agent", "naoki_delete_skill",
+		"naoki_list_mcp_servers",
 	} {
 		if got[n] {
 			t.Errorf("session must not expose %q", n)

@@ -10,6 +10,9 @@ import (
 
 type JobsConfig struct {
 	Enabled bool
+	// Agentic enables autonomous ticket evaluation after a ticket becomes workable.
+	// It is independent of Enabled, which still controls the job runtime itself.
+	Agentic bool
 	// Driver selects the JobQueue store adapter: "pgsql" (default) or "memory".
 	Driver         string
 	DefaultModel   string
@@ -98,6 +101,7 @@ func loadJobs() (JobsConfig, error) {
 	}
 	return JobsConfig{
 		Enabled:        env.GetBool("INTERNAL:JOBS:ENABLED").Default(false),
+		Agentic:        env.GetBool("INTERNAL:JOBS:AGENTIC:ENABLED").Default(false),
 		Driver:         driver,
 		DefaultModel:   defaultModel,
 		Eval:           eval,

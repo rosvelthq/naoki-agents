@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -276,6 +277,16 @@ func TestRegisterRoutes_installRoutesRequireAuthNotOrg(t *testing.T) {
 
 func newTestMux(t *testing.T, internalHandlers ...*platform.InternalOperationsHandler) http.Handler {
 	t.Helper()
+	noopPerm := func(resource, action string) func(http.HandlerFunc) http.HandlerFunc {
+		return func(next http.HandlerFunc) http.HandlerFunc { return next }
+	}
+	return newTestMuxWithProjectPerm(t, noopPerm, internalHandlers...)
+}
+
+// newTestMuxWithProjectPerm is newTestMux with the project-permission
+// middleware supplied by the caller (org permissions stay open).
+func newTestMuxWithProjectPerm(t *testing.T, prjPerm func(resource, action string) func(http.HandlerFunc) http.HandlerFunc, internalHandlers ...*platform.InternalOperationsHandler) http.Handler {
+	t.Helper()
 	app := newTestApp(t)
 	authProvider := &fakeAuthProvider{
 		acct: &auth.Account{ID: "acc-1", Name: "Test", Email: "t@example.com"},
@@ -304,9 +315,41 @@ func newTestMux(t *testing.T, internalHandlers ...*platform.InternalOperationsHa
 	mux := http.NewServeMux()
 	platform.RegisterRoutes(mux, app.Container(), fakeOrgRepo{}, nil, authH, platform.AuthRoutes{}, projectsH, nil, ticketsH, nil, nil, integrationsH, nil, nil, orgsH, prjMembersH, rolesH, nil, nil, nil, nil, nil, nil, nil,
 		middleware.Auth(authProvider),
-		noopPerm, noopPerm, internalH,
+		noopPerm, prjPerm, internalH,
 	)
 	return mux
+}
+
+func TestRegisterRoutes_evaluateRepositoryLinkRequiresProjectUpdate(t *testing.T) {
+	t.Parallel()
+	type grant struct{ resource, action string }
+	var mu sync.Mutex
+	var asked []grant
+	denyPrjPerm := func(resource, action string) func(http.HandlerFunc) http.HandlerFunc {
+		return func(http.HandlerFunc) http.HandlerFunc {
+			return func(w http.ResponseWriter, _ *http.Request) {
+				mu.Lock()
+				asked = append(asked, grant{resource, action})
+				mu.Unlock()
+				w.WriteHeader(http.StatusForbidden)
+			}
+		}
+	}
+	h := newTestMuxWithProjectPerm(t, denyPrjPerm)
+
+	req := httptest.NewRequest(http.MethodPost, "/v1/projects/proj-1/repository-links/link-1/evaluate", nil)
+	req.Header.Set("Authorization", "Bearer good-token")
+	req.Header.Set("X-Organization-Id", testOrgID)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusForbidden)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(asked) != 1 || asked[0] != (grant{"project", "update"}) {
+		t.Fatalf("permission checks = %v, want [{project update}]", asked)
+	}
 }
 
 func TestRegisterRoutes_internalOperations(t *testing.T) {

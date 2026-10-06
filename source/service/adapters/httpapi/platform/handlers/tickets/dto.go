@@ -218,6 +218,8 @@ type BoardTicketDTO struct {
 	Relations         []BoardRelationDTO `json:"relations"`
 	CreatedAt         time.Time          `json:"createdAt"`
 	DueDate           *time.Time         `json:"dueDate,omitempty"`
+	UpdatedAt         time.Time          `json:"updatedAt"`
+	LastActivityAt    time.Time          `json:"lastActivityAt"`
 }
 
 type BoardProjectDTO struct {
@@ -256,20 +258,20 @@ type ThreadDTO struct {
 }
 
 type MessageDTO struct {
-	ID              string                  `json:"id"`
-	OrganizationID  string                  `json:"organizationId"`
-	ParentMessageID *string                 `json:"parentMessageId,omitempty"`
-	AccountID       *string                 `json:"accountId,omitempty"`
-	AgentID         *string                 `json:"agentId,omitempty"`
-	Author          string                  `json:"author"`
-	Message         string                  `json:"message"`
-	Kind            string                  `json:"kind,omitempty"`
-	ToolCallID      *string                 `json:"toolCallId,omitempty"`
-	ToolName        *string                 `json:"toolName,omitempty"`
-	ToolCalls       []MessageToolCallDTO      `json:"toolCalls,omitempty"`
-	Attachments     []MessageAttachmentDTO  `json:"attachments,omitempty"`
-	Significance    string                  `json:"significance,omitempty"`
-	CreatedAt       time.Time               `json:"createdAt"`
+	ID              string                 `json:"id"`
+	OrganizationID  string                 `json:"organizationId"`
+	ParentMessageID *string                `json:"parentMessageId,omitempty"`
+	AccountID       *string                `json:"accountId,omitempty"`
+	AgentID         *string                `json:"agentId,omitempty"`
+	Author          string                 `json:"author"`
+	Message         string                 `json:"message"`
+	Kind            string                 `json:"kind,omitempty"`
+	ToolCallID      *string                `json:"toolCallId,omitempty"`
+	ToolName        *string                `json:"toolName,omitempty"`
+	ToolCalls       []MessageToolCallDTO   `json:"toolCalls,omitempty"`
+	Attachments     []MessageAttachmentDTO `json:"attachments,omitempty"`
+	Significance    string                 `json:"significance,omitempty"`
+	CreatedAt       time.Time              `json:"createdAt"`
 }
 
 type MessageAttachmentDTO struct {

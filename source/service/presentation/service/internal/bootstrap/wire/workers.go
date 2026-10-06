@@ -131,6 +131,7 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state, work
 			PricingCatalog:             d.Infra.LLMPricing,
 			Parser:                     s.parser,
 			JobsEnabled:                cfg.Jobs.Enabled,
+			JobsAgentic:                cfg.Jobs.Agentic,
 			ProjectSecretKey:           cfg.Secrets.ProjectKey,
 			MCPProvider:                d.Infra.MCP,
 			MCPEnabled:                 cfg.MCP.Enabled,

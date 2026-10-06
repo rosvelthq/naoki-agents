@@ -38,6 +38,10 @@ type BoardTicket struct {
 	Relations         []BoardRelation
 	CreatedAt         time.Time
 	DueDate           *time.Time
+	UpdatedAt         time.Time
+	// LastActivityAt is the later of UpdatedAt and the newest message in any of
+	// the ticket's threads.
+	LastActivityAt time.Time
 }
 
 type BoardProject struct {

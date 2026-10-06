@@ -8,6 +8,7 @@ import (
 type UseCase struct {
 	trackers     output.TicketTrackerRepository
 	tickets      output.TicketRepository
+	members      output.TicketMemberRepository
 	ticketAgents output.TicketAgentRepository
 	orgAgents    output.OrgAgentRepository
 	broadcast    interfaces.BroadcastService
@@ -17,6 +18,7 @@ type UseCase struct {
 func NewUseCase(
 	trackers output.TicketTrackerRepository,
 	tickets output.TicketRepository,
+	members output.TicketMemberRepository,
 	ticketAgents output.TicketAgentRepository,
 	orgAgents output.OrgAgentRepository,
 	broadcast interfaces.BroadcastService,
@@ -25,8 +27,11 @@ func NewUseCase(
 	if entitlements == nil {
 		panic("create: entitlements service is required")
 	}
+	if members == nil {
+		panic("create: ticket member repository is required")
+	}
 	return &UseCase{
-		trackers: trackers, tickets: tickets, ticketAgents: ticketAgents,
+		trackers: trackers, tickets: tickets, members: members, ticketAgents: ticketAgents,
 		orgAgents: orgAgents, broadcast: broadcast, entitlements: entitlements,
 	}
 }

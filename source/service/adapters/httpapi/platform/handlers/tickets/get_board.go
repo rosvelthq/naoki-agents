@@ -75,6 +75,8 @@ func boardDTO(orgID string, resp getboard.Response) BoardDTO {
 			Relations:         relations,
 			CreatedAt:         t.CreatedAt,
 			DueDate:           t.DueDate,
+			UpdatedAt:         t.UpdatedAt,
+			LastActivityAt:    t.LastActivityAt,
 		}
 	}
 

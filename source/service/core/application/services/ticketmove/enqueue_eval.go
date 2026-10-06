@@ -26,6 +26,7 @@ type EvalEnqueuer struct {
 	trackers     output.TicketTrackerRepository
 	links        output.VCSRepositoryLinkRepository
 	dispatch     interfaces.JobDispatchService
+	agentic      bool
 }
 
 // NewEvalEnqueuer wires evaluation enqueue coordination used after ticket moves
@@ -36,6 +37,7 @@ func NewEvalEnqueuer(
 	trackers output.TicketTrackerRepository,
 	links output.VCSRepositoryLinkRepository,
 	dispatch interfaces.JobDispatchService,
+	agentic bool,
 ) *EvalEnqueuer {
 	return &EvalEnqueuer{
 		tickets:      tickets,
@@ -43,11 +45,15 @@ func NewEvalEnqueuer(
 		trackers:     trackers,
 		links:        links,
 		dispatch:     dispatch,
+		agentic:      agentic,
 	}
 }
 
 // EnqueueIfWorkable enqueues TICKETS_EVALUATION when the ticket is workable.
 func (e *EvalEnqueuer) EnqueueIfWorkable(ctx context.Context, ticketID string) (EvalEnqueueResult, error) {
+	if !e.agentic {
+		return EvalEnqueueResult{Enqueued: false}, nil
+	}
 	if ticketID == "" {
 		return EvalEnqueueResult{}, fmt.Errorf("ticket_id is required")
 	}

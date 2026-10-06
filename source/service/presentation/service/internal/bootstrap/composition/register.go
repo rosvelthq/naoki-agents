@@ -282,6 +282,7 @@ type RegisterDeps struct {
 	Parser         yamlparser.Parser
 
 	JobsEnabled bool
+	JobsAgentic bool
 
 	ProjectSecretKey   string
 	ProjectSecretKeyID string
@@ -495,6 +496,7 @@ func RegisterAll(app *App, deps RegisterDeps) error {
 				trackers,
 				di.MustGet[output.VCSRepositoryLinkRepository](r),
 				deps.JobDispatch,
+				deps.JobsAgentic,
 			)
 		}
 		base := ticketmove.NewTicketMoveService(
@@ -1032,6 +1034,7 @@ func registerTicketUseCases(app *App, deps RegisterDeps) {
 		return createticket.NewUseCase(
 			di.MustGet[output.TicketTrackerRepository](r),
 			di.MustGet[output.TicketRepository](r),
+			di.MustGet[output.TicketMemberRepository](r),
 			di.MustGet[output.TicketAgentRepository](r),
 			di.MustGet[output.OrgAgentRepository](r),
 			deps.Broadcast,
@@ -1061,6 +1064,7 @@ func registerTicketUseCases(app *App, deps RegisterDeps) {
 			di.MustGet[output.ProjectMemberRepository](r),
 			deps.Platform.ProjectRole,
 			di.MustGet[output.PermissionEnforcer](r),
+			deps.Platform.Thread,
 		), nil
 	})
 	AddScoped(app, func(r di.Resolver) (*deleteticket.UseCase, error) {

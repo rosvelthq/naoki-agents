@@ -159,51 +159,95 @@ func SupervisorInstallCommand(supervisorScript string) string {
 	)
 }
 
-// WaitEnvironmentReady blocks until the supervisor reports running or the HTTP health probe succeeds.
+var (
+	readinessProbeInterval = 2 * time.Second
+	readinessLoopbackGrace = 20 * time.Second
+)
+
+// WaitEnvironmentReady blocks until RUN listens on the primary port on a
+// wildcard address.
 func WaitEnvironmentReady(ctx context.Context, env unit.Executor, port int, healthPath string, timeout time.Duration) error {
-	if healthPath == "" {
-		healthPath = "/"
-	}
+	_ = healthPath
 	deadline := time.Now().Add(timeout)
-	statusProbe := "test -f /tmp/naoki-run.status && grep -qx running /tmp/naoki-run.status"
-	portProbe := agnosticHTTPProbe(port, healthPath)
+	var loopbackSince time.Time
 	for time.Now().Before(deadline) {
-		for _, probe := range []string{statusProbe, portProbe} {
-			res, err := env.Exec(ctx, []string{"/bin/sh", "-c", probe}, "/")
-			if err == nil && res.ExitCode == 0 {
-				return nil
+		stateRes, err := env.Exec(ctx, []string{"/bin/sh", "-c", ListeningState(port)}, "/")
+		if err == nil && strings.TrimSpace(stateRes.Stdout) == "wildcard" {
+			return nil
+		}
+		state := strings.TrimSpace(stateRes.Stdout)
+
+		statusRes, statusErr := env.Exec(ctx, []string{"/bin/sh", "-c", readRunStatusScript()}, "/")
+		if statusErr == nil && strings.TrimSpace(statusRes.Stdout) == "crashed" {
+			return fmt.Errorf("the app (RUN) exited before listening on port %d%s", port, readinessLogSuffix(ctx, env))
+		}
+
+		now := time.Now()
+		if state == "loopback" {
+			if loopbackSince.IsZero() {
+				loopbackSince = now
 			}
+			if now.Sub(loopbackSince) >= readinessLoopbackGrace {
+				return fmt.Errorf(
+					"the app listens on 127.0.0.1:%d only; bind it to 0.0.0.0 (for example --host 0.0.0.0)%s",
+					port, readinessLogSuffix(ctx, env),
+				)
+			}
+		} else {
+			loopbackSince = time.Time{}
 		}
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-time.After(2 * time.Second):
+		case <-time.After(readinessProbeInterval):
 		}
 	}
-	logRes, _ := env.Exec(ctx, []string{"/bin/sh", "-c", "tail -30 /tmp/naoki-run.log 2>/dev/null; tail -10 /tmp/naoki-supervisor.log 2>/dev/null"}, "/")
-	detail := strings.TrimSpace(logRes.Stdout + logRes.Stderr)
-	if detail == "" {
-		return fmt.Errorf("readiness timeout for container port %d", port)
+	portsRes, _ := env.Exec(ctx, []string{"/bin/sh", "-c", ListeningPorts()}, "/")
+	ports := strings.TrimSpace(portsRes.Stdout)
+	if ports == "" {
+		ports = "none"
 	}
-	return fmt.Errorf("readiness timeout for container port %d: %s", port, detail)
+	return fmt.Errorf("nothing listened on port %d after %s; listening ports: %s%s", port, timeout, ports, readinessLogSuffix(ctx, env))
 }
 
-// agnosticHTTPProbe builds a stack-agnostic HTTP readiness check. It prefers curl,
-// then wget, then node — whichever the image ships — and exits non-zero when none
-// is present so readiness falls back to the supervisor status file. Nothing here
-// requires a Node base image; the check confirms a 2xx/3xx on the health path.
-func agnosticHTTPProbe(port int, healthPath string) string {
-	url := fmt.Sprintf("http://127.0.0.1:%d%s", port, healthPath)
-	nodeCheck := fmt.Sprintf(
-		`node -e "require('http').get('%s',r=>process.exit(r.statusCode>=200&&r.statusCode<400?0:1)).on('error',()=>process.exit(1))"`,
-		url,
-	)
-	return strings.Join([]string{
-		"if command -v curl >/dev/null 2>&1; then curl -fsS -o /dev/null --max-time 2 '" + url + "';",
-		"elif command -v wget >/dev/null 2>&1; then wget -q -T 2 -O /dev/null '" + url + "';",
-		"elif command -v node >/dev/null 2>&1; then " + nodeCheck + ";",
-		"else exit 1; fi",
-	}, " ")
+func readRunStatusScript() string {
+	return `status=
+if [ -r /tmp/naoki-run.status ]; then IFS= read -r status < /tmp/naoki-run.status || true; fi
+printf '%s\n' "$status"`
+}
+
+func readinessLogSuffix(ctx context.Context, env unit.Executor) string {
+	res, err := env.Exec(ctx, []string{"/bin/sh", "-c", lastLinesScript("/tmp/naoki-run.log", 30)}, "/")
+	if err != nil {
+		return ""
+	}
+	detail := strings.TrimSpace(res.Stdout + res.Stderr)
+	if detail == "" {
+		return ""
+	}
+	return ": " + detail
+}
+
+func lastLinesScript(path string, count int) string {
+	return fmt.Sprintf(`file=%s
+[ -r "$file" ] || exit 0
+last_lines=
+line_count=0
+newline='
+'
+while IFS= read -r line || [ -n "$line" ]; do
+  if [ -z "$last_lines" ]; then last_lines=$line; else last_lines="$last_lines$newline$line"; fi
+  line_count=$((line_count + 1))
+  if [ "$line_count" -gt %d ]; then
+    last_lines=${last_lines#*"$newline"}
+    line_count=$((line_count - 1))
+  fi
+done < "$file"
+printf '%%s\n' "$last_lines"`, shellQuote(path), count)
+}
+
+func shellQuote(value string) string {
+	return "'" + strings.ReplaceAll(value, "'", `'\''`) + "'"
 }
 
 func flattenScript(script naokifile.Script) string {

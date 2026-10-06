@@ -16,6 +16,7 @@ const naokifileSchemaRules = `NAOKIFILE schema v2 (YAML in set_naokifile.naokifi
     BASE: <OCI base matching evidence>
     WORKDIR: <absolute path>
     CMD: [<process the image should run as PID1>]   (optional; required when the guest must keep a daemon)
+    PORTS: ["<port RUN listens on>"]   (first entry = the preview port; default "8080")
     ENVIRONMENT:      (optional)
       ARGUMENTS: { <build-time names> }
       VARIABLES: { <baked env defaults> }
@@ -42,7 +43,35 @@ Rules:
   - Never put npm install / pip install / go mod download under IMAGE.BUILD.
   - One command per RUN unless apt/apk cache-bust idiom.
   - UPPERCASE structural keys. No ARGS, ENVS, RUNTIME, or SECRETS keys.
-  - Sparse repos (README only): SETUP/RUN may be echo placeholders.`
+  - IMAGE.BUILD must install curl (or wget): smoke downloads the repository with it.
+  - Platform values, interpolated at boot: name a routed service in IMAGE.PORTS as
+    "${nki.service.<slug>.port}:<container port>"; then ${nki.service.<slug>.url} is
+    its public preview URL, usable in WORKFLOWS.ENVIRONMENT.VARIABLES with a fallback
+    ("${nki.service.<slug>.url:-http://localhost:<port>}"). Use it when the project
+    must know its own public origin (allowed hosts or origins, absolute URLs).`
+
+// servePreviewRules: the preview is a browser tab on the first IMAGE.PORTS port.
+// Smoke starts RUN and fails unless that port listens on all interfaces. Capability
+// only — no stack or tool recipes here (those belong in memory, not in code).
+const servePreviewRules = `Serve the preview — RUN is what the user sees in a browser tab:
+
+1. RUN starts the project's long-running process in the foreground and must keep
+   running. Placeholders that exit or only sleep fail: smoke starts RUN and waits
+   until something listens on the preview port.
+
+2. The preview port is the FIRST entry of IMAGE.PORTS (default "8080"); the
+   platform exports it as $PORT. Prefer the port the project already uses (from
+   its scripts, config and docs) and declare it in IMAGE.PORTS. When the repo holds
+   several apps, serve the one a user would open.
+
+3. The process must listen on all interfaces, not only on localhost: the preview
+   reaches it from outside the guest. Find how this project chooses its host and
+   port (flags, env, config) in its own evidence. Smoke feedback lists the ports
+   that were listening and whether they were loopback-only.
+
+4. A project with no HTTP interface still needs something on $PORT that lets a
+   person see and use it from a browser. Decide what that is from the evidence of
+   what the project is.`
 
 // investigateAssertRules teaches capability without preferred stacks or recipes.
 const investigateAssertRules = `Investigate, then assert — do not prefer a stack:
@@ -109,6 +138,8 @@ Workflow:
 `)
 	b.WriteString(investigateAssertRules)
 	b.WriteString("\n\n")
+	b.WriteString(servePreviewRules)
+	b.WriteString("\n\n")
 	b.WriteString(naokifileSchemaRules)
 	b.WriteString("\n\nSuggested TAG and IMAGE.NAME: ")
 	b.WriteString(suggested)
@@ -122,6 +153,20 @@ Workflow:
 		b.Write(volatile)
 		b.WriteString("\n```\n")
 	}
-	b.WriteString(fmt.Sprintf("\nDocument shape only (fill every field from evidence — do not treat values as a preference):\n```yaml\nCOMPILER: \"1.0\"\nTAG: %s\nIMAGE:\n  NAME: %s\n  BASE: <from evidence>\n  WORKDIR: <absolute path>\n  BUILD:\n    - RUN: <system packages/tools SETUP will need>\n  VERIFY:\n    - RUN: <probe those tools>\nWORKFLOWS:\n  SCRIPTS:\n    SETUP:\n      - RUN: <project bootstrap from evidence>\n    RUN:\n      - RUN: <project run from evidence>\n```\n", suggested, suggested))
+	b.WriteString(fmt.Sprintf("\nDocument shape only (fill every field from evidence — do not treat values as a preference):\n```yaml\nCOMPILER: \"1.0\"\nTAG: %s\nIMAGE:\n  NAME: %s\n  BASE: <from evidence>\n  WORKDIR: <absolute path>\n  PORTS: [\"<preview port from evidence>\"]\n  BUILD:\n    - RUN: <system packages/tools SETUP will need>\n  VERIFY:\n    - RUN: <probe those tools>\nWORKFLOWS:\n  SCRIPTS:\n    SETUP:\n      - RUN: <project bootstrap from evidence>\n    RUN:\n      - RUN: <long-running web process on $PORT, bound to 0.0.0.0>\n```\n", suggested, suggested))
 	return b.String()
+}
+
+// PriorFailureSection is appended to the system prompt when the existing
+// NAOKIFILE failed its last evaluation, so the agent starts from the cause.
+func PriorFailureSection(failure string) string {
+	failure = strings.TrimSpace(failure)
+	if failure == "" {
+		return ""
+	}
+	if len(failure) > 2000 {
+		failure = failure[len(failure)-2000:]
+	}
+	return "\nThe existing NAOKIFILE failed its last evaluation:\n```\n" + failure +
+		"\n```\nFix the cause and submit the corrected NAOKIFILE with set_naokifile.\n"
 }

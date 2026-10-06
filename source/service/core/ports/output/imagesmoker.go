@@ -69,8 +69,19 @@ type SmokeInput struct {
 	// Smoke is the configured smoke entry script (e.g. WORKFLOWS.SCRIPTS.CHECK).
 	Smoke naokifile.Script
 
+	// Run is WORKFLOWS.SCRIPTS.RUN. When non-empty, smoke starts it and waits
+	// for a wildcard listener on Port.
+	Run naokifile.Script
+
+	// Port is the image's primary container port.
+	Port int
+
+	// RunProbeTimeout caps how long smoke waits for RUN to listen. Zero uses
+	// the adapter default.
+	RunProbeTimeout time.Duration
+
 	// Timeout is the hard wall-clock cap for the entire smoke run
-	// (SETUP + smoke entry combined). The caller derives this from
+	// (SETUP + smoke entry + RUN probe combined). The caller derives this from
 	// RUNTIME.TIMEOUT, falling back to a default. The smoker may
 	// clamp further.
 	Timeout time.Duration
@@ -86,11 +97,21 @@ type SmokeResult struct {
 	// SETUP and the smoke entry. Truncation is the adapter's choice.
 	LogTail string
 
-	// Failed names which workflow broke ("SETUP" or the smoke entry's
-	// canonical name). Empty on success.
+	// Failed names which workflow broke ("SETUP", "SMOKE", or "RUN").
+	// Empty on success.
 	Failed string
 
-	// Duration is the wall-clock time the smoke run consumed.
+	// FailedStep and FailedCommand identify a failed shell-script action.
+	// FailedStep is one-based. FailedCommand is capped at 300 characters.
+	FailedStep    int
+	FailedCommand string
+
+	// Message explains failures that are not a regular non-zero shell step,
+	// such as RUN exiting or binding the wrong address.
+	Message string
+
+	// Duration is the wall-clock time the smoke run consumed, including RUN
+	// readiness probing when configured.
 	Duration time.Duration
 }
 

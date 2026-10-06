@@ -217,7 +217,7 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state, work
 	var reaperW *evaluationworker.Reaper
 	if vcsReg != nil && d.Infra.Ecosystem != nil {
 		pool.Register(&scopedRepoInitWorker{app: d.App, broadcast: d.Services.Broadcast}, 1)
-		pool.Register(&scopedNaokifileEvalWorker{app: d.App, broadcast: d.Services.Broadcast}, 5)
+		pool.Register(&scopedNaokifileEvalWorker{app: d.App, broadcast: d.Services.Broadcast}, cfg.Jobs.NaokifileEval.Workers)
 	}
 
 	if cfg.Jobs.Enabled {

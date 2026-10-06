@@ -5,9 +5,11 @@ import (
 	"bytes"
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"naokiagents/service/core/application/usecases/workspace/capabilities/runtime/bootstrap"
 	"naokiagents/service/core/domain/naokifile"
@@ -160,6 +162,9 @@ func TestSmoke_SetupFails_StopsBeforeCheck(t *testing.T) {
 	if res.ExitCode != 7 || res.Failed != failedSetup {
 		t.Fatalf("expected SETUP failure exit 7, got %+v", res)
 	}
+	if res.FailedStep != 1 || res.FailedCommand != "setup" {
+		t.Fatalf("expected SETUP step detail, got %+v", res)
+	}
 	if checkRan {
 		t.Fatal("smoke phase ran after SETUP failure")
 	}
@@ -259,6 +264,129 @@ func TestSmoke_RuntimeUnavailable_PropagatesAsCrashClass(t *testing.T) {
 	if ecosystem.CodeOf(err) != ecosystem.CodeUnavailable {
 		t.Fatalf("expected ErrRuntimeUnavailable, got %v", err)
 	}
+}
+
+func TestSmoke_RunSucceedsOnlyOnWildcardListener(t *testing.T) {
+	var launched, cleaned bool
+	rt := &environmentmock.Runtime{ExecFunc: func(_ string, cmd []string) (ecosystem.ExecResult, error) {
+		script := cmd[len(cmd)-1]
+		switch {
+		case strings.Contains(script, "setsid /bin/sh /tmp/naoki-smoke-runner.sh"):
+			launched = true
+		case strings.Contains(script, "probe_port=$(printf"):
+			return ecosystem.ExecResult{Stdout: "wildcard\n"}, nil
+		case strings.Contains(script, "kill -TERM"):
+			cleaned = true
+		}
+		return ecosystem.ExecResult{}, nil
+	}}
+	in := baseInput(t)
+	in.Run = naokifile.Script{{Kind: naokifile.ActionRun, Run: "server --port $PORT"}}
+	in.Port = 3000
+
+	res, err := New(mockProvisionerFor(t, rt), "", "").Smoke(context.Background(), in)
+	if err != nil || res.Failed != "" {
+		t.Fatalf("res=%+v err=%v", res, err)
+	}
+	if !launched || !cleaned {
+		t.Fatalf("RUN lifecycle launch=%v cleanup=%v", launched, cleaned)
+	}
+}
+
+func TestSmoke_RunExitIsFailureWithLog(t *testing.T) {
+	rt := runProbeRuntime("none", "exited:7", "", "fatal startup\n")
+	in := baseInput(t)
+	in.Run = naokifile.Script{{Kind: naokifile.ActionRun, Run: "server"}}
+	in.Port = 3000
+
+	res, err := New(mockProvisionerFor(t, rt), "", "").Smoke(context.Background(), in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Failed != failedRun || res.ExitCode != 7 || !strings.Contains(res.Message, "RUN exited with code 7 before listening on port 3000") {
+		t.Fatalf("unexpected result: %+v", res)
+	}
+	if !strings.Contains(res.LogTail, "fatal startup") {
+		t.Fatalf("RUN log missing: %q", res.LogTail)
+	}
+}
+
+func TestSmoke_RunLoopbackIsFailure(t *testing.T) {
+	oldGrace := runLoopbackGrace
+	runLoopbackGrace = 0
+	t.Cleanup(func() { runLoopbackGrace = oldGrace })
+	rt := runProbeRuntime("loopback", "running", "", "bound locally\n")
+	in := baseInput(t)
+	in.Run = naokifile.Script{{Kind: naokifile.ActionRun, Run: "server"}}
+	in.Port = 4173
+
+	res, err := New(mockProvisionerFor(t, rt), "", "").Smoke(context.Background(), in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Failed != failedRun || !strings.Contains(res.Message, "127.0.0.1:4173 only") || !strings.Contains(res.LogTail, "bound locally") {
+		t.Fatalf("unexpected result: %+v", res)
+	}
+}
+
+func TestSmoke_RunTimeoutReportsListeningPorts(t *testing.T) {
+	oldInterval := runProbeInterval
+	runProbeInterval = time.Millisecond
+	t.Cleanup(func() { runProbeInterval = oldInterval })
+	rt := runProbeRuntime("none", "running", "5432(wildcard)", "still booting\n")
+	in := baseInput(t)
+	in.Run = naokifile.Script{{Kind: naokifile.ActionRun, Run: "server"}}
+	in.Port = 3000
+	in.RunProbeTimeout = 2 * time.Millisecond
+
+	res, err := New(mockProvisionerFor(t, rt), "", "").Smoke(context.Background(), in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Failed != failedRun || !strings.Contains(res.Message, "nothing listened on port 3000") || !strings.Contains(res.Message, "5432(wildcard)") {
+		t.Fatalf("unexpected result: %+v", res)
+	}
+}
+
+func TestSmoke_MissingArchiveFetcherIsSetupFailure(t *testing.T) {
+	rt := &environmentmock.Runtime{ExecFunc: func(_ string, cmd []string) (ecosystem.ExecResult, error) {
+		if strings.Contains(cmd[len(cmd)-1], "fetch repo archive: need curl or wget") {
+			return ecosystem.ExecResult{ExitCode: 127, Stderr: "fetch repo archive: need curl or wget"}, nil
+		}
+		return ecosystem.ExecResult{}, nil
+	}}
+	in := output.SmokeInput{
+		Digest: "sha256:abcdef", WorkDir: "/workspace",
+		RepoArchiveURL: "https://example.test/archive.tgz",
+		Setup:          naokifile.Script{{Kind: naokifile.ActionRun, Run: "true"}},
+	}
+	res, err := New(mockProvisionerFor(t, rt), "", "").Smoke(context.Background(), in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Failed != failedSetup || res.ExitCode != 127 || !strings.Contains(res.Message, "add it to IMAGE.BUILD") {
+		t.Fatalf("unexpected result: %+v", res)
+	}
+}
+
+func runProbeRuntime(state, status, ports, log string) *environmentmock.Runtime {
+	return &environmentmock.Runtime{ExecFunc: func(_ string, cmd []string) (ecosystem.ExecResult, error) {
+		script := cmd[len(cmd)-1]
+		switch {
+		case strings.Contains(script, "setsid /bin/sh /tmp/naoki-smoke-runner.sh"):
+			return ecosystem.ExecResult{}, nil
+		case strings.Contains(script, "probe_port=$(printf"):
+			return ecosystem.ExecResult{Stdout: state + "\n"}, nil
+		case strings.Contains(script, "wildcard_ports="):
+			return ecosystem.ExecResult{Stdout: ports + "\n"}, nil
+		case strings.Contains(script, "line_count=0"):
+			return ecosystem.ExecResult{Stdout: log}, nil
+		case strings.Contains(script, "if [ -r /tmp/naoki-smoke-run.exit"):
+			return ecosystem.ExecResult{Stdout: status + "\n"}, nil
+		default:
+			return ecosystem.ExecResult{}, nil
+		}
+	}}
 }
 
 func TestUntarStripFirst_StripsLeadingDir(t *testing.T) {
@@ -411,6 +539,16 @@ func TestShellSingleQuote(t *testing.T) {
 	}
 }
 
+func TestRunLaunchScriptIsValidPOSIXShell(t *testing.T) {
+	if _, err := os.Stat("/bin/sh"); err != nil {
+		t.Skip("/bin/sh is unavailable")
+	}
+	cmd := exec.Command("/bin/sh", "-n", "-c", runLaunchScript("printf '%s\\n' \"it's running\""))
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("invalid launch script: %v: %s", err, out)
+	}
+}
+
 func TestSmoke_InjectsGzipArchive(t *testing.T) {
 	var sawGzipExtract, sawGzipPath bool
 	rt := &environmentmock.Runtime{
@@ -445,4 +583,21 @@ func equalSlice(a, b []string) bool {
 		}
 	}
 	return true
+}
+
+// A placeholder RUN (true, echo) exits 0 without serving: still a failure, and
+// never reported with exit 0, which callers read as a pass.
+func TestSmoke_RunExitZeroIsStillFailure(t *testing.T) {
+	rt := runProbeRuntime("none", "exited:0", "", "")
+	in := baseInput(t)
+	in.Run = naokifile.Script{{Kind: naokifile.ActionRun, Run: "true"}}
+	in.Port = 8080
+
+	res, err := New(mockProvisionerFor(t, rt), "", "").Smoke(context.Background(), in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Failed != failedRun || res.ExitCode == 0 {
+		t.Fatalf("placeholder RUN passed: %+v", res)
+	}
 }

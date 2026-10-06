@@ -117,9 +117,13 @@ type AssistantView struct {
 type CallView struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
-	// Preview is the human-safe summary of the call; never raw arguments.
-	Preview     string       `json:"preview"`
-	Interaction *Interaction `json:"interaction,omitempty"`
+	// Preview is the human-safe summary of the call.
+	Preview string `json:"preview"`
+	// Args are the call arguments as JSON with secret-looking keys redacted
+	// and capped at MaxArgsViewBytes (see ArgsView). The provider-exact
+	// arguments stay in the llm side.
+	Args        json.RawMessage `json:"args,omitempty"`
+	Interaction *Interaction    `json:"interaction,omitempty"`
 }
 
 // Interaction is the UI of an interactive tool call (naoki_ask_user).
@@ -145,7 +149,12 @@ type CallLLM struct {
 }
 
 type ToolResultView struct {
+	// Preview is the real tool output (capped at MaxResultPreviewRunes).
 	Preview string `json:"preview"`
+	// Summary is the short human line of the result ("ok", a status), kept
+	// when it differs from Preview so the legacy ticket projection still
+	// shows it. Empty means Preview is the summary (older rows).
+	Summary string `json:"summary,omitempty"`
 	Error   string `json:"error,omitempty"`
 	// Card is a rich, human-facing rendering of the result (a plan card, a
 	// summary), as JSON. Clients used to parse it out of the raw output, which

@@ -111,11 +111,18 @@ func TestExecute_Passed(t *testing.T) {
 	if got := smk.gotInput.Smoke; len(got) != 1 || got[0].Run != "npm run lint" {
 		t.Errorf("smoke not passed through: %+v", got)
 	}
+	if got := smk.gotInput.Run; len(got) != 1 || got[0].Run != "npm start" {
+		t.Errorf("run not passed through: %+v", got)
+	}
+	if smk.gotInput.Port != 8080 {
+		t.Errorf("Port = %d want 8080", smk.gotInput.Port)
+	}
 }
 
 func TestExecute_FailedIsRecordedAndReturnsTypedError(t *testing.T) {
 	smk := &fakeSmoker{res: output.SmokeResult{
-		ExitCode: 1, Failed: "SETUP", LogTail: "boom", Duration: 500 * time.Millisecond,
+		ExitCode: 1, Failed: "SETUP", FailedStep: 2, FailedCommand: "bundle exec rails db:prepare",
+		LogTail: "boom", Duration: 500 * time.Millisecond,
 	}}
 	bld := &fakeBuilds{}
 	uc := NewUseCase(smk, bld, nil)
@@ -133,6 +140,12 @@ func TestExecute_FailedIsRecordedAndReturnsTypedError(t *testing.T) {
 	}
 	if bld.update.Status != repoimagebuild.SmokeStatusFailed || bld.update.FailedIn != "SETUP" {
 		t.Errorf("persisted = %+v", bld.update)
+	}
+	if !strings.Contains(err.Error(), `SETUP: step 2 "bundle exec rails db:prepare" exited 1`) {
+		t.Fatalf("error lacks actionable failure: %v", err)
+	}
+	if resp.FailedStep != 2 || resp.FailedCommand == "" {
+		t.Fatalf("response lost failure detail: %+v", resp)
 	}
 }
 
@@ -158,9 +171,10 @@ func TestExecute_NoSetupNoSmokeEntryIsSkipped(t *testing.T) {
 	bld := &fakeBuilds{}
 	uc := NewUseCase(smk, bld, nil)
 
-	// Build a NAOKIFILE with no SETUP and no CHECK.
+	// Build a NAOKIFILE with no SETUP, CHECK, or RUN.
 	n := validNaokifile(nil)
 	delete(n.Workflows.Scripts, naokifile.SetupScriptName)
+	delete(n.Workflows.Scripts, naokifile.RunScriptName)
 
 	resp, err := uc.Execute(context.Background(), Command{
 		BuildID: "b-1", Digest: "sha256:abc",
@@ -300,5 +314,16 @@ func TestExecute_SecretsAreMaskedOnFailureToo(t *testing.T) {
 	})
 	if strings.Contains(bld.update.LogTail, "hunter2") || strings.Contains(resp.LogTail, "hunter2") {
 		t.Fatalf("secret survived a failed smoke: persisted=%q response=%q", bld.update.LogTail, resp.LogTail)
+	}
+}
+
+func TestExecute_FailedRunWithExitZeroIsNotAPass(t *testing.T) {
+	smk := &fakeSmoker{res: output.SmokeResult{ExitCode: 0, Failed: "RUN", Message: "RUN exited with code 0 before listening on port 8080"}}
+	bld := &fakeBuilds{}
+	resp, err := NewUseCase(smk, bld, nil).Execute(context.Background(), Command{
+		BuildID: "b-1", Digest: "sha256:abc", Naokifile: validNaokifile(nil),
+	})
+	if !errors.Is(err, ErrSmokeFailed) || resp.Status != repoimagebuild.SmokeStatusFailed {
+		t.Fatalf("resp=%+v err=%v", resp, err)
 	}
 }

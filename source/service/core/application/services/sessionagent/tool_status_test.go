@@ -1,6 +1,10 @@
 package sessionagent
 
-import "testing"
+import (
+	"testing"
+
+	agentloopsvc "naokiagents/service/core/application/services/agentloop"
+)
 
 func TestToolCallStatus(t *testing.T) {
 	t.Parallel()
@@ -25,5 +29,18 @@ func TestToolCallStatus(t *testing.T) {
 				t.Fatalf("toolCallStatus() = %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestFinishedPreviewCarriesRealOutput(t *testing.T) {
+	t.Parallel()
+	if got := finishedPreview(agentloopsvc.ToolOutput{Content: `{"ok":true,"stdout":"hi"}`}); got != `{"ok":true,"stdout":"hi"}` {
+		t.Fatalf("preview = %q", got)
+	}
+	if got := finishedPreview(agentloopsvc.ToolOutput{Content: "  "}); got != "ok" {
+		t.Fatalf("empty content should fall back to human string, got %q", got)
+	}
+	if got := finishedPreview(agentloopsvc.ToolOutput{Abort: true}); got != "aborted" {
+		t.Fatalf("got %q", got)
 	}
 }

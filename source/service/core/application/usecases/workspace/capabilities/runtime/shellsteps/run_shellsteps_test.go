@@ -92,6 +92,27 @@ func TestExecute_ParallelCancelOnFailure(t *testing.T) {
 	if resp.ExitCode != 1 {
 		t.Fatalf("exit: %d", resp.ExitCode)
 	}
+	if resp.FailedStep == 0 || resp.FailedCommand != "exit 1" {
+		t.Fatalf("failure detail: %+v", resp)
+	}
+}
+
+func TestExecute_FailureCarriesOneBasedStepAndTruncatedCommand(t *testing.T) {
+	long := strings.Repeat("x", 350)
+	env := &fakeEnv{fail: map[string]int{long: 9}}
+	resp, err := (&UseCase{}).Execute(context.Background(), Command{
+		Pod: env, WorkingDir: "/w",
+		Script: naokifile.Script{
+			{Kind: naokifile.ActionRun, Run: "true"},
+			{Kind: naokifile.ActionRun, Run: long},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.FailedStep != 2 || []rune(resp.FailedCommand)[299] != '…' || len([]rune(resp.FailedCommand)) != 300 {
+		t.Fatalf("failure detail: step=%d command runes=%d tail=%q", resp.FailedStep, len([]rune(resp.FailedCommand)), resp.FailedCommand[295:])
+	}
 }
 
 func TestExecute_RedactsSecretsInLogs(t *testing.T) {

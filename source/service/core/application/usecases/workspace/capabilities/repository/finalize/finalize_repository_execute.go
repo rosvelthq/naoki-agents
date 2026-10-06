@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"naokiagents/service/core/domain/repoimagebuild"
 	"naokiagents/service/core/ports/output"
@@ -14,20 +15,34 @@ var ErrAwaitingConfiguration = errors.New("awaiting_configuration")
 
 // SmokeFailure is a tool-class smoke outcome (not infra).
 type SmokeFailure struct {
-	Workflow string
-	LogTail  string
+	Workflow      string
+	ExitCode      int
+	FailedStep    int
+	FailedCommand string
+	Message       string
+	LogTail       string
 }
 
 // ErrSmokeToolFailure is returned when smoke ran but the project did not pass.
 // The propose loop maps this to [propose_naokifile.FeedbackSmokeFailed].
 type ErrSmokeToolFailure struct {
-	Workflow string
-	LogTail  string
+	Workflow      string
+	ExitCode      int
+	FailedStep    int
+	FailedCommand string
+	Message       string
+	LogTail       string
 }
 
 func (e *ErrSmokeToolFailure) Error() string {
 	if e == nil {
 		return "smoke failed"
+	}
+	if strings.TrimSpace(e.Message) != "" {
+		return fmt.Sprintf("smoke failed in %s: %s", e.Workflow, strings.TrimSpace(e.Message))
+	}
+	if e.FailedStep > 0 && e.FailedCommand != "" {
+		return fmt.Sprintf("smoke failed in %s: step %d %q exited %d", e.Workflow, e.FailedStep, e.FailedCommand, e.ExitCode)
 	}
 	return fmt.Sprintf("smoke failed in %s", e.Workflow)
 }
@@ -58,7 +73,11 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 			return Response{}, err
 		}
 		if fail != nil {
-			return Response{}, &ErrSmokeToolFailure{Workflow: fail.Workflow, LogTail: fail.LogTail}
+			return Response{}, &ErrSmokeToolFailure{
+				Workflow: fail.Workflow, ExitCode: fail.ExitCode,
+				FailedStep: fail.FailedStep, FailedCommand: fail.FailedCommand,
+				Message: fail.Message, LogTail: fail.LogTail,
+			}
 		}
 	}
 	suffix := ""

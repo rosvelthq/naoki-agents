@@ -16,6 +16,7 @@ type LoopState struct {
 	maxSetFailures int
 	setFailures    int
 	buildNote      string
+	lastFailure    string
 	terminalErr    error
 	commit         *commit.UseCase
 }
@@ -49,6 +50,8 @@ func (s *LoopState) RecordSuccess(note string) { s.buildNote = note }
 
 func (s *LoopState) RecordTerminal(err error) { s.terminalErr = err }
 
+func (s *LoopState) RecordFailure(summary string) { s.lastFailure = summary }
+
 func (s *LoopState) SetFailures() int    { return s.setFailures }
 func (s *LoopState) MaxSetFailures() int { return s.maxSetFailures }
 
@@ -56,6 +59,8 @@ func (s *LoopState) IncrementSetFailures() { s.setFailures++ }
 
 // BuildNote is set when done succeeds.
 func (s *LoopState) BuildNote() string { return s.buildNote }
+
+func (s *LoopState) LastFailure() string { return s.lastFailure }
 
 // TerminalErr is set on non-retryable failures (e.g. awaiting_configuration).
 func (s *LoopState) TerminalErr() error { return s.terminalErr }

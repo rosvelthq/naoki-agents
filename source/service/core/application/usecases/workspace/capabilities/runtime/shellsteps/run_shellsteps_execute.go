@@ -34,6 +34,8 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 			ExitCode:       resp.ExitCode,
 			CombinedStdout: combined.String(),
 			LastStderr:     resp.LastStderr,
+			FailedStep:     resp.FailedStep,
+			FailedCommand:  resp.FailedCommand,
 		}, nil
 	}
 	return Response{
@@ -149,7 +151,12 @@ func (u *UseCase) runParallel(
 	wg.Wait()
 
 	if len(errs) > 0 {
-		return Response{CombinedStdout: combined.String(), LastStderr: fail.LastStderr},
+		return Response{
+				CombinedStdout: combined.String(),
+				LastStderr:     fail.LastStderr,
+				FailedStep:     fail.FailedStep,
+				FailedCommand:  fail.FailedCommand,
+			},
 			fmt.Errorf("posix_shell_steps: parallel %q: %w", a.Label, errors.Join(errs...))
 	}
 	if hasFail {
@@ -186,6 +193,8 @@ func (u *UseCase) runShell(
 		return Response{
 			CombinedStdout: combined.String(),
 			LastStderr:     ex.Stderr,
+			FailedStep:     idx + 1,
+			FailedCommand:  truncateCommand(run),
 		}, fmt.Errorf("posix_shell_steps: step %d: %w", idx+1, execErr)
 	}
 	if ex.ExitCode != 0 {
@@ -193,9 +202,20 @@ func (u *UseCase) runShell(
 			ExitCode:       ex.ExitCode,
 			CombinedStdout: combined.String(),
 			LastStderr:     ex.Stderr,
+			FailedStep:     idx + 1,
+			FailedCommand:  truncateCommand(run),
 		}, nil
 	}
 	return Response{}, nil
+}
+
+func truncateCommand(command string) string {
+	const maxRunes = 300
+	runes := []rune(command)
+	if len(runes) <= maxRunes {
+		return command
+	}
+	return string(runes[:maxRunes-1]) + "…"
 }
 
 func redact(values map[string]string, s string) string {

@@ -3,6 +3,7 @@ package conversationsbridge
 import (
 	"encoding/json"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -322,5 +323,69 @@ func TestAskCallsCarryTheirInteraction(t *testing.T) {
 	}
 	if got := viewOf(t, ticketRow).Calls[1].Interaction; got != nil {
 		t.Errorf("a non-ask call must have no interaction, got %+v", got)
+	}
+}
+
+func TestToolViewsCarryArgsAndRealResult(t *testing.T) {
+	t.Parallel()
+	callID := "call-1"
+	long := strings.Repeat("x", 5000)
+
+	// Ticket (session) assistant call: args redacted in the view, exact in llm.
+	row, err := TicketToNew(ticket.Message{ID: "a1", Author: ticket.AuthorAgent, Kind: ticket.MessageKindAssistant,
+		ToolCalls: []ticket.MessageToolCall{{ToolCallID: callID, Name: "http_request", Arguments: `{"url":"u","api_key":"sk-1","max_tokens":5}`, HumanPreview: "GET u"}}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var av conversations.AssistantView
+	if err := row.Payload.DecodeView(&av); err != nil {
+		t.Fatal(err)
+	}
+	if got := string(av.Calls[0].Args); strings.Contains(got, "sk-1") || !strings.Contains(got, `"max_tokens":5`) || !strings.Contains(got, `"api_key":"[redacted]"`) {
+		t.Fatalf("args = %s", got)
+	}
+	var llm conversations.AssistantLLM
+	if err := row.Payload.DecodeLLM(&llm); err != nil || !strings.Contains(string(llm.Calls[0].Arguments), "sk-1") {
+		t.Fatalf("llm arguments must stay exact: %v %s", err, llm.Calls[0].Arguments)
+	}
+
+	// Ticket tool result: real output (capped), human summary only as fallback.
+	out := long
+	row, err = TicketToNew(ticket.Message{ID: "t1", Author: ticket.AuthorSystem, Kind: ticket.MessageKindToolResult, Message: "ok", LLMContent: &out, ToolCallID: &callID}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tv conversations.ToolResultView
+	if err := row.Payload.DecodeView(&tv); err != nil {
+		t.Fatal(err)
+	}
+	if len([]rune(tv.Preview)) != 4000 || tv.Summary != "ok" {
+		t.Fatalf("preview runes = %d summary = %q", len([]rune(tv.Preview)), tv.Summary)
+	}
+	empty := ""
+	row, err = TicketToNew(ticket.Message{ID: "t2", Author: ticket.AuthorSystem, Kind: ticket.MessageKindToolResult, Message: "ok", LLMContent: &empty, ToolCallID: &callID}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := row.Payload.DecodeView(&tv); err != nil || tv.Preview != "ok" {
+		t.Fatalf("fallback preview = %q %v", tv.Preview, err)
+	}
+
+	// Chat rows: args and the raised result cap.
+	content, _ := json.Marshal(chat.AssistantContent{ToolCalls: []chat.ToolCallContent{{CallID: callID, ToolName: "x", Arguments: json.RawMessage(`{"password":"p","q":"a"}`)}}})
+	row, err = ChatToNew(chat.Message{ID: "c1", Role: chat.RoleAssistant, Content: content}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := row.Payload.DecodeView(&av); err != nil || string(av.Calls[0].Args) != `{"password":"[redacted]","q":"a"}` {
+		t.Fatalf("chat args = %s %v", av.Calls[0].Args, err)
+	}
+	content, _ = json.Marshal(chat.ToolResultContent{CallID: callID, Output: long})
+	row, err = ChatToNew(chat.Message{ID: "c2", Role: chat.RoleToolResult, Content: content}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := row.Payload.DecodeView(&tv); err != nil || len([]rune(tv.Preview)) != 4000 {
+		t.Fatalf("chat preview runes = %d %v", len([]rune(tv.Preview)), err)
 	}
 }

@@ -10,4 +10,6 @@ type Response struct {
 	ExitCode       int
 	CombinedStdout string
 	LastStderr     string
+	FailedStep     int
+	FailedCommand  string
 }

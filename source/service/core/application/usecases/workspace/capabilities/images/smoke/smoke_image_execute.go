@@ -28,8 +28,9 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 
 	setup := scriptOrNil(cmd.Naokifile.Workflows.Scripts, naokifile.SetupScriptName)
 	smoke := scriptOrNil(cmd.Naokifile.Workflows.Scripts, entry)
+	run := scriptOrNil(cmd.Naokifile.Workflows.Scripts, naokifile.RunScriptName)
 
-	if len(setup) == 0 && len(smoke) == 0 {
+	if len(setup) == 0 && len(smoke) == 0 && len(run) == 0 {
 		// Nothing to run — record Skipped without invoking the smoker.
 		now := u.now()
 		if err := u.builds.UpdateSmoke(ctx, cmd.BuildID, repoimagebuild.SmokeUpdate{
@@ -44,6 +45,10 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 
 	wfEnv := cmd.Naokifile.MergedWorkflowsEnvironment()
 	timeout := resolveTimeout(wfEnv)
+	primaryPort, err := cmd.Naokifile.Image.PrimaryPort()
+	if err != nil {
+		return Response{}, fmt.Errorf("smoke_repo_image: primary port: %w", err)
+	}
 
 	in := output.SmokeInput{
 		Digest:          cmd.Digest,
@@ -56,6 +61,8 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		ResolvedSecrets: cmd.ResolvedSecrets,
 		Setup:           setup,
 		Smoke:           smoke,
+		Run:             run,
+		Port:            int(primaryPort),
 		Timeout:         timeout,
 	}
 
@@ -73,7 +80,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	// and the raw form must not outlive the call.
 	logTail := smokelib.RedactSecrets(res.LogTail, cmd.ResolvedSecrets)
 
-	if res.ExitCode == 0 {
+	if res.ExitCode == 0 && res.Failed == "" {
 		if perr := u.builds.UpdateSmoke(ctx, cmd.BuildID, repoimagebuild.SmokeUpdate{
 			Status:     repoimagebuild.SmokeStatusPassed,
 			ExitCode:   0,
@@ -102,12 +109,25 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, fmt.Errorf("smoke_repo_image: persist failed: %w", perr)
 	}
 	return Response{
-		Status:   repoimagebuild.SmokeStatusFailed,
-		FailedIn: res.Failed,
-		ExitCode: res.ExitCode,
-		LogTail:  logTail,
-		Duration: res.Duration,
-	}, fmt.Errorf("%w: %s exit %d", ErrSmokeFailed, res.Failed, res.ExitCode)
+		Status:        repoimagebuild.SmokeStatusFailed,
+		FailedIn:      res.Failed,
+		ExitCode:      res.ExitCode,
+		FailedStep:    res.FailedStep,
+		FailedCommand: res.FailedCommand,
+		Message:       res.Message,
+		LogTail:       logTail,
+		Duration:      res.Duration,
+	}, fmt.Errorf("%w: %s", ErrSmokeFailed, smokeFailureMessage(res))
+}
+
+func smokeFailureMessage(res output.SmokeResult) string {
+	if strings.TrimSpace(res.Message) != "" {
+		return fmt.Sprintf("%s: %s", res.Failed, strings.TrimSpace(res.Message))
+	}
+	if res.FailedStep > 0 && res.FailedCommand != "" {
+		return fmt.Sprintf("%s: step %d %q exited %d", res.Failed, res.FailedStep, res.FailedCommand, res.ExitCode)
+	}
+	return fmt.Sprintf("%s exit %d", res.Failed, res.ExitCode)
 }
 
 func scriptOrNil(scripts map[string]naokifile.Script, name string) naokifile.Script {

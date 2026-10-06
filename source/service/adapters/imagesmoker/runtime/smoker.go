@@ -13,18 +13,22 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
 	envlib "naokiagents/service/core/application/library/environments"
+	"naokiagents/service/core/application/library/integrationrefs"
 	"naokiagents/service/core/application/unit"
 	"naokiagents/service/core/application/usecases/workspace/capabilities/runtime/bootstrap"
 	"naokiagents/service/core/application/usecases/workspace/capabilities/runtime/shellsteps"
 	helpers "naokiagents/service/core/application/usecases/workspace/library"
+	"naokiagents/service/core/domain/naokifile"
 	"naokiagents/service/core/ports/output"
 	"naokiagents/services/ecosystem"
 )
@@ -40,7 +44,17 @@ const logTailCap = 16 * 1024
 const (
 	failedSetup = "SETUP"
 	failedSmoke = "SMOKE"
+	failedRun   = "RUN"
 )
+
+const defaultRunProbeTimeout = 4 * time.Minute
+
+var (
+	runProbeInterval = 2 * time.Second
+	runLoopbackGrace = 20 * time.Second
+)
+
+var errArchiveFetcherMissing = errors.New("image has neither curl nor wget")
 
 // Smoker satisfies [output.ImageSmoker] over the Ecosystems service.
 type Smoker struct {
@@ -114,10 +128,20 @@ func (s *Smoker) Smoke(ctx context.Context, in output.SmokeInput) (output.SmokeR
 	runUC := shellsteps.NewUseCase()
 
 	// Bootstrap with an ephemeral workspace — no host bind mount.
+	runtimeEnv := mergeEnv(in.ResolvedEnv, in.ResolvedSecrets)
+	if len(in.Run) > 0 {
+		if in.Port <= 0 {
+			return output.SmokeResult{}, fmt.Errorf("imagesmoker/runtime: RUN requires a primary port")
+		}
+		if runtimeEnv == nil {
+			runtimeEnv = map[string]string{}
+		}
+		runtimeEnv["PORT"] = strconv.Itoa(in.Port)
+	}
 	wsOut, err := bootUC.Execute(ctx, bootstrap.Command{
 		Image:          pullRef,
 		ReadOnly:       false,
-		Env:            mergeEnv(in.ResolvedEnv, in.ResolvedSecrets),
+		Env:            runtimeEnv,
 		ResourceLimits: envlib.LimitsFromNaokifile(in.Scheduler),
 		NetworkMode:    s.networkMode,
 		// JobID is embedded in Docker network/container names (<prefix><jobID>-<key>).
@@ -138,12 +162,26 @@ func (s *Smoker) Smoke(ctx context.Context, in output.SmokeInput) (output.SmokeR
 	// background context so a canceled smoke still drops the container.
 	defer func() { _ = sess.Close() }()
 
+	var logBuf logTail
+
 	// Populate /workspace: prefer a direct archive download inside the
 	// environment (production). RepoTar inject remains for unit tests /
 	// offline paths that already have a stream.
 	switch {
 	case strings.TrimSpace(in.RepoArchiveURL) != "":
 		if err := fetchRepoArchive(ctx, sess.Pod(), helpers.PlatformWorkspaceMount, in.RepoArchiveURL); err != nil {
+			if errors.Is(err, errArchiveFetcherMissing) {
+				message := "the image needs curl or wget to fetch the repository: add it to IMAGE.BUILD"
+				logBuf.WriteString(message)
+				return output.SmokeResult{
+					ExitCode:      127,
+					LogTail:       logBuf.String(),
+					Failed:        failedSetup,
+					FailedCommand: "fetch repository archive",
+					Message:       message,
+					Duration:      time.Since(start),
+				}, nil
+			}
 			return output.SmokeResult{}, wrapInfra("fetch repo archive", err)
 		}
 	case in.RepoTar != nil:
@@ -151,8 +189,6 @@ func (s *Smoker) Smoke(ctx context.Context, in output.SmokeInput) (output.SmokeR
 			return output.SmokeResult{}, wrapInfra("inject repo tar", err)
 		}
 	}
-
-	var logBuf logTail
 
 	// Diagnostic listing of the workdir as the container sees it — gated
 	// behind INTERNAL__SMOKE__DIAG=1 because the bind-mount + tar-unpack path
@@ -183,10 +219,12 @@ func (s *Smoker) Smoke(ctx context.Context, in output.SmokeInput) (output.SmokeR
 		}
 		if setupOut.ExitCode != 0 {
 			return output.SmokeResult{
-				ExitCode: setupOut.ExitCode,
-				LogTail:  logBuf.String(),
-				Failed:   failedSetup,
-				Duration: time.Since(start),
+				ExitCode:      setupOut.ExitCode,
+				LogTail:       logBuf.String(),
+				Failed:        failedSetup,
+				FailedStep:    setupOut.FailedStep,
+				FailedCommand: setupOut.FailedCommand,
+				Duration:      time.Since(start),
 			}, nil
 		}
 	}
@@ -206,11 +244,23 @@ func (s *Smoker) Smoke(ctx context.Context, in output.SmokeInput) (output.SmokeR
 		}
 		if smokeOut.ExitCode != 0 {
 			return output.SmokeResult{
-				ExitCode: smokeOut.ExitCode,
-				LogTail:  logBuf.String(),
-				Failed:   failedSmoke,
-				Duration: time.Since(start),
+				ExitCode:      smokeOut.ExitCode,
+				LogTail:       logBuf.String(),
+				Failed:        failedSmoke,
+				FailedStep:    smokeOut.FailedStep,
+				FailedCommand: smokeOut.FailedCommand,
+				Duration:      time.Since(start),
 			}, nil
+		}
+	}
+
+	if len(in.Run) > 0 {
+		res, err := smokeRun(ctx, sess.Pod(), sess.ExecWorkingDir(), in.Run, in.Port, in.RunProbeTimeout, start, &logBuf)
+		if err != nil {
+			return output.SmokeResult{}, wrapInfra("probe run", err)
+		}
+		if res.Failed != "" {
+			return res, nil
 		}
 	}
 
@@ -219,6 +269,192 @@ func (s *Smoker) Smoke(ctx context.Context, in output.SmokeInput) (output.SmokeR
 		LogTail:  logBuf.String(),
 		Duration: time.Since(start),
 	}, nil
+}
+
+func smokeRun(
+	ctx context.Context,
+	env unit.Executor,
+	workdir string,
+	run naokifile.Script,
+	port int,
+	timeout time.Duration,
+	smokeStart time.Time,
+	logBuf *logTail,
+) (output.SmokeResult, error) {
+	if timeout <= 0 {
+		timeout = defaultRunProbeTimeout
+	}
+	probeCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	body := strings.Join(naokifile.RunsSequential(run), "\n")
+	if flattened, err := integrationrefs.Flatten(body); err == nil {
+		body = flattened
+	}
+	body = envlib.FlattenNkiSugar(body)
+	launch := runLaunchScript(body)
+	res, err := env.Exec(probeCtx, []string{"/bin/sh", "-c", launch}, workdir)
+	if err != nil {
+		return output.SmokeResult{}, err
+	}
+	if res.ExitCode != 0 {
+		return output.SmokeResult{}, fmt.Errorf("start RUN exit %d: %s", res.ExitCode, strings.TrimSpace(res.Stderr))
+	}
+	defer stopSmokeRun(env)
+
+	runStart := time.Now()
+	var loopbackSince time.Time
+	for {
+		stateRes, probeErr := env.Exec(probeCtx, []string{"/bin/sh", "-c", envlib.ListeningState(port)}, "/")
+		if probeErr != nil && probeCtx.Err() == nil {
+			return output.SmokeResult{}, probeErr
+		}
+		state := strings.TrimSpace(stateRes.Stdout)
+		if state == "wildcard" {
+			return output.SmokeResult{}, nil
+		}
+
+		status, statusErr := runProcessStatus(probeCtx, env)
+		if statusErr != nil && probeCtx.Err() == nil {
+			return output.SmokeResult{}, statusErr
+		}
+		if strings.HasPrefix(status, "exited:") {
+			code, _ := strconv.Atoi(strings.TrimPrefix(status, "exited:"))
+			message := fmt.Sprintf("RUN exited with code %d before listening on port %d", code, port)
+			appendRunLog(probeCtx, env, logBuf)
+			return runFailure(code, body, message, smokeStart, logBuf), nil
+		}
+
+		now := time.Now()
+		if state == "loopback" {
+			if loopbackSince.IsZero() {
+				loopbackSince = now
+			}
+			if now.Sub(loopbackSince) >= runLoopbackGrace {
+				message := fmt.Sprintf("the app listens on 127.0.0.1:%d only; bind it to 0.0.0.0 (for example --host 0.0.0.0)", port)
+				appendRunLog(probeCtx, env, logBuf)
+				return runFailure(1, body, message, smokeStart, logBuf), nil
+			}
+		} else {
+			loopbackSince = time.Time{}
+		}
+
+		select {
+		case <-probeCtx.Done():
+			if err := ctx.Err(); err != nil {
+				return output.SmokeResult{}, err
+			}
+			ports := listeningPorts(env)
+			message := fmt.Sprintf("nothing listened on port %d after %ds; listening ports: %s", port, int(time.Since(runStart).Seconds()), ports)
+			appendRunLog(context.Background(), env, logBuf)
+			return runFailure(1, body, message, smokeStart, logBuf), nil
+		case <-time.After(runProbeInterval):
+		}
+	}
+}
+
+func runLaunchScript(body string) string {
+	return fmt.Sprintf(`rm -f /tmp/naoki-smoke-run.exit /tmp/naoki-smoke-run.pid
+: > /tmp/naoki-smoke-run.log
+printf '%%s\n' %s > /tmp/naoki-smoke-run.sh
+printf '%%s\n' %s > /tmp/naoki-smoke-runner.sh
+setsid /bin/sh /tmp/naoki-smoke-runner.sh >/tmp/naoki-smoke-run.log 2>&1 </dev/null &
+printf '%%s\n' "$!" > /tmp/naoki-smoke-run.pid
+`, shellSingleQuote(body), shellSingleQuote("/bin/sh /tmp/naoki-smoke-run.sh\ncode=$?\nprintf '%s\\n' \"$code\" > /tmp/naoki-smoke-run.exit\nexit \"$code\""))
+}
+
+func runProcessStatus(ctx context.Context, env unit.Executor) (string, error) {
+	const script = `if [ -r /tmp/naoki-smoke-run.exit ]; then
+  code=
+  IFS= read -r code < /tmp/naoki-smoke-run.exit || true
+  printf 'exited:%s\n' "${code:-1}"
+elif [ -r /tmp/naoki-smoke-run.pid ]; then
+  pid=
+  IFS= read -r pid < /tmp/naoki-smoke-run.pid || true
+  if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then printf 'running\n'; else printf 'exited:1\n'; fi
+else
+  printf 'exited:1\n'
+fi`
+	res, err := env.Exec(ctx, []string{"/bin/sh", "-c", script}, "/")
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(res.Stdout), nil
+}
+
+func runFailure(code int, command, message string, start time.Time, logBuf *logTail) output.SmokeResult {
+	// A RUN that exits 0 (echo, true) still failed: nothing is serving. Callers
+	// read ExitCode 0 as a pass, so never report 0 for a failure.
+	if code == 0 {
+		code = 1
+	}
+	return output.SmokeResult{
+		ExitCode:      code,
+		LogTail:       logBuf.String(),
+		Failed:        failedRun,
+		FailedCommand: truncateRunCommand(command),
+		Message:       message,
+		Duration:      time.Since(start),
+	}
+}
+
+func truncateRunCommand(command string) string {
+	const maxRunes = 300
+	runes := []rune(command)
+	if len(runes) <= maxRunes {
+		return command
+	}
+	return string(runes[:maxRunes-1]) + "…"
+}
+
+func appendRunLog(ctx context.Context, env unit.Executor, logBuf *logTail) {
+	const script = `file=/tmp/naoki-smoke-run.log
+[ -r "$file" ] || exit 0
+last_lines=
+line_count=0
+newline='
+'
+while IFS= read -r line || [ -n "$line" ]; do
+  if [ -z "$last_lines" ]; then last_lines=$line; else last_lines="$last_lines$newline$line"; fi
+  line_count=$((line_count + 1))
+  if [ "$line_count" -gt 60 ]; then
+    last_lines=${last_lines#*"$newline"}
+    line_count=$((line_count - 1))
+  fi
+done < "$file"
+printf '%s\n' "$last_lines"`
+	logCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if res, err := env.Exec(logCtx, []string{"/bin/sh", "-c", script}, "/"); err == nil {
+		logBuf.WriteString(res.Stdout)
+		logBuf.WriteString(res.Stderr)
+	}
+}
+
+func listeningPorts(env unit.Executor) string {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	res, err := env.Exec(ctx, []string{"/bin/sh", "-c", envlib.ListeningPorts()}, "/")
+	if err != nil {
+		return "unknown"
+	}
+	ports := strings.TrimSpace(res.Stdout)
+	if ports == "" {
+		return "none"
+	}
+	return ports
+}
+
+func stopSmokeRun(env unit.Executor) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	const script = `pid=
+if [ -r /tmp/naoki-smoke-run.pid ]; then IFS= read -r pid < /tmp/naoki-smoke-run.pid || true; fi
+if [ -n "$pid" ]; then
+  kill -TERM "-$pid" 2>/dev/null || true
+  kill -KILL "-$pid" 2>/dev/null || true
+fi`
+	_, _ = env.Exec(ctx, []string{"/bin/sh", "-c", script}, "/")
 }
 
 // fetchRepoArchive downloads a gzipped-tar snapshot (no .git) into mount
@@ -262,6 +498,9 @@ rm -f "$tmp"
 		detail := strings.TrimSpace(res.Stderr + "\n" + res.Stdout)
 		if len(detail) > 512 {
 			detail = detail[len(detail)-512:]
+		}
+		if res.ExitCode == 127 && strings.Contains(detail, "need curl or wget") {
+			return fmt.Errorf("%w: %s", errArchiveFetcherMissing, detail)
 		}
 		return fmt.Errorf("fetch archive exit %d: %s", res.ExitCode, detail)
 	}

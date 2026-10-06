@@ -182,7 +182,7 @@ func (s *service) RunTurn(ctx context.Context, req interfaces.SessionAgentTurnRe
 	if req.Events.OnToolCallFinished != nil {
 		onFinished := req.Events.OnToolCallFinished
 		events.OnToolResult = func(c context.Context, ev agentloopsvc.ToolResultEvent) {
-			onFinished(c, ev.Call.ID, toolCallStatus(ev.Output.Content, ev.Err), ev.Output.ToHumanString())
+			onFinished(c, ev.Call.ID, toolCallStatus(ev.Output.Content, ev.Err), finishedPreview(ev.Output))
 		}
 	}
 

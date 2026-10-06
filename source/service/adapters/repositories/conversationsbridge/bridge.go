@@ -25,7 +25,16 @@ func TicketToNew(m ticket.Message, turnID *string) (conversations.NewMessage, er
 			return conversations.NewMessage{}, fmt.Errorf("conversations bridge: tool result requires tool call id")
 		}
 		output := m.RehydrateContent()
-		view := conversations.ToolResultView{Preview: m.Message, Card: conversations.ResultCard(output)}
+		// The real output is the preview; the short human summary is only a
+		// fallback for rows with no output.
+		preview, summary := m.Message, ""
+		if strings.TrimSpace(output) != "" {
+			preview = conversations.TruncateRunes(output, conversations.MaxResultPreviewRunes)
+			if m.Message != preview {
+				summary = m.Message
+			}
+		}
+		view := conversations.ToolResultView{Preview: preview, Summary: summary, Card: conversations.ResultCard(output)}
 		if m.AccountID != nil {
 			view.AnsweredBy = *m.AccountID
 			base.AccountID = m.AccountID
@@ -51,7 +60,7 @@ func TicketToNew(m ticket.Message, turnID *string) (conversations.NewMessage, er
 				return conversations.NewMessage{}, err
 			}
 			view.Calls = append(view.Calls, conversations.CallView{ID: call.ToolCallID, Name: call.Name, Preview: call.HumanPreview,
-				Interaction: conversations.ParseAskInteraction(call.Name, arguments)})
+				Args: conversations.ArgsView(arguments), Interaction: conversations.ParseAskInteraction(call.Name, arguments)})
 			llm.Calls = append(llm.Calls, conversations.CallLLM{ID: call.ToolCallID, Arguments: arguments, ThoughtSignature: call.ThoughtSignature})
 		}
 		var provider any
@@ -143,7 +152,7 @@ func ChatToNew(m chat.Message, turnID *string) (conversations.NewMessage, error)
 		llm := conversations.AssistantLLM{Reasoning: content.ReasoningContent}
 		for _, call := range content.ToolCalls {
 			view.Calls = append(view.Calls, conversations.CallView{ID: call.CallID, Name: call.ToolName,
-				Interaction: conversations.ParseAskInteraction(call.ToolName, call.Arguments)})
+				Args: conversations.ArgsView(call.Arguments), Interaction: conversations.ParseAskInteraction(call.ToolName, call.Arguments)})
 			llm.Calls = append(llm.Calls, conversations.CallLLM{ID: call.CallID, Arguments: call.Arguments, ThoughtSignature: call.ThoughtSignature})
 		}
 		var provider any
@@ -165,7 +174,7 @@ func ChatToNew(m chat.Message, turnID *string) (conversations.NewMessage, error)
 		if strings.TrimSpace(content.CallID) == "" {
 			return conversations.NewMessage{}, fmt.Errorf("conversations bridge: chat tool result requires call id")
 		}
-		view := conversations.ToolResultView{Preview: truncateRunes(content.Output, 500), Card: conversations.ResultCard(content.Output)}
+		view := conversations.ToolResultView{Preview: conversations.TruncateRunes(content.Output, conversations.MaxResultPreviewRunes), Card: conversations.ResultCard(content.Output)}
 		if content.Error != nil {
 			view.Error = *content.Error
 		}
@@ -246,6 +255,9 @@ func TicketRows(rows []conversations.Message, threadType conversations.ThreadTyp
 				return nil, rowError(row, err)
 			}
 			m.Author, m.Kind, m.Message = ticket.AuthorSystem, ticket.MessageKindToolResult, view.Preview
+			if view.Summary != "" {
+				m.Message = view.Summary
+			}
 			m.ToolCallID = copyString(row.ToolCallID)
 			m.LLMContent = &llm.Output
 			if names := pendingNames[*row.ToolCallID]; len(names) > 0 {
@@ -489,12 +501,4 @@ func copyString(value *string) *string {
 	}
 	copy := *value
 	return &copy
-}
-
-func truncateRunes(value string, limit int) string {
-	runes := []rune(value)
-	if len(runes) <= limit {
-		return value
-	}
-	return string(runes[:limit])
 }

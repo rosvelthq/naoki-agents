@@ -39,6 +39,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	pipe := tracing.LoggerFromContext(ctx, u.svcLog()).With(domainlog.Field("pipeline", "naokifile_evaluation"))
 
 	tFast := time.Now()
+	var priorFailure string
 	pipe.Log(domainlog.NewDebug("naokifile_eval: fast path starting"))
 	note, terminal, err := u.tryEvaluate(ctx, pipe, p.RepositoryID)
 	if terminal {
@@ -54,24 +55,16 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		if errors.Is(err, output.ErrRuntimeUnavailable) || errors.Is(err, output.ErrInfrastructure) {
 			return Response{}, err
 		}
-		// CodeBuild/image failures are not fixed by the authoring agent loop
-		// (DinD, registry, bad IMAGE.BUILD RUNs). Fail the job instead of
-		// burning LLM iterations rewriting the NAOKIFILE.
-		if errors.Is(err, evaluate.ErrBuildImage) {
-			pipe.Log(domainlog.NewWarn("naokifile_eval: fast path build failed; not entering agent loop",
-				domainlog.Fields("err", err, "duration_ms", msSince(tFast)),
-			))
-			return Response{Status: job.LogStatusFailed, Note: err.Error()}, nil
-		}
 		if !naokifileEvalFastPathRepairable(err) {
 			return Response{}, err
 		}
 		pipe.Log(domainlog.NewInfo("naokifile_eval: fast path failed, falling through to agent loop",
 			domainlog.Fields("err", err, "duration_ms", msSince(tFast)),
 		))
+		priorFailure = priorFailureFor(err)
 	}
 
-	return u.runAgentLoop(ctx, pipe, p, cmd.JobID, msSince(tFast))
+	return u.runAgentLoop(ctx, pipe, p, cmd.JobID, msSince(tFast), priorFailure)
 }
 
 func (u *UseCase) runAgentLoop(
@@ -80,13 +73,14 @@ func (u *UseCase) runAgentLoop(
 	p evalpayload.Payload,
 	jobID string,
 	fastPathMs int64,
+	priorFailure string,
 ) (Response, error) {
 	pipe.Log(domainlog.NewInfo("naokifile_eval: entering agent loop",
 		domainlog.Field("fast_path_ms", fastPathMs),
 	))
 	tAgent := time.Now()
 	agentRes, agentErr := u.agent.Execute(ctx, naokifileagent.Command{
-		JobID: jobID, RepoID: p.RepositoryID, Log: pipe,
+		JobID: jobID, RepoID: p.RepositoryID, Log: pipe, PriorFailure: priorFailure,
 	})
 	if agentErr != nil {
 		if errors.Is(agentErr, finalize.ErrAwaitingConfiguration) {
@@ -147,10 +141,21 @@ func msSince(start time.Time) int64 {
 }
 
 func naokifileEvalFastPathRepairable(err error) bool {
-	// Missing or unparseable NAOKIFILE → authoring agent. Image build failures
-	// are handled above as terminal FAILED (not repairable here).
-	if errors.Is(err, workspace.ErrNotFound) {
+	// Missing or unparseable NAOKIFILE → authoring agent. So is an existing one
+	// whose image build or smoke failed: the agent starts from it and the
+	// failure instead of leaving the repository FAILED until someone edits it.
+	if errors.Is(err, workspace.ErrNotFound) || errors.Is(err, evaluate.ErrParseNaokifile) {
 		return true
 	}
-	return errors.Is(err, evaluate.ErrParseNaokifile)
+	var smoke *finalize.ErrSmokeToolFailure
+	return errors.Is(err, evaluate.ErrBuildImage) || errors.As(err, &smoke)
+}
+
+// priorFailureFor is the agent's starting point: empty when there was simply
+// no NAOKIFILE to evaluate.
+func priorFailureFor(err error) string {
+	if errors.Is(err, workspace.ErrNotFound) {
+		return ""
+	}
+	return err.Error()
 }

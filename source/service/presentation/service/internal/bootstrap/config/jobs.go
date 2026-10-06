@@ -62,6 +62,9 @@ type CodeReviewJobsConfig struct {
 
 type NaokifileEvalJobsConfig struct {
 	Model string
+	// Workers bounds concurrent NAOKIFILE evaluations (each one boots microVMs,
+	// builds and smokes). Small nodes (a laptop's Lima VM) need fewer than 5.
+	Workers int
 }
 
 func loadJobs() (JobsConfig, error) {
@@ -226,8 +229,13 @@ func loadCodeReviewJobs() (CodeReviewJobsConfig, error) {
 }
 
 func loadNaokifileEvalJobs() (NaokifileEvalJobsConfig, error) {
+	workers, err := env.GetInt("PRESENTATION:WORKERS:NAOKIFILE_EVAL:WORKERS").PositiveDefault(5)
+	if err != nil {
+		return NaokifileEvalJobsConfig{}, err
+	}
 	return NaokifileEvalJobsConfig{
-		Model: env.GetString("PRESENTATION:WORKERS:NAOKIFILE_EVAL:MODEL").Default(""),
+		Model:   env.GetString("PRESENTATION:WORKERS:NAOKIFILE_EVAL:MODEL").Default(""),
+		Workers: workers,
 	}, nil
 }
 

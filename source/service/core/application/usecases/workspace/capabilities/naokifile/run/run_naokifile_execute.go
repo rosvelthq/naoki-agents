@@ -141,8 +141,9 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 
 	loopRes, err := u.loop.Run(ctx, agentloopsvc.RunInput{
 		Conversation: agentloopsvc.Conversation{{
-			Role:    output.LLMRoleSystem,
-			Content: agenthelpers.BuildSystemPrompt(owner+"/"+repoName, branch, repoName, volatile, u.cfg.WorkspaceName),
+			Role: output.LLMRoleSystem,
+			Content: agenthelpers.BuildSystemPrompt(owner+"/"+repoName, branch, repoName, volatile, u.cfg.WorkspaceName) +
+				agenthelpers.PriorFailureSection(cmd.PriorFailure),
 		}},
 		Tools: []agentloopsvc.Tool{
 			fslistdir.New(host),
@@ -182,23 +183,30 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	))
 	return Response{
 		Succeeded:   false,
-		FailureNote: failureNote(loopRes.StopReason, state.SetFailures(), u.cfg.MaxSetFailures),
+		FailureNote: failureNote(loopRes.StopReason, state.SetFailures(), u.cfg.MaxSetFailures, state.LastFailure()),
 	}, nil
 }
 
-func failureNote(reason agentloopsvc.StopReason, setFailures, maxSet int) string {
+func failureNote(reason agentloopsvc.StopReason, setFailures, maxSet int, lastFailure string) string {
+	var note string
 	switch reason {
 	case agentloopsvc.StopGaveUp:
 		if setFailures >= maxSet {
-			return fmt.Sprintf("agent gave up after %d failed set_naokifile attempts (max %d)", setFailures, maxSet)
+			note = fmt.Sprintf("agent gave up after %d failed set_naokifile attempts (max %d)", setFailures, maxSet)
+		} else {
+			note = fmt.Sprintf("agent gave up (%d failed set_naokifile attempts)", setFailures)
 		}
-		return fmt.Sprintf("agent gave up (%d failed set_naokifile attempts)", setFailures)
 	default:
 		if setFailures > 0 {
-			return fmt.Sprintf("agent stopped (%s) after %d failed set_naokifile attempts", reason, setFailures)
+			note = fmt.Sprintf("agent stopped (%s) after %d failed set_naokifile attempts", reason, setFailures)
+		} else {
+			note = fmt.Sprintf("agent stopped without successful build (%s)", reason)
 		}
-		return fmt.Sprintf("agent stopped without successful build (%s)", reason)
 	}
+	if strings.TrimSpace(lastFailure) != "" {
+		note += "; last failure: " + strings.TrimSpace(lastFailure)
+	}
+	return note
 }
 
 func (u *UseCase) loadVolatileNaokifile(ctx context.Context, env unit.Executor, repoID string) []byte {

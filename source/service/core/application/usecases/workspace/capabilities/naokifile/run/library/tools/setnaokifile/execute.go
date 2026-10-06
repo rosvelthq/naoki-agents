@@ -76,6 +76,7 @@ func (t *Tool) Execute(ctx context.Context, call output.LLMToolCall) (agentloops
 }
 
 func retryOrTerminal(st LoopState, out Outcome) agentloopsvc.ToolOutput {
+	st.RecordFailure(out.failureSummary())
 	st.IncrementSetFailures()
 	content := out.String()
 	if st.SetFailures() >= st.MaxSetFailures() {

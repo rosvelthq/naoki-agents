@@ -166,8 +166,9 @@ func (o *Orchestrator) SmokeAfterBuild(ctx context.Context, in finalize.SmokeInp
 		// Anything else is infra-class — bubble it up.
 		if errors.Is(err, smoke.ErrSmokeFailed) {
 			return &finalize.SmokeFailure{
-				Workflow: res.FailedIn,
-				LogTail:  res.LogTail,
+				Workflow: res.FailedIn, ExitCode: res.ExitCode,
+				FailedStep: res.FailedStep, FailedCommand: res.FailedCommand,
+				Message: res.Message, LogTail: res.LogTail,
 			}, nil
 		}
 		return nil, err

@@ -7,6 +7,7 @@ import (
 
 	"naokiagents/service/core/application/library/naokifilepipeline"
 	"naokiagents/service/core/application/usecases/workspace/capabilities/repository/finalize"
+	"naokiagents/service/core/ports/output"
 )
 
 // Status is the tool outcome class returned to the agent loop.
@@ -22,13 +23,14 @@ const (
 type Phase string
 
 const (
-	PhaseParse    Phase = "parse"
-	PhaseValidate Phase = "validate"
-	PhaseBuild    Phase = "build"
-	PhaseVerify   Phase = "verify"
-	PhaseSmoke    Phase = "smoke"
-	PhasePublish  Phase = "publish"
-	PhaseConfig   Phase = "config"
+	PhaseParse          Phase = "parse"
+	PhaseValidate       Phase = "validate"
+	PhaseBuild          Phase = "build"
+	PhaseVerify         Phase = "verify"
+	PhaseSmoke          Phase = "smoke"
+	PhasePublish        Phase = "publish"
+	PhaseConfig         Phase = "config"
+	PhaseInfrastructure Phase = "infrastructure"
 )
 
 // Outcome is the structured tool response embedded in ToolOutput.Content.
@@ -38,6 +40,7 @@ type Outcome struct {
 	Message  string `json:"message,omitempty"`
 	Note     string `json:"note,omitempty"`
 	Workflow string `json:"workflow,omitempty"`
+	Command  string `json:"command,omitempty"`
 	LogTail  string `json:"log_tail,omitempty"`
 }
 
@@ -53,6 +56,9 @@ func (o Outcome) String() string {
 		fmt.Fprintf(&b, "%s (%s)", o.Status, o.Phase)
 		if o.Workflow != "" {
 			fmt.Fprintf(&b, " workflow=%s", o.Workflow)
+		}
+		if o.Command != "" {
+			fmt.Fprintf(&b, " command=%q", o.Command)
 		}
 		if o.Message != "" {
 			b.WriteString("\n")
@@ -77,6 +83,16 @@ func classifyCommitError(err error) Outcome {
 			Message: err.Error(),
 		}
 	}
+	// Our infrastructure failing (registry, node, credentials) is not the
+	// NAOKIFILE's fault: stop the loop without spending the agent's attempts,
+	// so the job retries later instead of the agent rewriting a good file.
+	if errors.Is(err, output.ErrInfrastructure) || errors.Is(err, output.ErrRuntimeUnavailable) {
+		return Outcome{
+			Status:  StatusTerminalFailure,
+			Phase:   PhaseInfrastructure,
+			Message: err.Error(),
+		}
+	}
 	msg := err.Error()
 	var sf *finalize.ErrSmokeToolFailure
 	if errors.As(err, &sf) {
@@ -85,6 +101,7 @@ func classifyCommitError(err error) Outcome {
 			Phase:    PhaseSmoke,
 			Message:  msg,
 			Workflow: sf.Workflow,
+			Command:  sf.FailedCommand,
 			LogTail:  sf.LogTail,
 		}
 	}
@@ -108,6 +125,24 @@ func classifyCommitError(err error) Outcome {
 		Phase:   phase,
 		Message: truncateMsg(msg, 2000),
 	}
+}
+
+func (o Outcome) failureSummary() string {
+	phase := string(o.Phase)
+	if phase == "" {
+		phase = "unknown"
+	}
+	message := strings.Join(strings.Fields(o.Message), " ")
+	if message == "" {
+		message = string(o.Status)
+	}
+	summary := phase + ": " + message
+	const max = 600
+	runes := []rune(summary)
+	if len(runes) <= max {
+		return summary
+	}
+	return string(runes[:max-3]) + "..."
 }
 
 func truncateMsg(msg string, max int) string {

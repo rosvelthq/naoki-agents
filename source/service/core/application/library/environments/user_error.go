@@ -14,6 +14,12 @@ func UserErrorSummary(lastError string) string {
 	switch {
 	case strings.Contains(lower, "port is already allocated"):
 		return "Published port is already in use. Destroy the previous environment or free the host port."
+	case strings.Contains(lower, "the app (run) exited before listening"):
+		return "The RUN script exited before the app started listening. Check the RUN command and environment logs."
+	case strings.Contains(lower, "listens on 127.0.0.1"):
+		return "The app only listens on 127.0.0.1. Bind it to 0.0.0.0 so the preview proxy can reach it."
+	case strings.Contains(lower, "nothing listened on port"):
+		return "The app did not listen on its declared port. Make RUN use $PORT and check IMAGE.PORTS."
 	case strings.Contains(lower, "setup exit"):
 		return "The SETUP script failed. Check environment logs for details."
 	case strings.Contains(lower, "start supervisor exit"), strings.Contains(lower, "naokifile missing workflows.scripts.run"):

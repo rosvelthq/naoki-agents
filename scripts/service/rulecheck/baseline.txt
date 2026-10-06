@@ -417,7 +417,6 @@ slice-without-test	source/service/core/application/usecases/vcs/resources/links/
 slice-without-test	source/service/core/application/usecases/vcs/resources/links/updatebranch	updatebranch
 slice-without-test	source/service/core/application/usecases/vcs/resources/repositories/initialize	initialize_repository
 slice-without-test	source/service/core/application/usecases/vcs/resources/repositories/listforinstallation	listforinstallation_repositories
-slice-without-test	source/service/core/application/usecases/workspace/capabilities/naokifile/run	run_naokifile
 usecase-imports-concrete-service	source/service/core/application/usecases/chat/capabilities/messages/send/send_message_execute.go	naokiagents/service/core/application/services/agentloop
 usecase-imports-concrete-service	source/service/core/application/usecases/chat/capabilities/messages/send/send_message_execute.go	naokiagents/service/core/application/services/chat/contextanalysis
 usecase-imports-concrete-service	source/service/core/application/usecases/chat/capabilities/messages/send/send_message_usecase.go	naokiagents/service/core/application/services/agentloop

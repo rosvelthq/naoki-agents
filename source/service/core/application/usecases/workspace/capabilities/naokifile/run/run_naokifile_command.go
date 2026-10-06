@@ -12,4 +12,8 @@ type Command struct {
 	JobID  string
 	RepoID string
 	Log    output.Logger
+
+	// PriorFailure is why the existing NAOKIFILE failed its last evaluation
+	// (fast path); the agent repairs it instead of the repo staying FAILED.
+	PriorFailure string
 }

@@ -53,3 +53,30 @@ func TestBuildSystemPrompt_KeepsVolatileDraft(t *testing.T) {
 		t.Fatalf("volatile draft not embedded:\n%s", got)
 	}
 }
+
+func TestBuildSystemPrompt_TeachesPreviewServing(t *testing.T) {
+	got := BuildSystemPrompt("acme/shop-api", "main", "shop-api", nil, "workspace")
+	for _, want := range []string{
+		"PORTS:",
+		"FIRST entry of IMAGE.PORTS",
+		"$PORT",
+		"all interfaces",
+		"Placeholders",
+		"no HTTP interface",
+		"install curl",
+		"${nki.service.<slug>.url}",
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("prompt missing %q", want)
+		}
+	}
+	if strings.Contains(got, "may be echo placeholders") {
+		t.Fatal("prompt still allows echo placeholder RUN")
+	}
+	// Generalist, not specialist: no stack- or tool-specific recipes in code.
+	for _, bad := range []string{"xvfb", "novnc", "ttyd", "Tkinter", "--host 0.0.0.0", "-b 0.0.0.0"} {
+		if strings.Contains(got, bad) {
+			t.Fatalf("prompt encodes a stack/tool recipe %q", bad)
+		}
+	}
+}

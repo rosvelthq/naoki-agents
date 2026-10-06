@@ -55,12 +55,14 @@ func (f *fakeFinalizer) Execute(_ context.Context, _ finalize.Command) (finalize
 
 type fakeAgent struct {
 	calls int
+	last  naokifileagent.Command
 	res   naokifileagent.Response
 	err   error
 }
 
-func (f *fakeAgent) Execute(_ context.Context, _ naokifileagent.Command) (naokifileagent.Response, error) {
+func (f *fakeAgent) Execute(_ context.Context, cmd naokifileagent.Command) (naokifileagent.Response, error) {
 	f.calls++
+	f.last = cmd
 	return f.res, f.err
 }
 
@@ -111,23 +113,17 @@ func TestExecute_ParseError_FallsThroughToAgent(t *testing.T) {
 	}
 }
 
-func TestExecute_BuildImageError_FailsWithoutAgentLoop(t *testing.T) {
+func TestExecute_BuildImageError_AgentRepairsFromFailure(t *testing.T) {
 	buildErr := fmt.Errorf("%w: codebuild build: docker build failed", evaluate.ErrBuildImage)
 	eval := &fakeEvaluator{queue: []evalReturn{{err: buildErr}}}
-	agent := &fakeAgent{}
+	agent := &fakeAgent{res: naokifileagent.Response{Note: "digest sha256:ok", Succeeded: true}}
 	resp, err := testUseCase(eval, &fakeFinalizer{}, agent).
 		Execute(context.Background(), testCommand(t, payloadJSON(t, "r-build")))
-	if err != nil {
-		t.Fatalf("err=%v", err)
+	if err != nil || resp.Status != job.LogStatusSucceeded {
+		t.Fatalf("resp=%+v err=%v", resp, err)
 	}
-	if resp.Status != job.LogStatusFailed {
-		t.Fatalf("status=%s want FAILED", resp.Status)
-	}
-	if agent.calls != 0 {
-		t.Fatalf("agent calls=%d want 0", agent.calls)
-	}
-	if !strings.Contains(resp.Note, "docker build failed") {
-		t.Fatalf("note=%q", resp.Note)
+	if agent.calls != 1 || !strings.Contains(agent.last.PriorFailure, "docker build failed") {
+		t.Fatalf("agent calls=%d prior=%q", agent.calls, agent.last.PriorFailure)
 	}
 }
 
@@ -209,6 +205,35 @@ func TestExecute_AwaitingConfiguration_FastPath(t *testing.T) {
 		Execute(context.Background(), testCommand(t, payloadJSON(t, "r-1")))
 	if err != nil || resp.Status != job.LogStatusFailed {
 		t.Fatalf("resp=%+v err=%v", resp, err)
+	}
+}
+
+func TestExecute_SmokeFailureFastPath_AgentGetsActionableReason(t *testing.T) {
+	eval := &fakeEvaluator{fallback: evalReturn{resp: evaluate.Response{Digest: "sha256:abc", Fingerprint: "fp-1"}}}
+	fin := &fakeFinalizer{err: &finalize.ErrSmokeToolFailure{
+		Workflow: "RUN", Message: "the app listens on 127.0.0.1:3000 only; bind it to 0.0.0.0",
+	}}
+	agent := &fakeAgent{res: naokifileagent.Response{FailureNote: "agent gave up"}}
+	resp, err := testUseCase(eval, fin, agent).
+		Execute(context.Background(), testCommand(t, payloadJSON(t, "r-1")))
+	if err != nil || resp.Status != job.LogStatusFailed {
+		t.Fatalf("resp=%+v err=%v", resp, err)
+	}
+	prior := agent.last.PriorFailure
+	if agent.calls != 1 || !strings.Contains(prior, "smoke failed in RUN") || !strings.Contains(prior, "127.0.0.1:3000") {
+		t.Fatalf("agent calls=%d prior=%q", agent.calls, prior)
+	}
+}
+
+func TestExecute_MissingNaokifile_NoPriorFailure(t *testing.T) {
+	eval := &fakeEvaluator{fallback: evalReturn{err: workspace.ErrNotFound}}
+	agent := &fakeAgent{res: naokifileagent.Response{Note: "ok", Succeeded: true}}
+	if _, err := testUseCase(eval, &fakeFinalizer{}, agent).
+		Execute(context.Background(), testCommand(t, payloadJSON(t, "r-new"))); err != nil {
+		t.Fatalf("err=%v", err)
+	}
+	if agent.last.PriorFailure != "" {
+		t.Fatalf("prior=%q want empty", agent.last.PriorFailure)
 	}
 }
 

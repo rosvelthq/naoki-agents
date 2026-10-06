@@ -22,6 +22,7 @@ type LoopState interface {
 	Logger() output.Logger
 	RecordSuccess(note string)
 	RecordTerminal(err error)
+	RecordFailure(summary string)
 	SetFailures() int
 	MaxSetFailures() int
 	IncrementSetFailures()
@@ -44,7 +45,8 @@ func (t *Tool) Schema() output.ToolSchema {
 	return definition.MustOutput(definition.ToolDefinition{
 		Name: Name,
 		Description: "Submit a complete NAOKIFILE (YAML), persist it, build and verify the image, " +
-			"run project smoke (SETUP), and publish. Returns SUCCESS only when the full pipeline passes. " +
+			"run project smoke (SETUP, then RUN must listen on 0.0.0.0 at the first IMAGE.PORTS port), and publish. " +
+			"Returns SUCCESS only when the full pipeline passes. " +
 			"On failure, read status/phase/message and revise the NAOKIFILE before calling again.",
 		Parameters: definition.ToolSchema{
 			Type: definition.SchemaObject,

@@ -29,6 +29,11 @@ func NewLoopState(
 	return agentinternal.NewLoopState(repoID, repoShortName, log, initialVolatile, maxSetFailures, commit)
 }
 
+// PriorFailureSection tells the agent why the existing NAOKIFILE failed; empty when none.
+func PriorFailureSection(failure string) string {
+	return agentinternal.PriorFailureSection(failure)
+}
+
 func BuildSystemPrompt(repoKey, branch, repoShortName string, volatile []byte, workspace string) string {
 	return agentinternal.BuildSystemPrompt(repoKey, branch, repoShortName, volatile, workspace)
 }

@@ -39,25 +39,27 @@ func RunCommand(ctx context.Context, env unit.Executor, raw json.RawMessage) (co
 	ctxTimeout, cancel := context.WithTimeout(ctx, time.Duration(timeout)*time.Second)
 	defer cancel()
 
+	// Try the next shell only when this one does not exist in the guest. Any other
+	// outcome — the command failing, a timeout — is the answer: falling through used
+	// to replace the real error with "exec: cmd: executable file not found".
 	var (
-		res     unit.Result
-		err     error
-		lastErr error
+		res   unit.Result
+		err   error
+		first *shellAttempt
 	)
 	for _, candidate := range shellCandidates() {
 		res, err = env.Exec(ctxTimeout, candidate.command(a.Command), core.WorkspacePath)
-		if err != nil {
-			lastErr = err
-			continue
+		missing := (err != nil && shellErrMissing(err, candidate.name)) || (err == nil && shellBinaryMissing(res, candidate.name))
+		if first == nil {
+			first = &shellAttempt{res: res, err: err}
 		}
-		if shellBinaryMissing(res, candidate.name) {
-			continue
+		if !missing {
+			break
 		}
-		lastErr = nil
-		break
+		res, err = first.res, first.err
 	}
-	if lastErr != nil {
-		return core.Result{}, fmt.Errorf("%s: %w", Name, lastErr)
+	if err != nil {
+		return core.Result{}, fmt.Errorf("%s: %w", Name, err)
 	}
 	ok := !CommandLooksFailed(res.ExitCode, res.Stdout, res.Stderr)
 	payload := struct {
@@ -119,23 +121,46 @@ func shellCandidates() []shellCandidate {
 	return []shellCandidate{
 		{name: "sh", command: func(raw string) []string { return []string{"sh", "-c", raw} }},
 		{name: "bash", command: func(raw string) []string { return []string{"bash", "-lc", raw} }},
-		{name: "cmd", command: func(raw string) []string { return []string{"cmd", "/C", raw} }},
 	}
 }
 
+type shellAttempt struct {
+	res unit.Result
+	err error
+}
+
 func shellBinaryMissing(res unit.Result, shell string) bool {
-	if res.ExitCode == 0 {
+	if res.ExitCode != 126 && res.ExitCode != 127 {
 		return false
 	}
-	combined := strings.ToLower(strings.TrimSpace(res.Stdout + "\n" + res.Stderr))
-	if combined == "" {
-		return false
+	return mentionsMissingShell(res.Stdout+"\n"+res.Stderr, shell)
+}
+
+// shellErrMissing: the exec transport itself reports the shell binary absent
+// (e.g. nkpod: exec: "bash": executable file not found in $PATH).
+func shellErrMissing(err error, shell string) bool {
+	return mentionsMissingShell(err.Error(), shell)
+}
+
+// mentionsMissingShell matches the shell itself being absent — not a command run
+// by that shell ("sh: curl: not found" means sh exists).
+func mentionsMissingShell(text, shell string) bool {
+	text = strings.ToLower(text)
+	shell = strings.ToLower(shell)
+	for _, marker := range []string{
+		`exec: "` + shell + `": executable file not found`,
+		`"` + shell + `": executable file not found`,
+		"/bin/" + shell + ": no such file",
+		"'" + shell + "' is not recognized as an internal or external command",
+	} {
+		if strings.Contains(text, marker) {
+			return true
+		}
 	}
-	if !strings.Contains(combined, strings.ToLower(shell)) {
-		return false
+	for _, line := range strings.Split(text, "\n") {
+		if strings.TrimSpace(line) == shell+": not found" {
+			return true
+		}
 	}
-	return strings.Contains(combined, "not found") ||
-		strings.Contains(combined, "no such file") ||
-		strings.Contains(combined, "is not recognized as an internal or external command") ||
-		strings.Contains(combined, "executable file not found")
+	return false
 }

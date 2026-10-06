@@ -11,11 +11,14 @@ import (
 type Response struct {
 	interfaces.UseCaseBaseResponse
 
-	Status   repoimagebuild.SmokeStatus
-	FailedIn string
-	ExitCode int
-	LogTail  string
-	Duration time.Duration
+	Status        repoimagebuild.SmokeStatus
+	FailedIn      string
+	ExitCode      int
+	FailedStep    int
+	FailedCommand string
+	Message       string
+	LogTail       string
+	Duration      time.Duration
 }
 
 // ErrSmokeFailed is the typed error returned when smoke ran end-to-end

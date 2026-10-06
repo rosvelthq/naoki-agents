@@ -5,7 +5,24 @@ import (
 	"strings"
 
 	shellrun "naokiagents/service/core/application/library/tools/namespaces/shell/run"
+	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 )
+
+// finishedPreviewMaxRunes keeps a large file read or log from flooding the stream.
+const finishedPreviewMaxRunes = 8000
+
+// finishedPreview is the tool_call_finished frame's preview: the real tool
+// output, like the floating assistant sends. The short human summary is only
+// the fallback for tools that return no content.
+func finishedPreview(out agentloopsvc.ToolOutput) string {
+	if strings.TrimSpace(out.Content) != "" {
+		if r := []rune(out.Content); len(r) > finishedPreviewMaxRunes {
+			return string(r[:finishedPreviewMaxRunes]) + "…"
+		}
+		return out.Content
+	}
+	return out.ToHumanString()
+}
 
 // toolCallStatus maps loop tool results to UI/SSE status.
 // Shell JSON may report exit 0 while stderr shows bind failures — treat as error.

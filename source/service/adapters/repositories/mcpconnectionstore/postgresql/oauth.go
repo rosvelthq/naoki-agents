@@ -15,6 +15,9 @@ import (
 var errNoKey = errors.New("mcp connection store: encryption key not configured")
 
 func (s *Store) BeginHandshake(ctx context.Context, organizationID string, h output.MCPHandshake) error {
+	if organizationID == "" {
+		return errMissingOrg
+	}
 	if h.ServerID == "" {
 		return errors.New("server_id is required")
 	}
@@ -30,11 +33,17 @@ func (s *Store) BeginHandshake(ctx context.Context, organizationID string, h out
 		    discovery     = EXCLUDED.discovery,
 		    client_id     = EXCLUDED.client_id,
 		    code_verifier = EXCLUDED.code_verifier,
-		    access_token  = NULL,
-		    refresh_token = NULL,
-		    expires_at    = NULL,
+		    -- A new authorization attempt must not break a working connection:
+		    -- the tokens stay until the exchange saves new ones. Only a
+		    -- different OAuth client invalidates them (they belong to it).
+		    access_token  = CASE WHEN wsp_mcp_server_connections.client_id IS DISTINCT FROM EXCLUDED.client_id
+		                         THEN NULL ELSE wsp_mcp_server_connections.access_token END,
+		    refresh_token = CASE WHEN wsp_mcp_server_connections.client_id IS DISTINCT FROM EXCLUDED.client_id
+		                         THEN NULL ELSE wsp_mcp_server_connections.refresh_token END,
+		    expires_at    = CASE WHEN wsp_mcp_server_connections.client_id IS DISTINCT FROM EXCLUDED.client_id
+		                         THEN NULL ELSE wsp_mcp_server_connections.expires_at END,
 		    updated_at    = now()`,
-		s.org.ID(), h.ServerID, []byte(h.Discovery), nullStr(h.ClientID), nullStr(h.CodeVerifier),
+		organizationID, h.ServerID, []byte(h.Discovery), nullStr(h.ClientID), nullStr(h.CodeVerifier),
 	)
 	if err != nil {
 		return fmt.Errorf("begin mcp handshake: %w", err)
@@ -45,6 +54,9 @@ func (s *Store) BeginHandshake(ctx context.Context, organizationID string, h out
 // ConsumeHandshake reads the pending handshake and clears the PKCE verifier
 // in a single statement (CTE), so the verifier can be used exactly once.
 func (s *Store) ConsumeHandshake(ctx context.Context, organizationID, serverID string) (*output.MCPHandshake, error) {
+	if organizationID == "" {
+		return nil, errMissingOrg
+	}
 	if serverID == "" {
 		return nil, errors.New("server_id is required")
 	}
@@ -61,7 +73,7 @@ func (s *Store) ConsumeHandshake(ctx context.Context, organizationID, serverID s
 		    WHERE c.organization_id = cur.organization_id AND c.server_id = cur.server_id
 		 )
 		 SELECT client_id, code_verifier, discovery FROM cur`,
-		s.org.ID(), serverID,
+		organizationID, serverID,
 	)
 	var (
 		clientID  sql.NullString
@@ -87,6 +99,9 @@ func (s *Store) ConsumeHandshake(ctx context.Context, organizationID, serverID s
 }
 
 func (s *Store) SaveTokens(ctx context.Context, organizationID, serverID string, t output.MCPTokens) error {
+	if organizationID == "" {
+		return errMissingOrg
+	}
 	if serverID == "" {
 		return errors.New("server_id is required")
 	}
@@ -102,7 +117,7 @@ func (s *Store) SaveTokens(ctx context.Context, organizationID, serverID string,
 		        code_verifier = NULL,
 		        updated_at    = now()
 		  WHERE organization_id = $1 AND server_id = $2`,
-		s.org.ID(), serverID, t.AccessToken, t.RefreshToken, s.key, t.ExpiresAt,
+		organizationID, serverID, t.AccessToken, t.RefreshToken, s.key, t.ExpiresAt,
 	)
 	if err != nil {
 		return fmt.Errorf("save mcp tokens: %w", err)
@@ -111,6 +126,9 @@ func (s *Store) SaveTokens(ctx context.Context, organizationID, serverID string,
 }
 
 func (s *Store) AccessTokenFor(ctx context.Context, organizationID, serverID string) (*output.MCPTokens, error) {
+	if organizationID == "" {
+		return nil, errMissingOrg
+	}
 	if serverID == "" {
 		return nil, errors.New("server_id is required")
 	}
@@ -124,7 +142,7 @@ func (s *Store) AccessTokenFor(ctx context.Context, organizationID, serverID str
 		    expires_at
 		 FROM wsp_mcp_server_connections
 		 WHERE organization_id = $1 AND server_id = $2`,
-		s.org.ID(), serverID, s.key,
+		organizationID, serverID, s.key,
 	)
 	var (
 		access, refresh sql.NullString

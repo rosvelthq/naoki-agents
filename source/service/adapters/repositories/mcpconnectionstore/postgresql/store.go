@@ -11,16 +11,19 @@ import (
 	"errors"
 	"fmt"
 
-	"naokiagents/service/core/ports/input"
 	"naokiagents/service/core/ports/output"
 	"naokiagents/service/infrastructure/postgresql"
 )
 
 var _ output.MCPConnectionStore = (*Store)(nil)
 
+// errMissingOrg guards every query: the organization always comes from the
+// caller, never from ambient request state, so a turn that runs outside the
+// HTTP request (the assistant's MCP tools) reads the same row as the API.
+var errMissingOrg = errors.New("organization_id is required")
+
 type Store struct {
-	pg  *postgresql.Client
-	org input.CurrentOrganization
+	pg *postgresql.Client
 	// key is the pgp_sym_encrypt symmetric key for OAuth tokens (same
 	// INTERNAL__SECRETS__PROJECT__KEY used for sensitive wsp_variables /
 	// MCP headers_cipher). Empty disables the
@@ -31,11 +34,14 @@ type Store struct {
 // NewStore builds the store. key is the pgcrypto symmetric key used for
 // OAuth token columns; pass "" to run discovery-only (PR 2 mode) where the
 // token methods return a typed error.
-func NewStore(pg *postgresql.Client, org input.CurrentOrganization, key string) *Store {
-	return &Store{pg: pg, org: org, key: key}
+func NewStore(pg *postgresql.Client, key string) *Store {
+	return &Store{pg: pg, key: key}
 }
 
 func (s *Store) Get(ctx context.Context, organizationID, serverID string) (*output.MCPConnection, error) {
+	if organizationID == "" {
+		return nil, errMissingOrg
+	}
 	if serverID == "" {
 		return nil, errors.New("server_id is required")
 	}
@@ -45,7 +51,7 @@ func (s *Store) Get(ctx context.Context, organizationID, serverID string) (*outp
 		        expires_at
 		 FROM wsp_mcp_server_connections
 		 WHERE organization_id = $1 AND server_id = $2`,
-		s.org.ID(), serverID,
+		organizationID, serverID,
 	)
 	var (
 		c         output.MCPConnection
@@ -68,6 +74,9 @@ func (s *Store) Get(ctx context.Context, organizationID, serverID string) (*outp
 }
 
 func (s *Store) UpsertDiscovery(ctx context.Context, organizationID, serverID string, discovery json.RawMessage) error {
+	if organizationID == "" {
+		return errMissingOrg
+	}
 	if serverID == "" {
 		return errors.New("server_id is required")
 	}
@@ -78,7 +87,7 @@ func (s *Store) UpsertDiscovery(ctx context.Context, organizationID, serverID st
 		 ON CONFLICT (organization_id, server_id) DO UPDATE SET
 		    discovery  = EXCLUDED.discovery,
 		    updated_at = now()`,
-		s.org.ID(), serverID, []byte(discovery),
+		organizationID, serverID, []byte(discovery),
 	)
 	if err != nil {
 		return fmt.Errorf("upsert mcp discovery: %w", err)
@@ -87,13 +96,16 @@ func (s *Store) UpsertDiscovery(ctx context.Context, organizationID, serverID st
 }
 
 func (s *Store) DeleteByServer(ctx context.Context, organizationID, serverID string) error {
+	if organizationID == "" {
+		return errMissingOrg
+	}
 	if serverID == "" {
 		return errors.New("server_id is required")
 	}
 	_, err := s.pg.Conn(ctx).ExecContext(ctx,
 		`DELETE FROM wsp_mcp_server_connections
 		 WHERE organization_id = $1 AND server_id = $2`,
-		s.org.ID(), serverID,
+		organizationID, serverID,
 	)
 	if err != nil {
 		return fmt.Errorf("delete mcp connection: %w", err)

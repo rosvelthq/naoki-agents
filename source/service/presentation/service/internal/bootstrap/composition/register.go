@@ -423,7 +423,7 @@ func RegisterAll(app *App, deps RegisterDeps) error {
 	AddScoped(app, func(r di.Resolver) (output.MCPConnectionStore, error) {
 		// ProjectSecretKey doubles as the pgcrypto key for OAuth tokens
 		// (same key as sensitive variables / MCP headers); empty → discovery-only.
-		return mcpconnectionstore.NewStore(deps.PG, org(r), deps.ProjectSecretKey), nil
+		return mcpconnectionstore.NewStore(deps.PG, deps.ProjectSecretKey), nil
 	})
 	AddScoped(app, func(r di.Resolver) (interfaces.MCPServersService, error) {
 		svc := mcpserverssvc.New(

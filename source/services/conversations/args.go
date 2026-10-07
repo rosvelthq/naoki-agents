@@ -134,3 +134,13 @@ func TruncateRunes(value string, limit int) string {
 	}
 	return string(runes[:limit])
 }
+
+// ToolOutputPreview is what a tool result streams to the UI: at most
+// MaxResultPreviewRunes, ending in "…" when cut. Live frames and reloaded
+// history then show the same bytes, and a 1000-line file read never travels whole.
+func ToolOutputPreview(value string) string {
+	if len([]rune(value)) <= MaxResultPreviewRunes {
+		return value
+	}
+	return TruncateRunes(value, MaxResultPreviewRunes) + "…"
+}

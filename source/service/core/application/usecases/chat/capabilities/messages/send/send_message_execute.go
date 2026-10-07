@@ -335,7 +335,7 @@ func (u *UseCase) streamAgentRunAttached(ctx context.Context, cmd Command, lease
 					ToolCallFinished: sendlib.ToolCallFinishedPayload{
 						CallID:  ev.Call.ID,
 						Status:  status,
-						Preview: ev.Output.Content,
+						Preview: conversations.ToolOutputPreview(ev.Output.Content),
 					},
 				})
 			},

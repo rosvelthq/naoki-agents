@@ -73,3 +73,15 @@ func TestTruncateRunes(t *testing.T) {
 		t.Fatal("short string changed")
 	}
 }
+
+func TestToolOutputPreview_CapsLongOutput(t *testing.T) {
+	short := "ok"
+	if got := ToolOutputPreview(short); got != short {
+		t.Fatalf("short output changed: %q", got)
+	}
+	long := strings.Repeat("línea\n", 2000)
+	got := ToolOutputPreview(long)
+	if n := len([]rune(got)); n != MaxResultPreviewRunes+1 || !strings.HasSuffix(got, "…") {
+		t.Fatalf("len=%d suffix=%q", n, got[len(got)-3:])
+	}
+}

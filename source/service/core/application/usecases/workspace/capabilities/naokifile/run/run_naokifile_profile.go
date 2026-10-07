@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"naokiagents/service/core/application/interfaces"
@@ -22,8 +23,12 @@ import (
 
 // The profile run's budget: a short read-only pass on the NAOKIFILE model.
 const (
-	ProfileMaxIterations = 15
-	ProfileWallClock     = 4 * time.Minute
+	ProfileMaxIterations = 20
+	// profileSaveNudgeAt is how many reading calls may remain before every
+	// tool result reminds the model to save: a model that keeps exploring
+	// until the budget runs out otherwise leaves nothing behind.
+	profileSaveNudgeAt = 6
+	ProfileWallClock   = 4 * time.Minute
 	// profileDeadline also covers provisioning and cloning around the loop.
 	profileDeadline = ProfileWallClock + 3*time.Minute
 	// profileSaveTimeout bounds persisting what the loop buffered, even when
@@ -131,13 +136,12 @@ func (u *UseCase) Profile(ctx context.Context, cmd ProfileCommand) (ProfileResul
 	buf := &memorytools.RepoProfileBuffer{}
 	iterations, stop, loopErr := u.runReadOnlyLoop(ctx, cmd.JobID,
 		agenthelpers.BuildProfilePrompt(cl.owner+"/"+cl.name, cl.branch, u.cfg.WorkspaceName, ProfileMaxIterations),
-		[]agentlooptools.Tool{
+		withSaveNudge(buf, ProfileMaxIterations,
 			fslistdir.New(cl.host),
 			fsfindfiles.New(cl.host),
 			fsgrep.New(cl.host),
 			fsreadfile.New(cl.host),
-			memorytools.NewSetRepoProfile(buf),
-		})
+		)(memorytools.NewSetRepoProfile(buf)))
 	out := ProfileResult{Iterations: iterations, StopReason: stop}
 	if loopErr != nil {
 		loopErr = fmt.Errorf("naokifile_profile: loop: %w", loopErr)
@@ -190,6 +194,8 @@ func logProfile(log output.Logger, cmd ProfileCommand, res ProfileResult, err er
 		log.Log(domainlog.NewWarn("naokifile_profile: repository profile failed", fields, domainlog.Field("error", err.Error())))
 	case res.Skipped != "":
 		log.Log(domainlog.NewInfo("naokifile_profile: repository profile skipped", fields, domainlog.Field("reason", res.Skipped)))
+	case res.Written == 0:
+		log.Log(domainlog.NewWarn("naokifile_profile: repository profile not saved", fields))
 	default:
 		log.Log(domainlog.NewInfo("naokifile_profile: repository profile written", fields))
 	}
@@ -200,4 +206,46 @@ func profileLog(l output.Logger) output.Logger {
 		return output.Discard
 	}
 	return l
+}
+
+// saveNudge counts the reading calls of one profile run.
+type saveNudge struct {
+	mu    sync.Mutex
+	used  int
+	limit int
+	buf   *memorytools.RepoProfileBuffer
+}
+
+// nudgedTool appends a reminder to save to every reading result once the
+// run is close to its budget and nothing has been saved yet.
+type nudgedTool struct {
+	agentlooptools.Tool
+	n *saveNudge
+}
+
+func (t nudgedTool) Execute(ctx context.Context, call output.LLMToolCall) (agentlooptools.ToolOutput, error) {
+	out, err := t.Tool.Execute(ctx, call)
+	if err != nil {
+		return out, err
+	}
+	t.n.mu.Lock()
+	t.n.used++
+	left := t.n.limit - t.n.used
+	t.n.mu.Unlock()
+	if left <= profileSaveNudgeAt && t.n.buf.Empty() {
+		out.Content += fmt.Sprintf("\n\n[About %d reading calls left and nothing is saved yet. Call set_repo_profile now with what you know; you can refine it afterwards.]", max(left, 0))
+	}
+	return out, nil
+}
+
+// withSaveNudge wraps the reading tools and appends the saving tool as is.
+func withSaveNudge(buf *memorytools.RepoProfileBuffer, limit int, reading ...agentlooptools.Tool) func(agentlooptools.Tool) []agentlooptools.Tool {
+	n := &saveNudge{limit: limit, buf: buf}
+	return func(save agentlooptools.Tool) []agentlooptools.Tool {
+		tools := make([]agentlooptools.Tool, 0, len(reading)+1)
+		for _, t := range reading {
+			tools = append(tools, nudgedTool{Tool: t, n: n})
+		}
+		return append(tools, save)
+	}
 }

@@ -42,6 +42,17 @@ type UseCase struct {
 	// Optional: how this person wants to be spoken to. Nil leaves the prompt
 	// and the tools exactly as without memory.
 	userMemory interfaces.UserMemoryService
+
+	// Optional: naoki_status and the rule to reach for it. Nil leaves the
+	// prompt and the tools as before.
+	status interfaces.AssistantStatusService
+}
+
+// WithStatus adds naoki_status (where the organization's work stands) and the
+// prompt rule that sends status and progress questions to it.
+func (u *UseCase) WithStatus(status interfaces.AssistantStatusService) *UseCase {
+	u.status = status
+	return u
 }
 
 // WithMCP enables the MCP meta-tools in the chat. Both the provider and

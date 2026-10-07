@@ -1000,3 +1000,70 @@ func TestIntegrationDiscussionCommentRunsOnlyOnceAnAgentAnswers(t *testing.T) {
 		t.Fatalf("after turn_ended: running = %q, want none", s.RunningTurnID)
 	}
 }
+
+// The newest state event of each thread wins; a fork sees its parent's state
+// up to the fork point, a thread without one and a thread of another
+// organization are absent.
+func TestIntegrationLatestEventsPerThreadAcrossLineage(t *testing.T) {
+	svc, _, org, account, _ := integrationService(t)
+	_, _, otherOrg, otherAccount, _ := integrationService(t)
+	ctx := context.Background()
+	state := func(summary string) NewMessage {
+		p, err := NewPayload(EventView{Kind: EventState, State: &StateView{Summary: summary}}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return NewMessage{Type: TypeEvent, Payload: p}
+	}
+	newThread := func(org, account string) Thread {
+		th, err := svc.CreateThread(ctx, CreateThread{OrganizationID: org, Type: ThreadChat, Members: []string{account}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return th
+	}
+	a, b, empty := newThread(org, account), newThread(org, account), newThread(org, account)
+	foreign := newThread(otherOrg, otherAccount)
+	first, err := svc.Append(ctx, Append{OrganizationID: org, ThreadID: a.ID, Messages: []NewMessage{state("a1"), userMessage(t, account)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Append(ctx, Append{OrganizationID: org, ThreadID: a.ID, Messages: []NewMessage{state("a2")}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Append(ctx, Append{OrganizationID: org, ThreadID: b.ID, Messages: []NewMessage{state("b1")}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Append(ctx, Append{OrganizationID: otherOrg, ThreadID: foreign.ID, Messages: []NewMessage{state("foreign")}}); err != nil {
+		t.Fatal(err)
+	}
+	fork, err := svc.ForkThread(ctx, ForkThread{OrganizationID: org, ThreadID: a.ID, AtPosition: *first[1].Position})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := svc.LatestEvents(ctx, LatestEvents{OrganizationID: org, Kind: EventState,
+		ThreadIDs: []string{a.ID, b.ID, empty.ID, foreign.ID, fork.ID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	summary := func(id string) string {
+		m, ok := got[id]
+		if !ok {
+			return ""
+		}
+		var v EventView
+		if err := m.Payload.DecodeView(&v); err != nil {
+			t.Fatal(err)
+		}
+		return v.State.Summary
+	}
+	if summary(a.ID) != "a2" || summary(b.ID) != "b1" || summary(fork.ID) != "a1" {
+		t.Fatalf("latest states = a:%q b:%q fork:%q", summary(a.ID), summary(b.ID), summary(fork.ID))
+	}
+	if _, ok := got[empty.ID]; ok {
+		t.Fatal("a thread without a state must be absent")
+	}
+	if _, ok := got[foreign.ID]; ok {
+		t.Fatal("a thread of another organization must be absent")
+	}
+}

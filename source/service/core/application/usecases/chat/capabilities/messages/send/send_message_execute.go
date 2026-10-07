@@ -186,6 +186,9 @@ func (u *UseCase) prepareRun(ctx context.Context, cmd Command, model string, org
 			}
 		}
 	}
+	if u.status != nil {
+		systemPrompt += "\n\n" + sendlib.StatusRule
+	}
 	systemPrompt += u.communicationPrompt(ctx, cmd.AccountID)
 	promptState.Mode = mode
 	systemPrompt = threadprompt.Apply(systemPrompt, promptState)
@@ -425,6 +428,9 @@ func (u *UseCase) toolset(accountID, orgID, projectID string) []agentloop.Tool {
 	}
 	if u.userMemory != nil {
 		tools = append(tools, u.userMemory.Tools(accountID)...)
+	}
+	if u.status != nil {
+		tools = append(tools, u.status.Tools(accountID, orgID)...)
 	}
 	// MCP meta-tools: org scope by default (is_org_scoped servers); a
 	// selected project widens to its visible set. Off unless wired.

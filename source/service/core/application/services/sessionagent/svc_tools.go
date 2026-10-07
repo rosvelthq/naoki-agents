@@ -64,9 +64,10 @@ func (s *service) tools(ctx context.Context, req toolsRequest) ([]agentloopsvc.T
 		// reaches them through the meta-tools below.
 		tools = append(tools, s.writes.MCPTools(req.AccountID)...)
 	}
+	// The session's title and summary are not the agent's job: the state
+	// keeper folds every turn into them after it ends (see keepState).
 	tools = append(tools,
 		&enableWorkspaceTool{svc: s, ticket: req.Ticket, accountID: req.AccountID, projectID: req.ProjectID, orgID: req.OrgID, events: req.Events},
-		&refreshSummaryTool{svc: s, ticket: req.Ticket, events: req.Events},
 	)
 	// Reading the web is not workspace work: a session scoping a change needs
 	// docs before it has a checkout, so these register regardless of boot state.
@@ -520,62 +521,4 @@ func (s *service) endpointMaps(ctx context.Context, environmentID string) []map[
 		})
 	}
 	return out
-}
-
-type refreshSummaryTool struct {
-	svc    *service
-	ticket *ticket.Ticket
-	events interfaces.SessionAgentTurnEvents
-}
-
-func (t *refreshSummaryTool) Schema() output.ToolSchema {
-	return definition.MustOutput(definition.ToolDefinition{
-		Name:        "naoki_refresh_session_summary",
-		Description: "Update the session ticket title and description from the conversation so far.",
-		Parameters: definition.ToolSchema{
-			Type: definition.SchemaObject,
-			Properties: map[string]*definition.ToolSchema{
-				"name":        {Type: definition.SchemaString, Description: "Short session title"},
-				"description": {Type: definition.SchemaString, Description: "One-paragraph session summary"},
-			},
-			Required:             []string{"name", "description"},
-			AdditionalProperties: definition.Ptr(false),
-		},
-	})
-}
-
-func (t *refreshSummaryTool) Execute(ctx context.Context, call output.LLMToolCall) (agentloopsvc.ToolOutput, error) {
-	var in struct {
-		Name        string `json:"name"`
-		Description string `json:"description"`
-	}
-	if err := json.Unmarshal([]byte(call.Arguments), &in); err != nil {
-		return agentloopsvc.ToolOutput{Content: "invalid arguments"}, nil
-	}
-	name := strings.TrimSpace(in.Name)
-	desc := strings.TrimSpace(in.Description)
-	if name == "" || desc == "" {
-		return agentloopsvc.ToolOutput{Content: "name and description required"}, nil
-	}
-	tk, err := t.svc.tickets.GetByID(ctx, t.ticket.ID)
-	if err != nil {
-		return agentloopsvc.ToolOutput{}, err
-	}
-	if tk == nil {
-		return agentloopsvc.ToolOutput{Content: "ticket not found"}, nil
-	}
-	tk.Name = name
-	tk.Description = desc
-	tk.UpdatedAt = time.Now()
-	if err := t.svc.tickets.Update(ctx, *tk); err != nil {
-		return agentloopsvc.ToolOutput{}, err
-	}
-	if t.events.OnSessionSummaryUpdated != nil {
-		t.events.OnSessionSummaryUpdated(ctx, name, desc)
-	}
-	return agentloopsvc.ToolOutput{Content: fmt.Sprintf("updated summary: %s", name)}, nil
-}
-
-func (t *refreshSummaryTool) ToHumanString(_ output.LLMToolCall) string {
-	return "naoki_refresh_session_summary"
 }

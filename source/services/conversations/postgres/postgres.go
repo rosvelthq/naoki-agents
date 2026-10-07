@@ -72,6 +72,12 @@ func (s *service) Append(ctx context.Context, c conversations.Append) ([]convers
 	}
 	return s.append.Execute(ctx, c)
 }
+func (s *service) LatestEvents(ctx context.Context, q conversations.LatestEvents) (map[string]conversations.Message, error) {
+	if err := q.Validate(); err != nil {
+		return nil, err
+	}
+	return s.messages.LatestEvents(ctx, q)
+}
 func (s *service) Publish(ctx context.Context, c conversations.Publish) ([]conversations.Message, error) {
 	if err := c.Validate(); err != nil {
 		return nil, err

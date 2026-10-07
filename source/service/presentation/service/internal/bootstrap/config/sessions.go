@@ -19,6 +19,10 @@ type SessionsConfig struct {
 	// Persist sub-agent (optional overrides; empty → zero-config defaults).
 	PersistAgentModel       string
 	PersistAgentTimeoutMins int
+
+	// StateModel is the session state keeper's model (one cheap call per
+	// turn). Empty → the background-work model (see wire), then the turn's.
+	StateModel string
 }
 
 func loadSessions() (SessionsConfig, error) {
@@ -68,5 +72,6 @@ func loadSessions() (SessionsConfig, error) {
 		EnvTTLHours:             envTTLHours,
 		PersistAgentModel:       env.GetString("INTERNAL:SESSIONS:PERSIST_AGENT_MODEL").Default(""),
 		PersistAgentTimeoutMins: persistTimeout,
+		StateModel:              env.GetString("INTERNAL:SESSIONS:STATE_MODEL").Default(""),
 	}, nil
 }

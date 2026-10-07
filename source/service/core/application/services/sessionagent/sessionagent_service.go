@@ -46,6 +46,7 @@ type service struct {
 	persistAgent      interfaces.PersistAgentService
 	userMemory        interfaces.UserMemoryService
 	sessionMemory     interfaces.SessionMemoryService
+	stateKeeper       interfaces.SessionStateKeeperService
 }
 
 // Deps wires session agent tool and loop dependencies.
@@ -86,6 +87,10 @@ type Deps struct {
 	// tools. Nil leaves the tool surface as without memory.
 	UserMemory    interfaces.UserMemoryService
 	SessionMemory interfaces.SessionMemoryService
+
+	// StateKeeper folds every finished turn into the session's state (title,
+	// summary, pending…) outside the turn. Nil keeps no state.
+	StateKeeper interfaces.SessionStateKeeperService
 }
 
 func NewService(d Deps) interfaces.SessionAgentService {
@@ -129,6 +134,7 @@ func NewService(d Deps) interfaces.SessionAgentService {
 		persistAgent:      d.PersistAgent,
 		userMemory:        d.UserMemory,
 		sessionMemory:     d.SessionMemory,
+		stateKeeper:       d.StateKeeper,
 	}
 }
 
@@ -174,18 +180,21 @@ func (s *service) RunTurn(ctx context.Context, req interfaces.SessionAgentTurnRe
 			return inner(c, msg, metaBuilder.Meta(""))
 		}
 	}
-	if req.Events.OnToolCallStarted != nil {
-		onStarted := req.Events.OnToolCallStarted
-		// Do not SSE-announce tools while argument tokens are still streaming —
-		// that paints act→speak. Speak (content flush) must land first; chips
-		// appear when execution starts via OnToolCall.
-		events.OnToolCall = func(c context.Context, ev agentloopsvc.ToolCallEvent) {
-			preview := ev.Call.Name
-			if ev.Tool != nil {
-				if value := strings.TrimSpace(ev.Tool.ToHumanString(ev.Call)); value != "" {
-					preview = value
-				}
+	// Every call is recorded for the state keeper; the SSE chip is optional.
+	// Do not SSE-announce tools while argument tokens are still streaming —
+	// that paints act→speak. Speak (content flush) must land first; chips
+	// appear when execution starts via OnToolCall.
+	calls := &toolCallLog{}
+	onStarted := req.Events.OnToolCallStarted
+	events.OnToolCall = func(c context.Context, ev agentloopsvc.ToolCallEvent) {
+		preview := ev.Call.Name
+		if ev.Tool != nil {
+			if value := strings.TrimSpace(ev.Tool.ToHumanString(ev.Call)); value != "" {
+				preview = value
 			}
+		}
+		calls.add(ev.Call.Name, preview)
+		if onStarted != nil {
 			onStarted(c, ev.Call.ID, ev.Call.Name, []byte(ev.Call.Arguments), preview)
 		}
 	}
@@ -217,12 +226,16 @@ func (s *service) RunTurn(ctx context.Context, req interfaces.SessionAgentTurnRe
 	}
 	final := result.FinalMessage
 	persisted := s.persistFanout(ctx, req)
+	var notes []string
 	if persisted.Note != "" {
 		final = appendPersistNote(final, persisted.Note)
+		notes = append(notes, persisted.Note)
 	}
 	if note := s.ensureTicketPRs(ctx, req); note != "" {
 		final = appendPersistNote(final, note)
+		notes = append(notes, note)
 	}
+	s.keepState(ctx, req, string(result.StopReason), result.FinalMessage, strings.Join(notes, "\n"), calls.list())
 	return interfaces.SessionAgentTurnResult{
 		StopReason:         string(result.StopReason),
 		FinalMessage:       final,

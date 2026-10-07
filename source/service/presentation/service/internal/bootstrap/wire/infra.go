@@ -447,6 +447,9 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 			EnvTTLHours:             cfg.Sessions.EnvTTLHours,
 			PersistAgentModel:       cfg.Sessions.PersistAgentModel,
 			PersistAgentTimeoutMins: cfg.Sessions.PersistAgentTimeoutMins,
+			// One cheap call per turn: the override, else the model background
+			// work already runs on (the memory promoter's), else the turn's.
+			StateModel: firstNonEmpty(cfg.Sessions.StateModel, cfg.Jobs.ModelFor(job.KindNaokifileEvaluation)),
 		},
 		Agentic: composition.AgenticConfig{
 			Enabled:            cfg.Agentic.Enabled,
@@ -509,4 +512,14 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 		vcsAppClient: vcsAppClient,
 		pg:           pg,
 	}, nil
+}
+
+// firstNonEmpty is the first value that is not blank, trimmed.
+func firstNonEmpty(values ...string) string {
+	for _, v := range values {
+		if v = strings.TrimSpace(v); v != "" {
+			return v
+		}
+	}
+	return ""
 }

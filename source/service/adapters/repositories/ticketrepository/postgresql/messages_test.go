@@ -234,6 +234,10 @@ func (f *fakeConversations) Tail(ctx context.Context, q conversations.Tail) ([]c
 	}
 	return nil, nil
 }
+func (f *fakeConversations) LatestEvents(context.Context, conversations.LatestEvents) (map[string]conversations.Message, error) {
+	return nil, nil
+}
+
 func (f *fakeConversations) ThreadState(ctx context.Context, q conversations.GetThread) (conversations.ThreadState, error) {
 	// Same rule as the service: the open turn is the newest published user
 	// row. Derived from the tail each test already configures.

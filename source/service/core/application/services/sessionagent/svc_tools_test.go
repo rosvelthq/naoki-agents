@@ -92,15 +92,16 @@ func TestTools_IncludesWorkspaceAndSessionWriteTools(t *testing.T) {
 	}
 	for _, want := range []string{
 		"naoki_ask_user", "naoki_update_ticket", "naoki_create_ticket",
-		"naoki_enable_workspace", "naoki_refresh_session_summary",
+		"naoki_enable_workspace",
 		"write_file", "read_file", "shell_run",
 	} {
 		if !names[want] {
 			t.Errorf("missing %s", want)
 		}
 	}
-	// The org-wide PM surface stays with chat.
-	for _, banned := range []string{"naoki_list_tickets", "naoki_delete_project", "naoki_plan_backlog"} {
+	// The org-wide PM surface stays with chat; the session's title and
+	// summary belong to the state keeper, not to the principal agent.
+	for _, banned := range []string{"naoki_list_tickets", "naoki_delete_project", "naoki_plan_backlog", "naoki_refresh_session_summary"} {
 		if names[banned] {
 			t.Errorf("must not include %s", banned)
 		}

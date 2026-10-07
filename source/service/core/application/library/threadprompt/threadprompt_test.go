@@ -31,6 +31,10 @@ func (h history) List(_ context.Context, q conversations.List) (conversations.Pa
 	}
 	return p, nil
 }
+func (history) LatestEvents(context.Context, conversations.LatestEvents) (map[string]conversations.Message, error) {
+	return nil, nil
+}
+
 func (h history) ThreadState(context.Context, conversations.GetThread) (conversations.ThreadState, error) {
 	return h.state, nil
 }

@@ -16,6 +16,14 @@ type MockConversationHistory struct {
 	GetFn    func(context.Context, conversations.GetMessage) (conversations.Message, error)
 	AppendFn func(context.Context, conversations.Append) ([]conversations.Message, error)
 	RepairFn func([]output.LLMMessage) []output.LLMMessage
+	LatestFn func(context.Context, conversations.LatestEvents) (map[string]conversations.Message, error)
+}
+
+func (m *MockConversationHistory) LatestEvents(ctx context.Context, query conversations.LatestEvents) (map[string]conversations.Message, error) {
+	if m != nil && m.LatestFn != nil {
+		return m.LatestFn(ctx, query)
+	}
+	return map[string]conversations.Message{}, nil
 }
 
 func (m *MockConversationHistory) RepairLLMHistory(messages []output.LLMMessage) []output.LLMMessage {

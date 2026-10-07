@@ -188,6 +188,7 @@ Session tickets (`INTERNAL__SESSIONS__ENABLED=true`). After each turn a sync per
 | `INTERNAL__SESSIONS__MAX_MINUTES_TIMEOUT` | `60` | Agent wall-clock cap per turn (1h watchdog). Chat stays at 10m. Rewrite via `apv_entries` + reload. |
 | `INTERNAL__SESSIONS__ENV_TTL_HOURS` | `6` | Environment TTL for session workspaces. |
 | `INTERNAL__SESSIONS__PERSIST_AGENT_MODEL` | empty | Optional persist sub-agent model; empty → turn model → `DEFAULT_MODEL`. |
+| `INTERNAL__SESSIONS__STATE_MODEL` | empty | Optional model of the session state keeper (one call per turn, after it); empty → `PRESENTATION__WORKERS__NAOKIFILE_EVAL__MODEL` → `INTERNAL__LLM__DEFAULT_MODEL` → turn model. |
 | `INTERNAL__SESSIONS__PERSIST_AGENT_TIMEOUT_MINS` | `5` | Persist sub-agent wall-clock cap. |
 
 ## Agentic Chat

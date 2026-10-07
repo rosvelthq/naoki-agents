@@ -19,6 +19,7 @@ const TOOL_META: Record<string, ChatToolMeta> = {
   // Domain reads
   naoki_get_ticket: { label: "Read ticket", kind: "read" },
   naoki_list_tickets: { label: "List tickets", kind: "read" },
+  naoki_status: { label: "Check status", kind: "read" },
   naoki_list_threads: { label: "List threads", kind: "read" },
   naoki_get_thread: { label: "Read thread", kind: "read" },
   naoki_list_relations: { label: "List relations", kind: "read" },

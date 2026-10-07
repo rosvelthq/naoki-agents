@@ -27,6 +27,9 @@ type ConversationHistory interface {
 	Tail(ctx context.Context, q conversations.Tail) ([]conversations.Message, error)
 	List(ctx context.Context, q conversations.List) (conversations.Page, error)
 	ThreadState(ctx context.Context, q conversations.GetThread) (conversations.ThreadState, error)
+	// LatestEvents is the newest event of one kind per thread (the session
+	// state a turn injects).
+	LatestEvents(ctx context.Context, q conversations.LatestEvents) (map[string]conversations.Message, error)
 	GetMessage(ctx context.Context, q conversations.GetMessage) (conversations.Message, error)
 	Append(ctx context.Context, cmd conversations.Append) ([]conversations.Message, error)
 	BuildLLMHistory(ctx context.Context, rows []conversations.Message, opts HistoryOptions) ([]output.LLMMessage, error)

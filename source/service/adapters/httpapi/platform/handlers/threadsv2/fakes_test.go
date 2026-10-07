@@ -52,6 +52,10 @@ func (f *fakeConversations) GetThread(_ context.Context, q conversations.GetThre
 	return f.thread, nil
 }
 
+func (f *fakeConversations) LatestEvents(context.Context, conversations.LatestEvents) (map[string]conversations.Message, error) {
+	return nil, nil
+}
+
 func (f *fakeConversations) ThreadState(context.Context, conversations.GetThread) (conversations.ThreadState, error) {
 	return f.state, nil
 }

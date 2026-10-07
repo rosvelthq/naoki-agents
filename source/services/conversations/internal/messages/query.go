@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+
+	"github.com/lib/pq"
 	"naokiagents/services/conversations"
 	"naokiagents/services/conversations/internal/store"
 )
@@ -98,6 +100,55 @@ func (q *Queries) State(ctx context.Context, in conversations.GetThread) (conver
 		st.RunningTurnID = st.OpenTurnID
 	}
 	return st, nil
+}
+
+// LatestEvents walks each thread's fork lineage (tagged with the thread it
+// started from) and keeps that thread's newest published event of the kind.
+// The newest event row of a thread comes from the (thread, position) index,
+// so the cost is one short backward scan per thread.
+func (q *Queries) LatestEvents(ctx context.Context, in conversations.LatestEvents) (map[string]conversations.Message, error) {
+	rows, err := q.db.QueryContext(ctx, `WITH RECURSIVE lineage AS (
+		SELECT t.organization_id,t.id AS root,t.id,t.forked_from_thread_id,t.forked_at_position,9223372036854775807::bigint AS max_position
+		FROM thr_threads t WHERE t.organization_id=$1 AND t.id=ANY($2::uuid[])
+		UNION ALL
+		SELECT p.organization_id,l.root,p.id,p.forked_from_thread_id,p.forked_at_position,LEAST(l.max_position,l.forked_at_position)
+		FROM thr_threads p JOIN lineage l ON p.organization_id=l.organization_id AND p.id=l.forked_from_thread_id
+	)
+	SELECT DISTINCT ON (l.root) l.root::text,`+store.MessageColumns+`
+	FROM lineage l CROSS JOIN LATERAL (
+		SELECT `+store.MessageColumns+` FROM thr_messages m
+		WHERE m.organization_id=l.organization_id AND m.thread_id=l.id AND m.position IS NOT NULL
+		  AND m.position<=l.max_position AND m.type='event' AND m.payload->'view'->>'kind'=$3
+		ORDER BY m.position DESC LIMIT 1) m
+	ORDER BY l.root, m.position DESC`, in.OrganizationID, pq.Array(in.ThreadIDs), string(in.Kind))
+	if err != nil {
+		return nil, store.Wrap("latest events", err)
+	}
+	defer rows.Close()
+	out := make(map[string]conversations.Message, len(in.ThreadIDs))
+	for rows.Next() {
+		var root string
+		m, err := store.ScanMessage(rootScanner{rows: rows, root: &root})
+		if err != nil {
+			return nil, err
+		}
+		out[root] = m
+	}
+	if err := rows.Err(); err != nil {
+		return nil, store.Wrap("latest event rows", err)
+	}
+	return out, nil
+}
+
+// rootScanner reads the leading thread column of a LatestEvents row before
+// handing the message columns to ScanMessage.
+type rootScanner struct {
+	rows *sql.Rows
+	root *string
+}
+
+func (s rootScanner) Scan(dest ...any) error {
+	return s.rows.Scan(append([]any{s.root}, dest...)...)
 }
 
 func (q *Queries) Queued(ctx context.Context, in conversations.Queued) ([]conversations.Message, error) {

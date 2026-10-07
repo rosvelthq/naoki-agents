@@ -47,6 +47,10 @@ type Conversations interface {
 	// parent's state at the fork point). The loader injects it into every
 	// turn, whether or not the event is inside the replayed window.
 	ThreadState(ctx context.Context, q GetThread) (ThreadState, error)
+	// LatestEvents returns, per thread, its newest published event of one
+	// kind (a fork sees its parent's up to the fork point). Threads without
+	// one, and threads of another organization, are absent from the map.
+	LatestEvents(ctx context.Context, q LatestEvents) (map[string]Message, error)
 	// Queued returns the rows waiting to be published, oldest first.
 	Queued(ctx context.Context, q Queued) ([]Message, error)
 	GetMessage(ctx context.Context, q GetMessage) (Message, error)
@@ -225,6 +229,17 @@ type ThreadState struct {
 	// mid-way (a crashed replica) never writes turn_ended, so this can outlive
 	// it until the next user row.
 	RunningTurnID string
+}
+
+// MaxLatestEventsThreads bounds one LatestEvents read.
+const MaxLatestEventsThreads = 200
+
+// LatestEvents reads the newest event of Kind in each of ThreadIDs: the
+// session state a turn injects, or the states a status read lists.
+type LatestEvents struct {
+	OrganizationID string
+	ThreadIDs      []string
+	Kind           EventKind
 }
 
 type Queued struct {

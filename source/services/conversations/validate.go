@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 )
 
 // Every command and query validates itself. The service calls Validate first;
@@ -24,6 +25,24 @@ func (c CreateThread) Validate() error {
 func (q GetThread) Validate() error   { return requireThread(q.OrganizationID, q.ThreadID) }
 func (q ListThreads) Validate() error { return requireOrg(q.OrganizationID) }
 func (q Queued) Validate() error      { return requireThread(q.OrganizationID, q.ThreadID) }
+
+func (q LatestEvents) Validate() error {
+	if err := requireOrg(q.OrganizationID); err != nil {
+		return err
+	}
+	if len(q.ThreadIDs) == 0 {
+		return invalid("ThreadIDs", "is empty")
+	}
+	if len(q.ThreadIDs) > MaxLatestEventsThreads {
+		return invalid("ThreadIDs", fmt.Sprintf("has more than %d threads", MaxLatestEventsThreads))
+	}
+	for i, id := range q.ThreadIDs {
+		if id == "" {
+			return invalid(fmt.Sprintf("ThreadIDs[%d]", i), "is empty")
+		}
+	}
+	return requireID("Kind", string(q.Kind))
+}
 
 func (c ForkThread) Validate() error {
 	if err := requireThread(c.OrganizationID, c.ThreadID); err != nil {
@@ -273,6 +292,9 @@ func (v EventView) validate() error {
 	if v.Kind != EventTurnEnded && (v.HeadSHA != "" || v.Branch != "") {
 		return invalid("Payload.View.headSha", fmt.Sprintf("headSha and branch belong to turn_ended, not %s", v.Kind))
 	}
+	if v.Kind != EventState && v.State != nil {
+		return invalid("Payload.View.state", fmt.Sprintf("belongs to state, not %s", v.Kind))
+	}
 	if v.Kind != EventForked && (v.ToThreadID != "" || v.AtPosition != nil) {
 		return invalid("Payload.View.toThreadId", fmt.Sprintf("toThreadId and atPosition belong to forked, not %s", v.Kind))
 	}
@@ -298,6 +320,13 @@ func (v EventView) validate() error {
 		if v.Mode == "" {
 			return invalid("Payload.View.mode", "is required on mode_changed")
 		}
+	case EventState:
+		if v.State == nil {
+			return invalid("Payload.View.state", "is required on state")
+		}
+		if err := v.State.validate(); err != nil {
+			return err
+		}
 	case EventForked:
 		if v.ToThreadID == "" {
 			return invalid("Payload.View.toThreadId", "is required on forked")
@@ -308,6 +337,39 @@ func (v EventView) validate() error {
 	case EventInterruptRequested, EventCompacted:
 	default:
 		return invalid("Payload.View.kind", fmt.Sprintf("%q is not an event kind", v.Kind))
+	}
+	return nil
+}
+
+// validate enforces the limits of a state event: a summary is required,
+// every text is bounded and no list carries an empty entry.
+func (s StateView) validate() error {
+	if strings.TrimSpace(s.Summary) == "" {
+		return invalid("Payload.View.state.summary", "is required")
+	}
+	if utf8.RuneCountInString(s.Title) > MaxStateTitleRunes {
+		return invalid("Payload.View.state.title", fmt.Sprintf("exceeds %d characters", MaxStateTitleRunes))
+	}
+	if utf8.RuneCountInString(s.Summary) > MaxStateSummaryRunes {
+		return invalid("Payload.View.state.summary", fmt.Sprintf("exceeds %d characters", MaxStateSummaryRunes))
+	}
+	lists := []struct {
+		field string
+		items []string
+	}{{"done", s.Done}, {"pending", s.Pending}, {"decisions", s.Decisions}, {"triedFailed", s.TriedFailed}}
+	for _, list := range lists {
+		field, items := list.field, list.items
+		if len(items) > MaxStateItems {
+			return invalid("Payload.View.state."+field, fmt.Sprintf("has more than %d items", MaxStateItems))
+		}
+		for i, item := range items {
+			if strings.TrimSpace(item) == "" {
+				return invalid(fmt.Sprintf("Payload.View.state.%s[%d]", field, i), "is empty")
+			}
+			if utf8.RuneCountInString(item) > MaxStateItemRunes {
+				return invalid(fmt.Sprintf("Payload.View.state.%s[%d]", field, i), fmt.Sprintf("exceeds %d characters", MaxStateItemRunes))
+			}
+		}
 	}
 	return nil
 }

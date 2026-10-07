@@ -36,6 +36,7 @@ import (
 	entitlements "naokiagents/service/core/application/services/billing/entitlements"
 	assistantplan "naokiagents/service/core/application/services/chat/assistantplan"
 	assistantreads "naokiagents/service/core/application/services/chat/assistantreads"
+	assistantstatus "naokiagents/service/core/application/services/chat/assistantstatus"
 	assistantwrites "naokiagents/service/core/application/services/chat/assistantwrites"
 	currentorganization "naokiagents/service/core/application/services/currentorganization"
 	"naokiagents/service/core/application/services/dependencyanalyzer"
@@ -47,6 +48,7 @@ import (
 	"naokiagents/service/core/application/services/promptresolver"
 	sessionagent "naokiagents/service/core/application/services/sessionagent"
 	persistagent "naokiagents/service/core/application/services/sessions/persistagent"
+	statekeeper "naokiagents/service/core/application/services/sessions/statekeeper"
 	"naokiagents/service/core/application/services/sessions/turngate"
 	objectstorage "naokiagents/service/core/application/services/storage/objectstorage"
 	ticketmove "naokiagents/service/core/application/services/ticketmove"
@@ -245,6 +247,9 @@ type SessionsConfig struct {
 
 	PersistAgentModel       string
 	PersistAgentTimeoutMins int
+
+	// StateModel is the state keeper's model; empty → the turn's model.
+	StateModel string
 }
 
 // AgenticConfig holds agentic chat (mention-triggered turns) feature settings.
@@ -373,6 +378,13 @@ func RegisterAll(app *App, deps RegisterDeps) error {
 			return nil, err
 		}
 		return ticketrepo.NewRepository(deps.PG, currentOrg, deps.Conversations), nil
+	})
+	AddScoped(app, func(r di.Resolver) (output.WorkStatusRepository, error) {
+		currentOrg, err := di.Get[input.CurrentOrganization](r)
+		if err != nil {
+			return nil, err
+		}
+		return ticketrepo.NewWorkStatusRepository(deps.PG, currentOrg), nil
 	})
 	AddScoped(app, func(r di.Resolver) (output.AgenticThreadLeaseRepository, error) {
 		currentOrg, err := di.Get[input.CurrentOrganization](r)
@@ -547,6 +559,14 @@ func RegisterAll(app *App, deps RegisterDeps) error {
 				di.MustGet[output.TicketTrackerRepository](r),
 				di.MustGet[output.ProjectRepository](r),
 				di.MustGet[output.TicketEventRepository](r),
+				deps.Logger,
+			), nil
+		})
+		AddScoped(app, func(r di.Resolver) (interfaces.AssistantStatusService, error) {
+			return assistantstatus.NewService(
+				di.MustGet[output.WorkStatusRepository](r),
+				conversationHistory{deps.Conversations},
+				deps.Platform.Account,
 				deps.Logger,
 			), nil
 		})
@@ -1406,6 +1426,7 @@ func registerChatUseCases(app *App, deps RegisterDeps) {
 			uc.WithHelpTopics(help, deps.Logger)
 		}
 		uc.WithMemory(di.MustGet[interfaces.UserMemoryService](r), deps.Logger)
+		uc.WithStatus(di.MustGet[interfaces.AssistantStatusService](r))
 		return uc, nil
 	})
 }
@@ -1494,6 +1515,14 @@ func registerSessionUseCases(app *App, deps RegisterDeps) {
 			PersistAgent:      persistAgent,
 			UserMemory:        di.MustGet[interfaces.UserMemoryService](r),
 			SessionMemory:     di.MustGet[interfaces.SessionMemoryService](r),
+			// One cheap one-shot call after every turn, off the turn's path.
+			StateKeeper: statekeeper.NewService(statekeeper.Deps{
+				LLM:     deps.LLMRegistry.StrictRoutingClient(),
+				History: conversationHistory{deps.Conversations},
+				Tickets: di.MustGet[output.TicketRepository](r),
+				Model:   deps.Sessions.StateModel,
+				Logger:  deps.Logger,
+			}),
 		}), nil
 	})
 

@@ -182,6 +182,9 @@ func (r Runtime) PrepareHistory(ctx context.Context, accountID, model string, tk
 		return PreparedRun{}, err
 	}
 	systemPrompt := threadprompt.Apply(r.SystemPrompt(ctx, accountID, tk.OrganizationID, projectID, tk.ID), promptState)
+	// Where the session stands survives what the window lost: compaction,
+	// truncation, an undo.
+	systemPrompt += r.SessionStateBlock(ctx, tk.OrganizationID, *state.ChatThreadID)
 	historyRows = append([]output.LLMMessage{{Role: output.LLMRoleSystem, Content: systemPrompt}}, historyRows...)
 
 	return PreparedRun{

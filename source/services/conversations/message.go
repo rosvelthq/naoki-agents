@@ -185,6 +185,10 @@ const (
 	// on. The current mode is derived from the last one: there is no mode
 	// column to drift from the events.
 	EventModeChanged EventKind = "mode_changed"
+	// EventState is where a session stands after a turn, written by the
+	// platform's state keeper outside the turn. The newest one is the current
+	// state; the older ones are its history. It never reaches the provider.
+	EventState EventKind = "state"
 )
 
 // TurnStatus is how a turn ended. Interrupted means only "a user asked to
@@ -219,6 +223,31 @@ type EventView struct {
 	// a pointer because 0 is a real cut: a fork with none of the parent's rows.
 	ToThreadID string `json:"toThreadId,omitempty"` // forked
 	AtPosition *int64 `json:"atPosition,omitempty"` // forked
+	// State is the session's standing after a turn; only on state.
+	State *StateView `json:"state,omitempty"` // state
+}
+
+// Limits of a state event. They bound what the keeper may store and what a
+// turn prompt injects, so a model that ignores its instructions cannot grow
+// the row.
+const (
+	MaxStateTitleRunes   = 60
+	MaxStateSummaryRunes = 600
+	MaxStateItems        = 5
+	MaxStateItemRunes    = 140
+)
+
+// StateView is the body of a state event: plain-language standing of a
+// session, short enough to inject into every turn.
+type StateView struct {
+	// Title is the short name the session would have if nobody named it.
+	Title string `json:"title,omitempty"`
+	// Summary is what the session is about and where it is, in plain words.
+	Summary     string   `json:"summary"`
+	Done        []string `json:"done,omitempty"`
+	Pending     []string `json:"pending,omitempty"`
+	Decisions   []string `json:"decisions,omitempty"`
+	TriedFailed []string `json:"triedFailed,omitempty"`
 }
 
 // NewPayload builds a Payload from a typed view and an optional provider part.

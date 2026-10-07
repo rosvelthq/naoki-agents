@@ -262,6 +262,10 @@ func (fakeConversationHistory) List(context.Context, conversations.List) (conver
 	return conversations.Page{}, nil
 }
 
+func (fakeConversationHistory) LatestEvents(context.Context, conversations.LatestEvents) (map[string]conversations.Message, error) {
+	return nil, nil
+}
+
 func (fakeConversationHistory) ThreadState(context.Context, conversations.GetThread) (conversations.ThreadState, error) {
 	return conversations.ThreadState{}, nil
 }
@@ -288,6 +292,10 @@ func (fakeConversationHistory) RepairLLMHistory(messages []output.LLMMessage) []
 
 type windowConversationHistory struct {
 	rows []conversations.Message
+}
+
+func (windowConversationHistory) LatestEvents(context.Context, conversations.LatestEvents) (map[string]conversations.Message, error) {
+	return nil, nil
 }
 
 func (h windowConversationHistory) Tail(_ context.Context, q conversations.Tail) ([]conversations.Message, error) {

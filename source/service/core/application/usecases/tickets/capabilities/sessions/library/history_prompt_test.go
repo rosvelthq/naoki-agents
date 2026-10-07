@@ -23,8 +23,7 @@ func TestSystemPrompt_ChatAsTicketNotAssistantPM(t *testing.T) {
 		"What you may author",
 		"naoki_update_ticket with no ticket_id",
 		"Tickets outside this project are refused",
-		"naoki_create_skill",
-		"Deleting tickets, agents and skills is not yours",
+		"Deleting tickets is not yours",
 		"naoki_enable_workspace",
 		"write_file",
 		"NEVER tell the user to open http://localhost",
@@ -40,6 +39,9 @@ func TestSystemPrompt_ChatAsTicketNotAssistantPM(t *testing.T) {
 	for _, avoid := range []string{
 		"helping the user work on a project ticket",
 		"ask clarifying questions",
+		// Agent and skill tools are not on the session surface.
+		"naoki_create_agent",
+		"naoki_create_skill",
 	} {
 		if strings.Contains(p, avoid) {
 			t.Errorf("SystemPrompt must not contain assistant-PM framing %q", avoid)

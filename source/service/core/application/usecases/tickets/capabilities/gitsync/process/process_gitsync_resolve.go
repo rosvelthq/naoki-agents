@@ -16,7 +16,7 @@ import (
 	"naokiagents/service/core/ports/output"
 )
 
-const resolveSystemPrompt = `You are resolving a git merge conflict inside a Naoki GIT_SYNC_BASE job (W3809 Phase C).
+const resolveSystemPrompt = `You are resolving a git merge conflict inside a Naoki GIT_SYNC_BASE job: the ticket branch is being updated with its base branch.
 
 Rules:
 - Resolve ONLY the listed conflicted paths. Do not rewrite unrelated files.

@@ -77,7 +77,6 @@ func render(a planArgs) string {
 	for _, s := range a.Plan {
 		fmt.Fprintf(&b, "%s %s\n", marker(s.Status), strings.TrimSpace(s.Step))
 	}
-	b.WriteString("\nContinue with the in_progress step. Re-call update_plan after each step to mark it completed.")
 	return b.String()
 }
 

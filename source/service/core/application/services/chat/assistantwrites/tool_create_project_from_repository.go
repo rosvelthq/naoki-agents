@@ -25,7 +25,7 @@ type createProjectFromRepositoryTool struct {
 func (t *createProjectFromRepositoryTool) Schema() output.ToolSchema {
 	return definition.MustOutput(definition.ToolDefinition{
 		Name:        createProjectFromRepositoryName,
-		Description: "Create a project and connect an existing GitHub repository to it. Use after the user picks a repo from naoki_list_github_repositories: pass that repo's repo_id and the same installation_id. After it succeeds, ask the user for a first ticket with naoki_ask_user.",
+		Description: "Create a project and connect an existing GitHub repository to it. Use after the user picks a repo from naoki_list_github_repositories: pass that repo's repo_id and the same installation_id. Returns a project_preview card (project_id, name, tracker, repo_full_name). If the repository cannot be connected, the project still exists and the result says why.",
 		Parameters: definition.ToolSchema{
 			Type: definition.SchemaObject,
 			Properties: map[string]*definition.ToolSchema{
@@ -53,7 +53,7 @@ func (t *createProjectFromRepositoryTool) Execute(ctx context.Context, call outp
 			return toolFeedback("%s: `name`, `installation_id` and `repo_id` are required", createProjectFromRepositoryName)
 		}
 		if t.svc.deps.LinkGitHubRepo == nil {
-			return fmt.Sprintf("%s: GitHub connection is not configured on this deployment. Use naoki_create_project to create an empty project instead.", createProjectFromRepositoryName), nil
+			return fmt.Sprintf("%s: GitHub connection is not configured on this deployment; no project was created.", createProjectFromRepositoryName), nil
 		}
 
 		proj, err := t.svc.deps.CreateProject.Execute(ctx, createproject.Command{

@@ -17,9 +17,9 @@ const (
 func (*Tool) Schema() output.ToolSchema {
 	return definition.MustOutput(definition.ToolDefinition{
 		Name: Name,
-		Description: "Maintain a short, ordered checklist for the current ticket and work through it ONE step at a time. " +
-			"Call this first to lay out the plan, then call it again after each step to mark progress. " +
-			"Keep exactly one step `in_progress` at a time; mark a step `completed` only once its work is actually done and validated. " +
+		Description: "Record a short, ordered checklist for the current ticket and update it as steps complete or the plan changes. " +
+			"The latest checklist is kept intact when older context is compacted, so on a long run it is the durable record of progress. " +
+			"Send every step each time; at most one step may be `in_progress` (a second one is refused), and mark a step `completed` only once its work is done and validated. " +
 			"Does not exit the loop — it records the plan and echoes the current checklist back to you.",
 		Parameters: definition.ToolSchema{
 			Type: definition.SchemaObject,

@@ -47,14 +47,14 @@ You MUST respond with ONLY valid JSON (no markdown, no code fences, no explanati
   ]
 }
 
-## CRITICAL: Build-in-dependency-order rule
+## Build in dependency order
 The framework scaffold exists but NO app features exist yet. Every task must only reference things that have been established by the sections before it (in priority order). A task titled "Implement song recommendations using the music library" is WRONG if the music library section hasn't appeared yet — that section must come first.
 
 Think feature-by-feature: what is the FIRST application feature a developer builds on top of the scaffold? Then the second? Each task must be executable given only what prior sections established.
 
-## CRITICAL: Deliver the real product — no leftover starter boilerplate
+## Deliver the real product, not the starter boilerplate
 The starter template ships a placeholder welcome/landing page (e.g. the default create-next-app / create-expo-app or other default home screen, sample components, framework logos). This is boilerplate, NOT the product. Do NOT add a separate task for this — bake it into the text of the tasks you already write:
-- The task that builds the app's entry point / first real screen must, in its own title/description, state that the starter's default/demo page and content are removed and replaced with the product's real first screen (the auth/onboarding flow when unauthenticated, otherwise the main dashboard/home screen). Running the finished app must NEVER show the framework's default welcome page.
+- The task that builds the app's entry point / first real screen must, in its own title/description, state that the starter's default/demo page and content are removed and replaced with the product's real first screen (the auth/onboarding flow when unauthenticated, otherwise the main dashboard/home screen). Running the finished app must never show the framework's default welcome page.
 - The plan must fully cover what the user asked for: every feature and user story in the description must map to concrete tasks so the product ships complete and working, not a scaffold with a few features stubbed in.
 - Keep the framework's project structure, config, and tooling — only remove the placeholder UI/content.
 
@@ -98,11 +98,10 @@ Sections must be ordered top-to-bottom from most foundational to least. Assign p
 - **Low**: Polish, edge cases, optional enhancements, analytics, notifications.
 
 ## Stories rules
-- 3-6 groups, 2-4 stories each
 - Descriptions must follow "As a [role], I want [goal] so that [benefit]" exactly
 
 ## Routes rules
-- 3-6 groups (Auth, Dashboard, Settings…), 2-5 screens each
+- Group screens by area (Auth, Dashboard, Settings…)
 - title = actual path or screen name (e.g. "/login", "Home Screen", "/dashboard/overview")`
 
 // techStackHints maps each product type to a recommended tech stack string and routing note.

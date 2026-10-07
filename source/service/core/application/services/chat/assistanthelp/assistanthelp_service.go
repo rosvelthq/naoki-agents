@@ -130,7 +130,7 @@ func (s *Service) Tools() []agentloopsvc.Tool {
 type searchTool struct{ service *Service }
 
 func (*searchTool) Schema() output.ToolSchema {
-	return definition.MustOutput(definition.ToolDefinition{Name: SearchName, Description: "Search Rosvelt help topics. Returns up to 6 lines '[id] Title'; open one with naoki_help_read.", Parameters: definition.ToolSchema{Type: definition.SchemaObject, Properties: map[string]*definition.ToolSchema{"query": {Type: definition.SchemaString, Description: "Words to look for in Rosvelt help topics."}}, Required: []string{"query"}, AdditionalProperties: definition.Ptr(false)}})
+	return definition.MustOutput(definition.ToolDefinition{Name: SearchName, Description: "Search Rosvelt's public help topics: how Rosvelt itself works (projects, threads, previews, GitHub, MCP connections, publishing). Use it for a question about Rosvelt when the help topic directory in your instructions does not already name the right topic. Returns up to 6 lines '[id] Title'; open one with naoki_help_read. It does not search the organization's projects, tickets or threads, or the web.", Parameters: definition.ToolSchema{Type: definition.SchemaObject, Properties: map[string]*definition.ToolSchema{"query": {Type: definition.SchemaString, Description: "Words to look for in Rosvelt help topics."}}, Required: []string{"query"}, AdditionalProperties: definition.Ptr(false)}})
 }
 
 func (t *searchTool) Execute(ctx context.Context, call output.LLMToolCall) (agentlooptools.ToolOutput, error) {
@@ -162,7 +162,7 @@ func (*searchTool) ToHumanString(call output.LLMToolCall) string { return Search
 type readTool struct{ service *Service }
 
 func (*readTool) Schema() output.ToolSchema {
-	return definition.MustOutput(definition.ToolDefinition{Name: ReadName, Description: "Open one Rosvelt help topic by its id.", Parameters: definition.ToolSchema{Type: definition.SchemaObject, Properties: map[string]*definition.ToolSchema{"id": {Type: definition.SchemaString, Description: "Help topic UUID, as shown in square brackets."}}, Required: []string{"id"}, AdditionalProperties: definition.Ptr(false)}})
+	return definition.MustOutput(definition.ToolDefinition{Name: ReadName, Description: "Open one Rosvelt help topic by its id and return its title and full text. Ids come from naoki_help_search results or the help topic directory in your instructions. Only public help topics open; any other id returns \"not found\".", Parameters: definition.ToolSchema{Type: definition.SchemaObject, Properties: map[string]*definition.ToolSchema{"id": {Type: definition.SchemaString, Description: "Help topic UUID, as shown in square brackets."}}, Required: []string{"id"}, AdditionalProperties: definition.Ptr(false)}})
 }
 
 func (t *readTool) Execute(ctx context.Context, call output.LLMToolCall) (agentlooptools.ToolOutput, error) {

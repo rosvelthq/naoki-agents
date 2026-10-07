@@ -578,6 +578,8 @@ func RegisterAll(app *App, deps RegisterDeps) error {
 		return llmcapabilities.NewService(deps.PricingCatalog), nil
 	})
 
+	registerMemory(app, deps)
+
 	return nil
 }
 

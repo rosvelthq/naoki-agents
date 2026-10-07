@@ -161,10 +161,13 @@ require (
 	naokiagents/service/adapters/llmclient/openaicompat v0.0.0 // indirect
 	naokiagents/service/adapters/repositories/orgagentrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/orgdirectiverepository/postgresql v0.0.0
+	naokiagents/service/adapters/repositories/orgnoterepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/orgskillrepository/postgresql v0.0.0
+	naokiagents/service/adapters/repositories/platformnoterepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/templaterepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/ticketagentrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/ticketmemberrepository/postgresql v0.0.0
+	naokiagents/service/adapters/repositories/usernoterepository/postgresql v0.0.0
 	naokiagents/service/core/domain v0.0.0
 )
 
@@ -263,6 +266,12 @@ replace naokiagents/service/adapters/repositories/templaterepository/postgresql 
 replace naokiagents/service/adapters/repositories/orgagentrepository/postgresql => ../../adapters/repositories/orgagentrepository/postgresql
 
 replace naokiagents/service/adapters/repositories/orgdirectiverepository/postgresql => ../../adapters/repositories/orgdirectiverepository/postgresql
+
+replace naokiagents/service/adapters/repositories/orgnoterepository/postgresql => ../../adapters/repositories/orgnoterepository/postgresql
+
+replace naokiagents/service/adapters/repositories/platformnoterepository/postgresql => ../../adapters/repositories/platformnoterepository/postgresql
+
+replace naokiagents/service/adapters/repositories/usernoterepository/postgresql => ../../adapters/repositories/usernoterepository/postgresql
 
 replace naokiagents/service/adapters/repositories/orgskillrepository/postgresql => ../../adapters/repositories/orgskillrepository/postgresql
 

@@ -75,6 +75,8 @@ func Bootstrap(cfg config.Config, workerCtx context.Context) (*dependencies.Depe
 		return nil, fmt.Errorf("bootstrap: %w", err)
 	}
 
+	go composition.SeedPlatformNotes(workerCtx, deps.App, deps.Infra.Logger)
+
 	reload := func(ctx context.Context) error {
 		if err := appvarsService.Reload(ctx); err != nil {
 			return err

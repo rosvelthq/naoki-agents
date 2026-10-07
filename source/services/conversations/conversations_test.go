@@ -87,9 +87,13 @@ func TestNewMessageInvariants(t *testing.T) {
 		// A response with no user row before it opens its own turn.
 		"assistant without turn": {Type: TypeAssistant, Payload: mustPayload(t, AssistantView{Text: "resumen del job"}, nil)},
 		"turn_ended":             {Type: TypeEvent, Payload: mustPayload(t, EventView{Kind: EventTurnEnded, Status: TurnInterrupted, StopReason: "user"}, nil)},
-		"nudge":                  {Type: TypeEvent, Payload: mustPayload(t, EventView{Kind: EventNudge, Text: "keep going"}, nil)},
-		"mode_changed":           {Type: TypeEvent, Payload: mustPayload(t, EventView{Kind: EventModeChanged, Mode: "plan"}, nil)},
-		"reasoning only":         agentRow(mustPayload(t, AssistantView{}, AssistantLLM{Reasoning: "solo pienso"})),
+		"turn_ended with head": {Type: TypeEvent, Payload: mustPayload(t, EventView{Kind: EventTurnEnded, Status: TurnCompleted,
+			HeadSHA: "902c910bfeb553777a4a98bb19ac7368c323de65", Branch: "naoki/exec/t1/1"}, nil)},
+		"turn_ended head without branch": {Type: TypeEvent, Payload: mustPayload(t, EventView{Kind: EventTurnEnded, Status: TurnCompleted,
+			HeadSHA: "902c910bfeb553777a4a98bb19ac7368c323de65"}, nil)},
+		"nudge":          {Type: TypeEvent, Payload: mustPayload(t, EventView{Kind: EventNudge, Text: "keep going"}, nil)},
+		"mode_changed":   {Type: TypeEvent, Payload: mustPayload(t, EventView{Kind: EventModeChanged, Mode: "plan"}, nil)},
+		"reasoning only": agentRow(mustPayload(t, AssistantView{}, AssistantLLM{Reasoning: "solo pienso"})),
 	}
 	for name, m := range valid {
 		if err := m.Validate(); err != nil {
@@ -143,6 +147,13 @@ func TestNewMessageInvariants(t *testing.T) {
 	unknownEvent := NewMessage{Type: TypeEvent, Payload: mustPayload(t, EventView{Kind: "interrupted"}, nil)}
 	modeWithoutMode := NewMessage{Type: TypeEvent, Payload: mustPayload(t, EventView{Kind: EventModeChanged}, nil)}
 
+	turnEnded := func(sha, branch string) NewMessage {
+		return NewMessage{Type: TypeEvent, Payload: mustPayload(t,
+			EventView{Kind: EventTurnEnded, Status: TurnCompleted, HeadSHA: sha, Branch: branch}, nil)}
+	}
+	headOnNudge := NewMessage{Type: TypeEvent, Payload: mustPayload(t,
+		EventView{Kind: EventNudge, Text: "x", HeadSHA: "902c910bfeb553777a4a98bb19ac7368c323de65"}, nil)}
+
 	wrongVersion := valid["user"]
 	wrongVersion.Payload.V = 2
 
@@ -161,6 +172,12 @@ func TestNewMessageInvariants(t *testing.T) {
 		"turn_ended without status":   turnEndedNoStatus,
 		"legacy interrupted kind":     unknownEvent,
 		"mode_changed without mode":   modeWithoutMode,
+		"short head sha":              turnEnded("902c910", "main"),
+		"uppercase head sha":          turnEnded("902C910BFEB553777A4A98BB19AC7368C323DE65", "main"),
+		"non-hex head sha":            turnEnded("zzzc910bfeb553777a4a98bb19ac7368c323de65", "main"),
+		"branch without head":         turnEnded("", "main"),
+		"branch with spaces":          turnEnded("902c910bfeb553777a4a98bb19ac7368c323de65", "a b"),
+		"head on a nudge":             headOnNudge,
 		"payload version from future": wrongVersion,
 		"retired type tool_call":      {Type: "tool_call", Payload: valid["user"].Payload},
 		"retired type reasoning":      {Type: "reasoning", Payload: valid["user"].Payload},

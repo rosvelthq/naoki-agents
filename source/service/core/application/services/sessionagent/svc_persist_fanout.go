@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"time"
 
 	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/application/library/gitcloneurl"
@@ -16,39 +17,87 @@ import (
 
 const emergencyFallbackReason = "emergency fallback"
 
+// headReadTimeout bounds the HEAD read after persist: recording the commit is
+// best effort and must never hold the turn open.
+const headReadTimeout = 30 * time.Second
+
+// persistReport is what persistFanout hands back to RunTurn: the note for the
+// final message and the commit the turn ended on (empty when unknown).
+type persistReport struct {
+	Note    string
+	HeadSHA string
+	Branch  string
+}
+
 // persistFanout runs one persist sub-agent loop per active workspace after the
 // principal turn. No persist_* SSE — outcomes become optional final-message notes.
-func (s *service) persistFanout(ctx context.Context, req interfaces.SessionAgentTurnRequest) string {
+func (s *service) persistFanout(ctx context.Context, req interfaces.SessionAgentTurnRequest) persistReport {
 	if s.envs == nil || s.ecosystems == nil || req.Ticket == nil {
-		return ""
+		return persistReport{}
 	}
 	// Resolve through the host rather than asking a fake ecosystem for its pods.
 	// The resolver re-reads on every call, so a workspace enabled earlier in this
 	// turn is visible here.
 	host := agentlooptools.NewHost(s.ecosystems, sessionworkspace.NewGroup(req.Ticket.ID, s.envs))
 	envs := make(map[string]unit.Executor)
+	var names []string
 	for _, name := range host.WorkspaceNames() {
 		if env, ok := host.ResolveWorkspace(name); ok {
 			envs[name] = env
+			names = append(names, name)
 		}
 	}
 	if len(envs) == 0 {
-		return ""
+		return persistReport{}
 	}
+	var outcomes []workspacePersistOutcome
+	var note string
 	if s.persistAgent == nil {
 		ticketID := ""
 		if req.Ticket != nil {
 			ticketID = req.Ticket.ID
 		}
-		return persistOutcomeNote(s.emergencyPersistAll(ctx, envs, ticketID))
+		outcomes = s.emergencyPersistAll(ctx, envs, ticketID)
+		note = persistOutcomeNote(outcomes)
+	} else {
+		model := strings.TrimSpace(req.Model)
+		var notes []string
+		for name, env := range envs {
+			o := s.persistOne(ctx, name, env, model, req)
+			outcomes = append(outcomes, o)
+			notes = append(notes, persistOneNote(o))
+		}
+		note = strings.Join(filterEmpty(notes), "\n")
 	}
+	report := persistReport{Note: note}
+	report.HeadSHA, report.Branch = turnHead(ctx, names[0], envs[names[0]], outcomes)
+	return report
+}
 
-	model := strings.TrimSpace(req.Model)
-	var notes []string
-	for name, env := range envs {
-		notes = append(notes, persistOneNote(s.persistOne(ctx, name, env, model, req)))
+// turnHead is the commit the turn ended on, for its turn_ended row. Only the
+// primary workspace counts — the first by name (the host's names are sorted) —
+// because a turn_ended row holds one point; multi-repo sessions record that
+// repo alone. A commit the persist just made is used as-is; otherwise (nothing
+// to persist, rejected, failed) HEAD is read from the workspace, which still
+// names the last persisted commit. Any failure yields empty values: recording
+// the point is best effort and never fails the turn.
+func turnHead(ctx context.Context, name string, env unit.Executor, outcomes []workspacePersistOutcome) (sha, branch string) {
+	for _, o := range outcomes {
+		if o.Name == name && o.Action == "committed" && gitpersist.IsCommitSHA(o.CommitSHA) && o.Branch != "" {
+			return o.CommitSHA, o.Branch
+		}
 	}
-	return strings.Join(filterEmpty(notes), "\n")
+	if env == nil {
+		return "", ""
+	}
+	readCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), headReadTimeout)
+	defer cancel()
+	sha, branch, err := gitpersist.Head(readCtx, env)
+	if err != nil {
+		slog.Warn("session turn head unavailable", "workspace", name, "err", err)
+		return "", ""
+	}
+	return sha, branch
 }
 
 func (s *service) persistOne(ctx context.Context, name string, env unit.Executor, model string, req interfaces.SessionAgentTurnRequest) workspacePersistOutcome {

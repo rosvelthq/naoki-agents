@@ -76,11 +76,30 @@ func ShouldStop(ctx context.Context, history interfaces.ConversationHistory, org
 	return state.LastInterruptPosition > after, nil
 }
 
+// Head is the commit a session turn ended on (see EventView.HeadSHA). The
+// zero value records no commit: turns without a workspace, or a failed read.
+type Head struct {
+	SHA    string
+	Branch string
+}
+
 func End(ctx context.Context, history interfaces.ConversationHistory, orgID, threadID string, marker Marker, status conversations.TurnStatus, stopReason string) (conversations.Message, error) {
+	return EndAt(ctx, history, orgID, threadID, marker, status, stopReason, Head{})
+}
+
+// EndAt is End for a turn that knows the commit its workspace ended on. A
+// head without a sha drops the branch too: the row only carries a point it
+// can restore.
+func EndAt(ctx context.Context, history interfaces.ConversationHistory, orgID, threadID string, marker Marker, status conversations.TurnStatus, stopReason string, head Head) (conversations.Message, error) {
+	if head.SHA == "" {
+		head.Branch = ""
+	}
 	payload, err := conversations.NewPayload(conversations.EventView{
 		Kind:       conversations.EventTurnEnded,
 		Status:     status,
 		StopReason: stopReason,
+		HeadSHA:    head.SHA,
+		Branch:     head.Branch,
 	}, nil)
 	if err != nil {
 		return conversations.Message{}, err

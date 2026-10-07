@@ -112,7 +112,8 @@ func TestListMessages_DTOShape(t *testing.T) {
 	answered := e.conv.add(conversations.Message{Type: conversations.TypeToolResult, ToolCallID: strp("c3"), AccountID: strp("a-9"),
 		Payload: payload(t, conversations.ToolResultView{Preview: "yes", AnsweredBy: "a-9"}, nil)})
 	event := e.conv.add(conversations.Message{Type: conversations.TypeEvent, TurnID: &user.ID,
-		Payload: payload(t, conversations.EventView{Kind: conversations.EventTurnEnded, Status: conversations.TurnCompleted}, nil)})
+		Payload: payload(t, conversations.EventView{Kind: conversations.EventTurnEnded, Status: conversations.TurnCompleted,
+			HeadSHA: "902c910bfeb553777a4a98bb19ac7368c323de65", Branch: "naoki/exec/t1/1"}, nil)})
 
 	rec, out := e.messages(t, "")
 	if rec.Code != http.StatusOK {
@@ -173,6 +174,17 @@ func TestListMessages_DTOShape(t *testing.T) {
 	var av conversations.AssistantView
 	if err := json.Unmarshal(byID[asst.ID].View, &av); err != nil || len(av.Calls) != 1 || av.Calls[0].Preview != "runs tests" {
 		t.Fatalf("assistant view = %s", byID[asst.ID].View)
+	}
+	// The commit a turn ended on reaches the app as view.headSha/view.branch,
+	// the point "undo to before the next message" restores.
+	var ended struct {
+		Kind    string `json:"kind"`
+		HeadSHA string `json:"headSha"`
+		Branch  string `json:"branch"`
+	}
+	if err := json.Unmarshal(byID[event.ID].View, &ended); err != nil || ended.Kind != "turn_ended" ||
+		ended.HeadSHA != "902c910bfeb553777a4a98bb19ac7368c323de65" || ended.Branch != "naoki/exec/t1/1" {
+		t.Fatalf("turn_ended view = %s (%v)", byID[event.ID].View, err)
 	}
 }
 

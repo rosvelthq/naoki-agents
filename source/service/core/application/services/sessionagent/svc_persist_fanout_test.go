@@ -98,8 +98,8 @@ func TestPersistFanout_NilAgentUsesEmergencyPath(t *testing.T) {
 	got := svc.persistFanout(context.Background(), interfaces.SessionAgentTurnRequest{
 		Ticket: &ticket.Ticket{ID: "t1"},
 	})
-	if got != "" {
-		t.Fatalf("got %q", got)
+	if got != (persistReport{}) {
+		t.Fatalf("got %+v", got)
 	}
 }
 
@@ -121,4 +121,67 @@ func (*noopEnv) Ref() string       { return "noop" }
 func (*noopEnv) Disconnect() error { return nil }
 func (*noopEnv) Exec(context.Context, []string, string) (unit.Result, error) {
 	return unit.Result{}, nil
+}
+
+// headEnv answers rev-parse with a fixed head and counts the reads.
+type headEnv struct {
+	out   unit.Result
+	err   error
+	reads int
+}
+
+func (e *headEnv) Exec(_ context.Context, argv []string, _ string) (unit.Result, error) {
+	if strings.Join(argv, " ") != "git -C /workspace rev-parse HEAD --abbrev-ref HEAD" {
+		return unit.Result{ExitCode: 1, Stderr: "unexpected"}, nil
+	}
+	e.reads++
+	return e.out, e.err
+}
+
+func TestTurnHead(t *testing.T) {
+	const persisted = "902c910bfeb553777a4a98bb19ac7368c323de65"
+	const live = "871cb169a1b2c3d4e5f60718293a4b5c6d7e8f90"
+	liveHead := unit.Result{Stdout: live + "\nnaoki/exec/t1/1\n"}
+
+	t.Run("commit from persist is used without reading", func(t *testing.T) {
+		env := &headEnv{out: liveHead}
+		sha, branch := turnHead(context.Background(), "app", env, []workspacePersistOutcome{
+			{Name: "api", Action: "committed", CommitSHA: live, Branch: "other"},
+			{Name: "app", Action: "committed", CommitSHA: persisted, Branch: "naoki/exec/t1/1"},
+		})
+		if sha != persisted || branch != "naoki/exec/t1/1" || env.reads != 0 {
+			t.Fatalf("got (%q, %q) reads=%d", sha, branch, env.reads)
+		}
+	})
+	t.Run("nothing persisted reads HEAD", func(t *testing.T) {
+		env := &headEnv{out: liveHead}
+		sha, branch := turnHead(context.Background(), "app", env, []workspacePersistOutcome{{Name: "app", Action: "skipped"}})
+		if sha != live || branch != "naoki/exec/t1/1" || env.reads != 1 {
+			t.Fatalf("got (%q, %q) reads=%d", sha, branch, env.reads)
+		}
+	})
+	t.Run("short sha from persist falls back to HEAD", func(t *testing.T) {
+		env := &headEnv{out: liveHead}
+		sha, _ := turnHead(context.Background(), "app", env, []workspacePersistOutcome{
+			{Name: "app", Action: "committed", CommitSHA: "902c910", Branch: "naoki/exec/t1/1"},
+		})
+		if sha != live || env.reads != 1 {
+			t.Fatalf("got %q reads=%d", sha, env.reads)
+		}
+	})
+	t.Run("read failure leaves it empty", func(t *testing.T) {
+		for _, env := range []*headEnv{
+			{out: unit.Result{ExitCode: 128, Stderr: "not a git repository"}},
+			{err: context.DeadlineExceeded},
+		} {
+			if sha, branch := turnHead(context.Background(), "app", env, nil); sha != "" || branch != "" {
+				t.Fatalf("got (%q, %q)", sha, branch)
+			}
+		}
+	})
+	t.Run("no executor leaves it empty", func(t *testing.T) {
+		if sha, branch := turnHead(context.Background(), "app", nil, nil); sha != "" || branch != "" {
+			t.Fatalf("got (%q, %q)", sha, branch)
+		}
+	})
 }

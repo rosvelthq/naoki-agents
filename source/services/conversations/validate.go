@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"strings"
 )
 
 // Every command and query validates itself. The service calls Validate first;
@@ -268,12 +269,18 @@ func (m NewMessage) Validate() error {
 }
 
 func (v EventView) validate() error {
+	if v.Kind != EventTurnEnded && (v.HeadSHA != "" || v.Branch != "") {
+		return invalid("Payload.View.headSha", fmt.Sprintf("headSha and branch belong to turn_ended, not %s", v.Kind))
+	}
 	switch v.Kind {
 	case EventTurnEnded:
 		switch v.Status {
 		case TurnCompleted, TurnInterrupted, TurnFailed:
 		default:
 			return invalid("Payload.View.status", fmt.Sprintf("%q is not a turn status", v.Status))
+		}
+		if err := validateTurnHead(v.HeadSHA, v.Branch); err != nil {
+			return err
 		}
 	case EventNudge, EventNotice:
 		if v.Text == "" {
@@ -292,6 +299,41 @@ func (v EventView) validate() error {
 		return invalid("Payload.View.kind", fmt.Sprintf("%q is not an event kind", v.Kind))
 	}
 	return nil
+}
+
+// maxBranchLen bounds the branch name a turn_ended row carries; git refs
+// have no hard limit, but a longer name is not one the platform creates.
+const maxBranchLen = 255
+
+// validateTurnHead checks the optional commit a turn ended on: absent is
+// valid (older rows, sessions without a workspace), present must be a full
+// lowercase SHA-1, and a branch only makes sense next to it.
+func validateTurnHead(sha, branch string) error {
+	if sha == "" {
+		if branch != "" {
+			return invalid("Payload.View.branch", "requires headSha")
+		}
+		return nil
+	}
+	if !isCommitSHA(sha) {
+		return invalid("Payload.View.headSha", fmt.Sprintf("%q is not a 40-hex commit sha", sha))
+	}
+	if len(branch) > maxBranchLen || strings.ContainsAny(branch, " \t\r\n") {
+		return invalid("Payload.View.branch", "is not a branch name")
+	}
+	return nil
+}
+
+func isCommitSHA(s string) bool {
+	if len(s) != 40 {
+		return false
+	}
+	for _, c := range s {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 func (p Payload) validate() error {

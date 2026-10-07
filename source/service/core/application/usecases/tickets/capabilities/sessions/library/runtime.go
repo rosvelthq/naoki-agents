@@ -432,13 +432,13 @@ func (r Runtime) RunSessionTurn(ctx context.Context, in TurnInput, leaseID strin
 				emitInboundInjected(emit, prepared.PreclaimedInbound)
 			}
 		}
-		stopReason, err := r.runOneAgentTurn(ctx, in, &prepared, marker, emit)
+		stopReason, head, err := r.runOneAgentTurn(ctx, in, &prepared, marker, emit)
 		if err != nil {
 			emit(ErrorStreamEvent(err))
-			r.finishTurn(context.WithoutCancel(ctx), prepared, marker, stopReason, true, emit)
+			r.finishTurn(context.WithoutCancel(ctx), prepared, marker, stopReason, head, true, emit)
 			return
 		}
-		r.finishTurn(context.WithoutCancel(ctx), prepared, marker, stopReason, false, emit)
+		r.finishTurn(context.WithoutCancel(ctx), prepared, marker, stopReason, head, false, emit)
 		if stopReason == "AWAITING_USER" || stopReason == "CANCELLED" || stopReason == "INTERRUPTED" {
 			// Interrupt / HITL: leave after_turn pending for the user to edit or resume.
 			return
@@ -495,15 +495,15 @@ func (r Runtime) runOneAgentTurn(
 	prepared *PreparedRun,
 	marker threadturn.Marker,
 	emit func(StreamEvent),
-) (stopReason string, err error) {
+) (stopReason string, head threadturn.Head, err error) {
 	claimed, claimErr := r.SessionState.ClaimInboundPending(ctx, in.TicketID, ticket.SessionInboundNextIteration)
 	if claimErr != nil {
-		return "", fmt.Errorf("consume pre-turn next_iteration inbound: %w", claimErr)
+		return "", threadturn.Head{}, fmt.Errorf("consume pre-turn next_iteration inbound: %w", claimErr)
 	}
 	if len(claimed) > 0 {
 		injected, promErr := promoteClaimedInbound(ctx, r.Tickets, r.Conversations, r.Broadcast, in.TicketID, claimed, r.Attachments, prepared.Model)
 		if promErr != nil {
-			return "", promErr
+			return "", threadturn.Head{}, promErr
 		}
 		emitInboundInjected(emit, claimed)
 		prepared.History = append(prepared.History, injected...)
@@ -738,6 +738,10 @@ func (r Runtime) runOneAgentTurn(
 		},
 	})
 	agentErr := err
+	// The commit the workspace ended on, read after the turn's persist; it is
+	// recorded even when sealing the journal failed below — it is still where
+	// the branch is.
+	head = threadturn.Head{SHA: result.HeadSHA, Branch: result.Branch}
 	if result.StopReason == "AWAITING_USER" {
 		if open := journal.TakeOpenAssistant(); len(open) > 0 {
 			if sealErr := flushJournal(open); sealErr != nil && err == nil {
@@ -751,13 +755,13 @@ func (r Runtime) runOneAgentTurn(
 	}
 	if err != nil {
 		if agentErr != nil {
-			return "PROVIDER_ERROR", err
+			return "PROVIDER_ERROR", head, err
 		}
-		return "PERSISTENCE_ERROR", err
+		return "PERSISTENCE_ERROR", head, err
 	}
 
 	if err := r.SessionState.IncrementTurnCount(context.Background(), in.TicketID); err != nil {
-		return "PERSISTENCE_ERROR", fmt.Errorf("increment turn count: %w", err)
+		return "PERSISTENCE_ERROR", head, fmt.Errorf("increment turn count: %w", err)
 	}
 	prepared.TurnCount++
 
@@ -778,7 +782,7 @@ func (r Runtime) runOneAgentTurn(
 			PlateCreditsScaled: result.PlateCreditsScaled,
 		},
 	})
-	return result.StopReason, nil
+	return result.StopReason, head, nil
 }
 
 func emitCommitted(emit func(StreamEvent), row conversations.Message) {
@@ -794,11 +798,12 @@ func (r Runtime) finishTurn(
 	prepared PreparedRun,
 	marker threadturn.Marker,
 	stopReason string,
+	head threadturn.Head,
 	failed bool,
 	emit func(StreamEvent),
 ) {
 	status := threadturn.Status(stopReason, failed)
-	row, err := threadturn.End(ctx, r.Conversations, prepared.OrgID, prepared.ChatThreadID, marker, status, stopReason)
+	row, err := threadturn.EndAt(ctx, r.Conversations, prepared.OrgID, prepared.ChatThreadID, marker, status, stopReason, head)
 	if err != nil {
 		emit(ErrorStreamEvent(err))
 		return

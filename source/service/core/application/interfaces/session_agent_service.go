@@ -59,4 +59,9 @@ type SessionAgentTurnResult struct {
 	CreditsScaleFactor int64
 	PlateTokensUsed    int
 	PlateCreditsScaled int64
+	// HeadSHA and Branch are the commit the primary workspace was at after
+	// the turn's persist (see sessionagent.persistFanout). Empty when the
+	// session has no workspace or the head could not be read.
+	HeadSHA string
+	Branch  string
 }

@@ -202,10 +202,17 @@ type EventView struct {
 	Kind       EventKind  `json:"kind"`
 	Status     TurnStatus `json:"status,omitempty"`     // turn_ended
 	StopReason string     `json:"stopReason,omitempty"` // turn_ended
-	Text       string     `json:"text,omitempty"`       // nudge, notice
-	FromAgent  string     `json:"fromAgent,omitempty"`  // agent_switched
-	ToAgent    string     `json:"toAgent,omitempty"`    // agent_switched
-	Mode       string     `json:"mode,omitempty"`       // mode_changed
+	// HeadSHA is the commit (40 hex) the session branch was at when the turn
+	// ended, after its changes were persisted: the point "undo to before the
+	// next message" restores. Empty on turns without a workspace, on rows
+	// written before it existed, and when reading the head failed.
+	HeadSHA string `json:"headSha,omitempty"` // turn_ended
+	// Branch is the branch HeadSHA was read on; only set with HeadSHA.
+	Branch    string `json:"branch,omitempty"`    // turn_ended
+	Text      string `json:"text,omitempty"`      // nudge, notice
+	FromAgent string `json:"fromAgent,omitempty"` // agent_switched
+	ToAgent   string `json:"toAgent,omitempty"`   // agent_switched
+	Mode      string `json:"mode,omitempty"`      // mode_changed
 }
 
 // NewPayload builds a Payload from a typed view and an optional provider part.

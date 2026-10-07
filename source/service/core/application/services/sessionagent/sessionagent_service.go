@@ -216,8 +216,9 @@ func (s *service) RunTurn(ctx context.Context, req interfaces.SessionAgentTurnRe
 		return interfaces.SessionAgentTurnResult{}, err
 	}
 	final := result.FinalMessage
-	if note := s.persistFanout(ctx, req); note != "" {
-		final = appendPersistNote(final, note)
+	persisted := s.persistFanout(ctx, req)
+	if persisted.Note != "" {
+		final = appendPersistNote(final, persisted.Note)
 	}
 	if note := s.ensureTicketPRs(ctx, req); note != "" {
 		final = appendPersistNote(final, note)
@@ -230,6 +231,8 @@ func (s *service) RunTurn(ctx context.Context, req interfaces.SessionAgentTurnRe
 		CreditsScaleFactor: result.CreditsScaleFactor,
 		PlateTokensUsed:    result.PlateTokensUsed,
 		PlateCreditsScaled: result.PlateCreditsScaled,
+		HeadSHA:            persisted.HeadSHA,
+		Branch:             persisted.Branch,
 	}, nil
 }
 

@@ -161,12 +161,17 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state, work
 	// exist is that service and not the driver under it. They are built from the
 	// same value, so which deployments get a proxy does not change.
 	if d.Infra.Ecosystem != nil && d.Infra.EnvironmentProxy == nil {
+		toolsOrigins, err := previewToolsOrigins()
+		if err != nil {
+			return fmt.Errorf("environment proxy: %w", err)
+		}
 		proxy, err := environmenthandlers.NewProxy(
 			environmenthandlers.ProxyConfig{
 				EnvironmentDomain:     cfg.Application.EnvironmentDomain,
 				PublicBaseURL:         cfg.Application.BaseURL,
 				SecureCookies:         cfg.Application.EnvironmentSecureCookies,
 				AllowedSessionOrigins: envshared.SessionCORSOriginsFromBaseURL(cfg.Application.BaseURL, sessionCORSExtraOrigins()...),
+				PreviewToolsOrigins:   toolsOrigins,
 			},
 			d.App.Container(),
 			d.Infra.EnvironmentRoutingReader,

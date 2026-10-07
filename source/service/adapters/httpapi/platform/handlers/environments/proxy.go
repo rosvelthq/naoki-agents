@@ -18,6 +18,7 @@ import (
 	"naokiagents/service/core/ports/output"
 	"naokiagents/service/infrastructure/di"
 	"naokiagents/services/ecosystem"
+	"naokiagents/services/previewagent"
 )
 
 // ecosystems is what proxying needs of the Ecosystems service: where a unit's port
@@ -39,6 +40,9 @@ type ProxyConfig struct {
 	PublicBaseURL         string
 	SecureCookies         bool // CHIPS: Secure + SameSite=None + Partitioned (HTTPS iframe)
 	AllowedSessionOrigins []string
+	// PreviewToolsOrigins are extra app origins (beyond AllowedSessionOrigins)
+	// the preview agent accepts postMessage from. Validated at bootstrap.
+	PreviewToolsOrigins []string
 }
 
 // Proxy routes {routeID}.naoki.<domain> to containers on the environment network.
@@ -49,6 +53,7 @@ type Proxy struct {
 	env           ecosystems
 	authProvider  output.AuthProvider
 	sessionTokens *envshared.SessionTokenSigner
+	agent         *previewagent.Agent
 }
 
 func NewProxy(
@@ -63,6 +68,10 @@ func NewProxy(
 	if err != nil {
 		return nil, err
 	}
+	agent, err := previewagent.New(previewagent.MergeOrigins(cfg.AllowedSessionOrigins, cfg.PreviewToolsOrigins))
+	if err != nil {
+		return nil, err
+	}
 	return &Proxy{
 		cfg:           cfg,
 		container:     container,
@@ -70,6 +79,7 @@ func NewProxy(
 		env:           env,
 		authProvider:  authProvider,
 		sessionTokens: signer,
+		agent:         agent,
 	}, nil
 }
 
@@ -111,6 +121,14 @@ func (p *Proxy) Wrap(next http.Handler) http.Handler {
 				return
 			}
 			p.handleSession(w, r, row)
+			return
+		}
+		// The agent script is the platform's, never the upstream's: answered here,
+		// before the sibling-origin passthrough, and only with a session cookie.
+		if r.URL.Path == previewagent.ScriptPath {
+			p.withEnvironmentAuth(w, r, row.ID, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				p.serveAgentScript(w, r, row)
+			}))
 			return
 		}
 		// Browser XHR between sibling hosts (SPA → API/IdP) sends CORS preflight
@@ -220,10 +238,11 @@ func (p *Proxy) setEnvironmentHostAccessCookie(w http.ResponseWriter, token stri
 	WriteEnvironmentHostAccessCookie(w, token, p.cfg.SecureCookies)
 }
 
-func (p *Proxy) mintEnvironmentSessionCookie(w http.ResponseWriter, accountID, environmentID string) error {
+func (p *Proxy) mintEnvironmentSessionCookie(w http.ResponseWriter, accountID, environmentID string, previewTools bool) error {
 	tok, err := p.sessionTokens.Mint(envshared.SessionTokenClaims{
 		AccountID:     accountID,
 		EnvironmentID: environmentID,
+		PreviewTools:  previewTools,
 	})
 	if err != nil {
 		return err
@@ -232,19 +251,19 @@ func (p *Proxy) mintEnvironmentSessionCookie(w http.ResponseWriter, accountID, e
 	return nil
 }
 
-func (p *Proxy) environmentAccountFromCookie(r *http.Request, environmentID string) (*auth.Account, bool) {
+func (p *Proxy) environmentSessionFromRequest(r *http.Request, environmentID string) (envshared.SessionTokenClaims, bool) {
 	tok := environmentSessionFromCookie(r)
 	if tok == "" {
-		return nil, false
+		return envshared.SessionTokenClaims{}, false
 	}
 	claims, err := p.sessionTokens.Verify(tok)
 	if err != nil {
-		return nil, false
+		return envshared.SessionTokenClaims{}, false
 	}
 	if claims.EnvironmentID != environmentID {
-		return nil, false
+		return envshared.SessionTokenClaims{}, false
 	}
-	return &auth.Account{ID: claims.AccountID}, true
+	return claims, true
 }
 
 func (p *Proxy) withEnvironmentAuth(w http.ResponseWriter, r *http.Request, environmentID string, next http.Handler) {
@@ -253,8 +272,9 @@ func (p *Proxy) withEnvironmentAuth(w http.ResponseWriter, r *http.Request, envi
 		return
 	}
 
-	if acct, ok := p.environmentAccountFromCookie(r, environmentID); ok {
-		ctx := authctx.WithAccount(r.Context(), acct)
+	if claims, ok := p.environmentSessionFromRequest(r, environmentID); ok {
+		ctx := authctx.WithAccount(r.Context(), &auth.Account{ID: claims.AccountID})
+		ctx = withPreviewTools(ctx, claims.PreviewTools)
 		next.ServeHTTP(w, r.WithContext(ctx))
 		return
 	}
@@ -300,7 +320,10 @@ func (p *Proxy) handleSession(w http.ResponseWriter, r *http.Request, row *envir
 		return
 	}
 
-	if err := p.mintEnvironmentSessionCookie(w, acct.ID, row.ID); err != nil {
+	// tools=1 is the client's preview-tools opt-in (web previews only); it is
+	// signed into the cookie so the previewed app cannot turn it on itself.
+	previewTools := strings.TrimSpace(r.FormValue("tools")) == "1"
+	if err := p.mintEnvironmentSessionCookie(w, acct.ID, row.ID, previewTools); err != nil {
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
@@ -311,7 +334,7 @@ func (p *Proxy) handleSession(w http.ResponseWriter, r *http.Request, row *envir
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(renderBootstrapSiblingsHTML(siblingURLs, token, then)))
+		_, _ = w.Write([]byte(renderBootstrapSiblingsHTML(siblingURLs, token, then, previewTools)))
 		return
 	}
 	if redirect != "" && strings.HasPrefix(redirect, "/") && !strings.HasPrefix(redirect, "//") {

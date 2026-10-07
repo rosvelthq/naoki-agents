@@ -12,7 +12,8 @@ import (
 // renderOpenEnvironmentHTML posts only to the entry host. Session handler then
 // returns sibling-bootstrap HTML so iframe POSTs run with top-level = entry host
 // (correct CHIPS partition for both Open-in-tab and workbench iframe).
-func renderOpenEnvironmentHTML(entrySessionURL, accessToken, redirect string) string {
+// previewTools carries the /open tools=1 opt-in to the session mint.
+func renderOpenEnvironmentHTML(entrySessionURL, accessToken, redirect string, previewTools bool) string {
 	if redirect == "" {
 		redirect = "/"
 	}
@@ -27,7 +28,7 @@ func renderOpenEnvironmentHTML(entrySessionURL, accessToken, redirect string) st
 	fmt.Fprintf(&b, `<form id="naoki_entry" method="POST" action="%s">
 <input type="hidden" name="access_token" value="%s">
 <input type="hidden" name="redirect" value="%s">
-</form>
+%s</form>
 <script>
 document.getElementById('naoki_entry').submit();
 </script>
@@ -36,6 +37,7 @@ document.getElementById('naoki_entry').submit();
 		html.EscapeString(entrySessionURL),
 		html.EscapeString(accessToken),
 		html.EscapeString(bootstrap),
+		previewToolsInput(previewTools),
 	)
 	return b.String()
 }
@@ -50,7 +52,7 @@ func envBootstrapSiblingsRedirect(then string) string {
 
 // renderBootstrapSiblingsHTML mints sibling host cookies via hidden iframe POSTs
 // while the browser top-level document is already on the entry host.
-func renderBootstrapSiblingsHTML(siblingSessionURLs []string, accessToken, then string) string {
+func renderBootstrapSiblingsHTML(siblingSessionURLs []string, accessToken, then string, previewTools bool) string {
 	if then == "" {
 		then = "/"
 	}
@@ -69,8 +71,8 @@ func renderBootstrapSiblingsHTML(siblingSessionURLs []string, accessToken, then 
 		fmt.Fprintf(&b, `<iframe name="%s" style="display:none"></iframe>
 <form id="%s" target="%s" method="POST" action="%s">
 <input type="hidden" name="access_token" value="%s">
-</form>
-`, name, name, name, html.EscapeString(u), html.EscapeString(accessToken))
+%s</form>
+`, name, name, name, html.EscapeString(u), html.EscapeString(accessToken), previewToolsInput(previewTools))
 	}
 	fmt.Fprintf(&b, `<script>
 (function () {
@@ -105,6 +107,13 @@ func renderBootstrapSiblingsHTML(siblingSessionURLs []string, accessToken, then 
 </body>
 </html>`, then)
 	return b.String()
+}
+
+func previewToolsInput(on bool) string {
+	if !on {
+		return ""
+	}
+	return `<input type="hidden" name="tools" value="1">` + "\n"
 }
 
 func bootstrapThenPath(redirect string) (string, bool) {

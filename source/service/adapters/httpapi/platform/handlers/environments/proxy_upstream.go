@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"naokiagents/service/core/domain/environment"
+	"naokiagents/services/previewagent"
 )
 
 type browserOriginCtxKey struct{}
@@ -104,6 +105,7 @@ func (p *Proxy) proxyUpstream(
 
 	browserOrigin := strings.TrimSpace(r.Header.Get("Origin"))
 	r = r.WithContext(withBrowserOrigin(r.Context(), browserOrigin))
+	injectAgent := injectsPreviewAgent(r)
 
 	proxy := &httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
@@ -112,6 +114,9 @@ func (p *Proxy) proxyUpstream(
 			out.URL.Host = u.Host
 			out.URL.RawQuery = stripAccessTokenQuery(out.URL.RawQuery)
 			applyEdgeForwardHeaders(pr.In, out)
+			if injectAgent {
+				previewagent.PrepareUpstreamRequest(out)
+			}
 		},
 		ModifyResponse: func(res *http.Response) error {
 			_ = stripEnvironmentFrameHeaders(res)
@@ -131,6 +136,9 @@ func (p *Proxy) proxyUpstream(
 				res.Header.Set("Access-Control-Allow-Origin", origin)
 				res.Header.Set("Access-Control-Allow-Credentials", "true")
 				res.Header.Set("Vary", "Origin")
+			}
+			if injectAgent {
+				p.agent.InjectResponse(res)
 			}
 			return nil
 		},

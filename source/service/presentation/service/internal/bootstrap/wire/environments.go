@@ -13,6 +13,7 @@ import (
 	imagebuilderecs "naokiagents/service/adapters/imagebuilder/ecs"
 	imagebuilderlocal "naokiagents/service/adapters/imagebuilder/localregistry"
 	imagebuildermicrovm "naokiagents/service/adapters/imagebuilder/microvm"
+	envshared "naokiagents/service/core/application/library/environments"
 	"naokiagents/service/core/ports/output"
 	dockerruntime "naokiagents/services/ecosystem/docker"
 )
@@ -174,6 +175,19 @@ func sessionCORSExtraOrigins() []string {
 		}
 	}
 	return out
+}
+
+// previewToolsOrigins reads INTERNAL__ENVIRONMENT__PREVIEW_TOOLS_ORIGINS: extra
+// app origins (comma-separated, https except localhost) the preview agent
+// accepts postMessage from, on top of the session CORS origins. An invalid
+// entry fails bootstrap instead of being dropped silently.
+func previewToolsOrigins() ([]string, error) {
+	raw := env.GetString("INTERNAL:ENVIRONMENT:PREVIEW_TOOLS_ORIGINS").Default("")
+	origins, err := envshared.ParsePreviewToolsOrigins(raw)
+	if err != nil {
+		return nil, fmt.Errorf("INTERNAL__ENVIRONMENT__PREVIEW_TOOLS_ORIGINS: %w", err)
+	}
+	return origins, nil
 }
 
 func usingLocalRegistry(impl string) bool {

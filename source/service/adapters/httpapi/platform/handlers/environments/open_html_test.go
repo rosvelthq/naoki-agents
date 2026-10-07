@@ -10,6 +10,7 @@ func TestRenderBootstrapSiblingsHTML_waitsForIframeLoad(t *testing.T) {
 		[]string{"https://sib.naoki.localhost:8080/_naoki/session"},
 		"tok",
 		"/app",
+		false,
 	)
 	if !strings.Contains(html, "addEventListener('load'") {
 		t.Fatal("expected iframe load handshake")
@@ -26,8 +27,25 @@ func TestRenderBootstrapSiblingsHTML_waitsForIframeLoad(t *testing.T) {
 }
 
 func TestRenderBootstrapSiblingsHTML_noSiblingsNavigatesImmediately(t *testing.T) {
-	html := renderBootstrapSiblingsHTML(nil, "tok", "/app")
+	html := renderBootstrapSiblingsHTML(nil, "tok", "/app", false)
 	if !strings.Contains(html, "if (left === 0) { finish(); return; }") {
 		t.Fatal("expected immediate finish when no siblings")
+	}
+}
+
+func TestRenderOpenAndSiblingsHTML_carryToolsOptIn(t *testing.T) {
+	const input = `name="tools" value="1"`
+	if strings.Contains(renderOpenEnvironmentHTML("https://e/_naoki/session", "tok", "/", false), input) {
+		t.Fatal("open HTML without opt-in must not post tools")
+	}
+	if !strings.Contains(renderOpenEnvironmentHTML("https://e/_naoki/session", "tok", "/", true), input) {
+		t.Fatal("open HTML with opt-in must post tools=1 to the entry session")
+	}
+	sibs := []string{"https://a/_naoki/session", "https://b/_naoki/session"}
+	if strings.Contains(renderBootstrapSiblingsHTML(sibs, "tok", "/", false), input) {
+		t.Fatal("sibling forms without opt-in must not post tools")
+	}
+	if got := strings.Count(renderBootstrapSiblingsHTML(sibs, "tok", "/", true), input); got != len(sibs) {
+		t.Fatalf("sibling forms carrying tools = %d, want %d", got, len(sibs))
 	}
 }

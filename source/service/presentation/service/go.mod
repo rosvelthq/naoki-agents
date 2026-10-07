@@ -116,6 +116,7 @@ require (
 	golang.org/x/oauth2 v0.35.0 // indirect
 	naokiagents/service/adapters/repositories/conversationsbridge v0.0.0 // indirect
 	naokiagents/service/infrastructure/retry v0.0.0 // indirect
+	naokiagents/services/previewagent v0.0.0 // indirect
 )
 
 require (
@@ -261,6 +262,7 @@ replace (
 	naokiagents/services/ecosystem/docker => ../../../services/ecosystem/docker
 	naokiagents/services/ecosystem/mock => ../../../services/ecosystem/mock
 	naokiagents/services/jobmachine => ../../../services/jobmachine
+	naokiagents/services/previewagent => ../../../services/previewagent
 )
 
 replace naokiagents/service/adapters/repositories/templaterepository/postgresql => ../../adapters/repositories/templaterepository/postgresql

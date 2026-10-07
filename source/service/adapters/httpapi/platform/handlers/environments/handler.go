@@ -306,7 +306,10 @@ func (h *Handler) OpenEnvironment(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Pragma", "no-cache")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_, _ = w.Write([]byte(renderOpenEnvironmentHTML(entrySessionURL, token, redirect)))
+	// tools=1: the client asks for the preview agent (web previews only, never
+	// desktop/terminal ports — endpoints carry no kind the proxy could check).
+	previewTools := strings.TrimSpace(r.FormValue("tools")) == "1"
+	_, _ = w.Write([]byte(renderOpenEnvironmentHTML(entrySessionURL, token, redirect, previewTools)))
 }
 
 type environmentRow struct {

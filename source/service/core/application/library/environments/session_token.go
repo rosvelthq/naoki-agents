@@ -18,6 +18,10 @@ type SessionTokenClaims struct {
 	AccountID     string
 	EnvironmentID string
 	ExpiresAt     time.Time
+	// PreviewTools is the signed opt-in (POST /open tools=1) that lets the proxy
+	// inject the preview agent into this session's HTML documents. Tokens minted
+	// before the field existed carry no flag and verify as false.
+	PreviewTools bool
 }
 
 // SessionTokenSigner mints stateless HMAC tokens for browser environment sessions.
@@ -40,6 +44,9 @@ type sessionTokenWire struct {
 	EID string `json:"eid"`
 	Aud string `json:"aud"`
 	Exp int64  `json:"exp"`
+	// Tls is the preview-tools opt-in; omitted when false so tokens without it
+	// stay byte-identical to the previous format.
+	Tls bool `json:"tls,omitempty"`
 }
 
 // Mint signs a short-lived environment-only session token.
@@ -56,6 +63,7 @@ func (s *SessionTokenSigner) Mint(claims SessionTokenClaims) (string, error) {
 		EID: claims.EnvironmentID,
 		Aud: environmentSessionAudience,
 		Exp: exp.Unix(),
+		Tls: claims.PreviewTools,
 	})
 	if err != nil {
 		return "", fmt.Errorf("environment session: marshal: %w", err)
@@ -98,6 +106,7 @@ func (s *SessionTokenSigner) Verify(token string) (SessionTokenClaims, error) {
 		AccountID:     w.Sub,
 		EnvironmentID: w.EID,
 		ExpiresAt:     exp,
+		PreviewTools:  w.Tls,
 	}, nil
 }
 

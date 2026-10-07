@@ -12,6 +12,7 @@ require (
 	naokiagents/service/infrastructure/di v0.0.0
 	naokiagents/services/conversations v0.0.0
 	naokiagents/services/ecosystem v0.0.0
+	naokiagents/services/previewagent v0.0.0
 )
 
 require (
@@ -35,3 +36,5 @@ replace (
 replace naokiagents/services/ecosystem => ../../../../services/ecosystem
 
 replace naokiagents/services/conversations => ../../../../services/conversations
+
+replace naokiagents/services/previewagent => ../../../../services/previewagent

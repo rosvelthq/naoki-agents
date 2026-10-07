@@ -8,18 +8,21 @@ import (
 	"naokiagents/service/core/application/interfaces"
 	agentloophistory "naokiagents/service/core/application/services/agentloop/history"
 	"naokiagents/service/core/application/services/sessions/turngate"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"naokiagents/service/core/application/library/tools/namespaces/web/websearch"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
+	assistanthelp "naokiagents/service/core/application/services/chat/assistanthelp"
 	currentorganization "naokiagents/service/core/application/services/currentorganization"
 	sendmessage "naokiagents/service/core/application/usecases/chat/capabilities/messages/send"
 	sendlib "naokiagents/service/core/application/usecases/chat/capabilities/messages/send/library"
 	"naokiagents/service/core/application/usecases/testutil"
 	"naokiagents/service/core/domain/billing"
 	"naokiagents/service/core/domain/chat"
+	"naokiagents/service/core/domain/memory"
 	domainweb "naokiagents/service/core/domain/web"
 	"naokiagents/service/core/ports/output"
 	"naokiagents/services/conversations"
@@ -97,6 +100,22 @@ func (r *recordingLoop) Run(_ context.Context, in agentloopsvc.RunInput) (agentl
 
 type conversationRecordingLoop struct {
 	conversation agentloopsvc.Conversation
+}
+
+type fakePlatformNotes struct {
+	refs []memory.NoteRef
+	note *memory.PlatformNote
+	err  error
+}
+
+func (f fakePlatformNotes) ListIndex(context.Context, string, []string) ([]memory.NoteRef, error) {
+	return f.refs, f.err
+}
+func (f fakePlatformNotes) Search(context.Context, string, []string, int) ([]memory.NoteRef, error) {
+	return f.refs, f.err
+}
+func (f fakePlatformNotes) Get(context.Context, string) (*memory.PlatformNote, error) {
+	return f.note, f.err
 }
 
 func (r *conversationRecordingLoop) Run(_ context.Context, in agentloopsvc.RunInput) (agentloopsvc.RunResult, error) {
@@ -630,6 +649,49 @@ func TestSend_ToolsetIsHelpOnly(t *testing.T) {
 		if got[name] {
 			t.Errorf("help toolset must not expose %q", name)
 		}
+	}
+}
+
+func TestSend_HelpTopicsAreOptionalAndPublic(t *testing.T) {
+	note := &memory.PlatformNote{
+		ID: "11111111-1111-1111-1111-111111111111", Kind: memory.PlatformFAQ,
+		Visibility: memory.VisibilityPublic, Audience: []string{"assistant"}, Title: "How does preview work?", Body: "Preview help.",
+	}
+	for name, notes := range map[string]fakePlatformNotes{
+		"loaded":  {refs: []memory.NoteRef{{ID: note.ID, Kind: "FAQ", Title: note.Title}}, note: note},
+		"failure": {err: errors.New("unavailable")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo := &fakeChatRepo{conv: goodConv(), leaseResult: chat.LeaseAcquired}
+			loop := &conversationRecordingLoop{}
+			uc := newUC(repo, loop, nil).WithHelpTopics(assistanthelp.NewService(notes), output.Discard)
+			resp, err := uc.Execute(context.Background(), baseCmd())
+			if err != nil {
+				t.Fatal(err)
+			}
+			_ = drainEvents(resp)
+			prompt := loop.conversation[0].Content
+			hasBlock := strings.Contains(prompt, "Rosvelt help topics")
+			if (name == "loaded") != hasBlock {
+				t.Fatalf("help block presence=%v prompt=%q", hasBlock, prompt)
+			}
+		})
+	}
+}
+
+func TestSend_HelpToolsOnlyWhenWired(t *testing.T) {
+	repo := &fakeChatRepo{conv: goodConv(), leaseResult: chat.LeaseAcquired}
+	loop := &recordingLoop{}
+	note := &memory.PlatformNote{ID: "11111111-1111-1111-1111-111111111111", Kind: memory.PlatformFAQ, Visibility: memory.VisibilityPublic, Audience: []string{"assistant"}, Title: "FAQ", Body: "body"}
+	uc := newUC(repo, loop, nil).WithHelpTopics(assistanthelp.NewService(fakePlatformNotes{refs: []memory.NoteRef{{ID: note.ID, Kind: "FAQ", Title: note.Title}}, note: note}), output.Discard)
+	resp, err := uc.Execute(context.Background(), baseCmd())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = drainEvents(resp)
+	got := toolNames(loop.tools)
+	if !slices.Contains(got, "naoki_help_search") || !slices.Contains(got, "naoki_help_read") {
+		t.Fatalf("help tools missing: %v", got)
 	}
 }
 

@@ -1377,7 +1377,7 @@ func registerChatUseCases(app *App, deps RegisterDeps) {
 		if err != nil {
 			return nil, err
 		}
-		return sendchatmessage.NewUseCase(
+		uc := sendchatmessage.NewUseCase(
 			di.MustGet[output.ChatRepository](r),
 			conversationHistory{deps.Conversations},
 			newTrackedAgentLoop(agentloophatsu.Config{
@@ -1397,7 +1397,13 @@ func registerChatUseCases(app *App, deps RegisterDeps) {
 				MaxMessages:      deps.Chat.MaxHistoryMessages,
 				MaxHistoryTokens: deps.Chat.MaxHistoryTokens,
 			},
-		).WithMCP(mcpProvider, mcpServers).WithEntitlements(di.MustGet[interfaces.EntitlementsService](r)), nil
+		).WithMCP(mcpProvider, mcpServers).WithEntitlements(di.MustGet[interfaces.EntitlementsService](r))
+		// Platform memory is optional for chat composition; without it the
+		// assistant retains today's prompt and tool surface.
+		if help, err := di.Get[interfaces.AssistantHelpService](r); err == nil {
+			uc.WithHelpTopics(help, deps.Logger)
+		}
+		return uc, nil
 	})
 }
 

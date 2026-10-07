@@ -20,6 +20,7 @@ import (
 	convlib "naokiagents/service/core/application/usecases/chat/resources/conversations/library"
 	"naokiagents/service/core/domain/chat"
 	"naokiagents/service/core/domain/llmusage"
+	domainlog "naokiagents/service/core/domain/log"
 	"naokiagents/service/core/ports/input"
 	"naokiagents/service/core/ports/output"
 	"naokiagents/services/conversations"
@@ -172,10 +173,18 @@ func (u *UseCase) prepareRun(ctx context.Context, cmd Command, model string, org
 	if mode == "" {
 		mode = cmd.Mode
 	}
-	systemPrompt := sendlib.SystemPromptForModeWithContext(
-		sendlib.ParseMode(mode),
-		convertToSendlibContext(convContext),
-	)
+	parsedMode := sendlib.ParseMode(mode)
+	systemPrompt := sendlib.SystemPromptForModeWithContext(parsedMode, convertToSendlibContext(convContext))
+	if u.help != nil {
+		topics, helpErr := u.help.Topics(ctx)
+		if helpErr != nil {
+			u.logger.Log(domainlog.NewError("chat: load Rosvelt help topics", domainlog.Field("error", helpErr.Error())))
+		} else {
+			if block := sendlib.HelpTopicsPrompt(topics); block != "" {
+				systemPrompt += "\n\n" + block
+			}
+		}
+	}
 	promptState.Mode = mode
 	systemPrompt = threadprompt.Apply(systemPrompt, promptState)
 	historyRows = append([]output.LLMMessage{{Role: output.LLMRoleSystem, Content: systemPrompt}}, historyRows...)
@@ -403,6 +412,9 @@ func (u *UseCase) finishTurn(ctx context.Context, prepared preparedRun, threadID
 // the help experience.
 func (u *UseCase) toolset(accountID, orgID, projectID string) []agentloop.Tool {
 	tools := u.assistantReads.Tools()
+	if u.help != nil {
+		tools = append(tools, u.help.Tools()...)
+	}
 	if u.webSearch != nil {
 		tools = append(tools, websearch.New(u.webSearch))
 	}

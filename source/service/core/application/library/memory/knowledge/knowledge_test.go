@@ -1,6 +1,7 @@
 package knowledge
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -22,12 +23,32 @@ func TestEveryEmbeddedSeedParses(t *testing.T) {
 			t.Fatalf("duplicate source key %s", n.SourceKey)
 		}
 		keys[n.SourceKey] = true
-		if !strings.HasPrefix(n.SourceKey, "platform/") || n.ContentHash == "" || n.Visibility != memory.VisibilityPrivate {
+		if !strings.HasPrefix(n.SourceKey, "platform/") || n.ContentHash == "" {
 			t.Fatalf("unexpected seed %+v", n)
 		}
 		if err := n.Validate(); err != nil {
 			t.Fatalf("%s: %v", n.SourceKey, err)
 		}
+	}
+}
+
+func TestHelpSeedsArePublicAssistantFAQs(t *testing.T) {
+	notes, err := Platform()
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	for _, n := range notes {
+		if !strings.HasPrefix(n.SourceKey, "platform/help-") {
+			continue
+		}
+		count++
+		if n.Kind != memory.PlatformFAQ || n.Visibility != memory.VisibilityPublic || !slices.Contains(n.Audience, "assistant") {
+			t.Fatalf("%s must be a public assistant FAQ: %+v", n.SourceKey, n)
+		}
+	}
+	if count < 12 || count > 18 {
+		t.Fatalf("got %d help seeds, want 12 through 18", count)
 	}
 }
 

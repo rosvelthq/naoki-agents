@@ -1,6 +1,11 @@
 package library
 
-import "naokiagents/service/core/application/library/communication"
+import (
+	"strings"
+
+	"naokiagents/service/core/application/library/communication"
+	"naokiagents/service/core/domain/memory"
+)
 
 const helpSystemPrompt = `You are the Rosvelt Assistant. Rosvelt lets a team work on their existing GitHub repositories through threads: each thread is a conversation with an agent that edits the code on its own branch, with a live preview of the app, until the change is ready to merge. You help people use Rosvelt; you do not write code yourself — code changes happen inside a thread of a project.
 
@@ -159,6 +164,32 @@ func CreationPromptForMode(m Mode) string {
 // above for the disabled creation flow.
 func SystemPromptForMode(m Mode) string {
 	return helpSystemPrompt + mcpSharingPrompt + "\n\n" + communication.PlainLanguage
+}
+
+// HelpTopicsPrompt makes a <=2 KiB directory while preserving whole entries.
+// An empty directory is omitted, letting a failed or empty memory load retain
+// exactly the existing help prompt.
+func HelpTopicsPrompt(topics []memory.NoteRef) string {
+	if len(topics) == 0 {
+		return ""
+	}
+	const maxBytes = 2 * 1024
+	const header = "Rosvelt help topics (open with naoki_help_read; search with naoki_help_search):\n"
+	const rule = "For questions about how Rosvelt works, read the help topics first; use web_search only for the outside world, and say plainly when Rosvelt cannot do something."
+	var b strings.Builder
+	b.WriteString(header)
+	for _, topic := range topics {
+		line := "- [" + topic.ID + "] " + strings.Join(strings.Fields(topic.Title), " ") + "\n"
+		if b.Len()+len(line)+len(rule) > maxBytes {
+			break
+		}
+		b.WriteString(line)
+	}
+	if b.Len() == len(header) {
+		return ""
+	}
+	b.WriteString(rule)
+	return b.String()
 }
 
 // SystemPromptForModeWithContext returns the base prompt with mode-specific

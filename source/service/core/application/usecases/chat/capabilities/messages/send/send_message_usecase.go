@@ -29,7 +29,9 @@ type UseCase struct {
 	webSearch        output.WebSearchProvider          // optional; nil disables web search tool
 	mcpProvider      output.MCPProvider                // optional; paired with mcpServers
 	mcpServers       interfaces.MCPServersService      // optional; nil disables the MCP meta-tools
-	entitlements     interfaces.EntitlementsService    // optional; nil skips over-quota freeze
+	help             interfaces.AssistantHelpService   // optional; nil preserves the existing help surface
+	logger           output.Logger
+	entitlements     interfaces.EntitlementsService // optional; nil skips over-quota freeze
 	attachments      interfaces.MessageAttachmentsService
 	turnGate         interfaces.TurngateService
 	defaultModel     string
@@ -51,6 +53,19 @@ func (u *UseCase) WithMCP(provider output.MCPProvider, servers interfaces.MCPSer
 
 func (u *UseCase) WithEntitlements(entitlements interfaces.EntitlementsService) *UseCase {
 	u.entitlements = entitlements
+	return u
+}
+
+// WithHelpTopics adds only public FAQ notes to the assistant. NAOKIFILE keeps
+// its existing unrestricted platform reader through its separate wiring.
+func (u *UseCase) WithHelpTopics(help interfaces.AssistantHelpService, logger output.Logger) *UseCase {
+	if help != nil {
+		u.help = help
+		u.logger = logger
+		if u.logger == nil {
+			u.logger = output.Discard
+		}
+	}
 	return u
 }
 

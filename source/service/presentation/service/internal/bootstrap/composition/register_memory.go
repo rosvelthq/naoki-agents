@@ -10,6 +10,7 @@ import (
 	linkrepo "naokiagents/service/adapters/repositories/vcsrepositorylinkrepository/postgresql"
 	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/application/library/memory/knowledge"
+	assistanthelp "naokiagents/service/core/application/services/chat/assistanthelp"
 	agentmemory "naokiagents/service/core/application/services/memory/agentmemory"
 	naokifilememory "naokiagents/service/core/application/services/memory/naokifilememory"
 	platformseeding "naokiagents/service/core/application/services/memory/platformseeding"
@@ -55,6 +56,11 @@ func registerMemory(app *App, deps RegisterDeps) {
 			di.MustGet[output.OrgNoteRepository](r),
 			linkrepo.NewPlatformLookup(deps.PG),
 		), nil
+	})
+	// Rosvelt's public FAQ for the assistant; a singleton so its topic
+	// directory is cached across turns.
+	AddSingleton(app, func(r di.Resolver) (interfaces.AssistantHelpService, error) {
+		return assistanthelp.NewService(di.MustGet[output.PlatformNoteReader](r)), nil
 	})
 	AddSingleton(app, func(r di.Resolver) (interfaces.PlatformSeedingService, error) {
 		// A malformed embedded seed is caught by the knowledge package tests; at

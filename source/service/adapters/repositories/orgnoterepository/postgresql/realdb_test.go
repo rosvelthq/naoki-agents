@@ -156,3 +156,46 @@ func TestRealDB_OneActiveMapPerRepository(t *testing.T) {
 		t.Fatal("map without a repository accepted")
 	}
 }
+
+func TestRealDB_SupersedeArchivesAndPointsToTheNewNote(t *testing.T) {
+	ctx := context.Background()
+	db := realDB(t)
+	r := repo.NewRepository(pg.New(db))
+	a, b := mkOrg(t, db, "mem-sup-a"), mkOrg(t, db, "mem-sup-b")
+
+	mk := func(org, hash string) memory.OrgNote {
+		return memory.OrgNote{
+			OrganizationID: org, Kind: memory.NoteLesson, Status: memory.NoteActive, Origin: memory.OriginAgent,
+			Title: "How this repository runs", Body: "body " + hash, ContentHash: hash,
+		}
+	}
+	oldID, err := r.Create(ctx, a, mk(a, "s1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	newID, err := r.Create(ctx, a, mk(a, "s2"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	foreign, err := r.Create(ctx, b, mk(b, "s3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := r.Supersede(ctx, b, oldID, newID); err != memory.ErrNoteNotFound {
+		t.Fatalf("org B superseding org A's note = %v", err)
+	}
+	if err := r.Supersede(ctx, a, oldID, foreign); err != memory.ErrNoteNotFound {
+		t.Fatalf("pointing at another org's note = %v", err)
+	}
+	if err := r.Supersede(ctx, a, oldID, newID); err != nil {
+		t.Fatal(err)
+	}
+	got, err := r.Get(ctx, a, oldID)
+	if err != nil || got == nil || got.Status != memory.NoteArchived || got.SupersededBy != newID {
+		t.Fatalf("superseded note = %+v, %v", got, err)
+	}
+	if err := r.Supersede(ctx, a, oldID, newID); err != memory.ErrNoteNotFound {
+		t.Fatalf("second supersede = %v", err)
+	}
+}

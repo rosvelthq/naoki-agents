@@ -61,6 +61,11 @@ func TestEveryMethodBindsTheOrganization(t *testing.T) {
 				WillReturnResult(sqlmock.NewResult(0, 1))
 			_ = r.Archive(ctx, orgA, "n1")
 		},
+		"Supersede": func(r *repo.Repository, m sqlmock.Sqlmock) {
+			m.ExpectExec("WHERE organization_id = \\$1 AND id = \\$2").WithArgs(orgA, "n1", "n2").
+				WillReturnResult(sqlmock.NewResult(0, 1))
+			_ = r.Supersede(ctx, orgA, "n1", "n2")
+		},
 		"ApplyCounters": func(r *repo.Repository, m sqlmock.Sqlmock) {
 			m.ExpectExec("n.organization_id = \\$1").WithArgs(orgA, sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg(), sqlmock.AnyArg()).
 				WillReturnResult(sqlmock.NewResult(0, 1))

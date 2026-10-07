@@ -42,7 +42,8 @@ func (f *fakeOrg) Get(context.Context, string, string) (*memory.OrgNote, error) 
 func (f *fakeOrg) Search(context.Context, string, memory.OrgScope, string, []string, int) ([]memory.NoteRef, error) {
 	return nil, nil
 }
-func (f *fakeOrg) Archive(context.Context, string, string) error { return nil }
+func (f *fakeOrg) Archive(context.Context, string, string) error           { return nil }
+func (f *fakeOrg) Supersede(context.Context, string, string, string) error { return nil }
 func (f *fakeOrg) ApplyCounters(context.Context, string, []memory.CounterDelta) error {
 	return nil
 }

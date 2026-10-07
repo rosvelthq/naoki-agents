@@ -64,7 +64,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		priorFailure = priorFailureFor(err)
 	}
 
-	return u.runAgentLoop(ctx, pipe, p, cmd.JobID, msSince(tFast), priorFailure)
+	return u.runAgentLoop(ctx, pipe, p, cmd.JobID, cmd.OrganizationID, msSince(tFast), priorFailure)
 }
 
 func (u *UseCase) runAgentLoop(
@@ -72,6 +72,7 @@ func (u *UseCase) runAgentLoop(
 	pipe output.Logger,
 	p evalpayload.Payload,
 	jobID string,
+	organizationID string,
 	fastPathMs int64,
 	priorFailure string,
 ) (Response, error) {
@@ -80,7 +81,7 @@ func (u *UseCase) runAgentLoop(
 	))
 	tAgent := time.Now()
 	agentRes, agentErr := u.agent.Execute(ctx, naokifileagent.Command{
-		JobID: jobID, RepoID: p.RepositoryID, Log: pipe, PriorFailure: priorFailure,
+		JobID: jobID, OrganizationID: organizationID, RepoID: p.RepositoryID, Log: pipe, PriorFailure: priorFailure,
 	})
 	if agentErr != nil {
 		if errors.Is(agentErr, finalize.ErrAwaitingConfiguration) {

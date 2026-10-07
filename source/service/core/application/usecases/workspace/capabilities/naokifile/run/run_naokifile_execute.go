@@ -139,22 +139,27 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		domainlog.Fields("has_content", len(volatile) > 0, "content_bytes", len(volatile)),
 	))
 
+	mem := u.startMemory(ctx, cmd, log, wsEnv)
+	tools := []agentloopsvc.Tool{
+		fslistdir.New(host),
+		fsreadfile.New(host),
+		fsgrep.New(host),
+		shellrun.New(host),
+		websearch.New(u.webSearch),
+		webfetch.New(u.webFetch),
+		setnaokifiletool.New(u.parser, state, state),
+		virtualgiveup.New(),
+	}
+	tools = append(tools, mem.tools()...)
+
 	loopRes, err := u.loop.Run(ctx, agentloopsvc.RunInput{
 		Conversation: agentloopsvc.Conversation{{
 			Role: output.LLMRoleSystem,
 			Content: agenthelpers.BuildSystemPrompt(owner+"/"+repoName, branch, repoName, volatile, u.cfg.WorkspaceName) +
-				agenthelpers.PriorFailureSection(cmd.PriorFailure),
+				agenthelpers.PriorFailureSection(cmd.PriorFailure) +
+				mem.section(ctx),
 		}},
-		Tools: []agentloopsvc.Tool{
-			fslistdir.New(host),
-			fsreadfile.New(host),
-			fsgrep.New(host),
-			shellrun.New(host),
-			websearch.New(u.webSearch),
-			webfetch.New(u.webFetch),
-			setnaokifiletool.New(u.parser, state, state),
-			virtualgiveup.New(),
-		},
+		Tools:     tools,
 		LLMClient: u.llm,
 		Options:   agentloopsvc.RunOptions{MaxIterations: u.cfg.MaxIterations},
 		Usage: llmusage.Attribution{
@@ -172,6 +177,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, state.TerminalErr()
 	}
 	if loopRes.StopReason == agentloopsvc.StopDone && state.BuildNote() != "" {
+		u.recordSuccess(ctx, mem, state)
 		return Response{Note: state.BuildNote(), Succeeded: true}, nil
 	}
 	if loopRes.StopReason == agentloopsvc.StopProviderError {
@@ -181,6 +187,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		domainlog.Fields("reason", loopRes.StopReason, "iterations", loopRes.IterationCount,
 			"set_failures", state.SetFailures()),
 	))
+	u.recordFailure(ctx, mem, state)
 	return Response{
 		Succeeded:   false,
 		FailureNote: failureNote(loopRes.StopReason, state.SetFailures(), u.cfg.MaxSetFailures, state.LastFailure()),

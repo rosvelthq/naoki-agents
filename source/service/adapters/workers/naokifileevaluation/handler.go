@@ -57,7 +57,7 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (interfaces.WorkerHandl
 	evaluating = true
 	h.publishJobClaimed(ctx, p.RepositoryID, j.ID)
 
-	resp, err := h.eval.Execute(ctx, naokifileeval.Command{JobID: j.ID, Attempt: j.Attempt, Payload: j.Payload})
+	resp, err := h.eval.Execute(ctx, naokifileeval.Command{JobID: j.ID, OrganizationID: j.OrganizationID, Attempt: j.Attempt, Payload: j.Payload})
 	if err != nil {
 		evaluating = false
 		_ = h.naokifiles.SetWorkspaceStatus(ctx, p.RepositoryID, naokifile.WorkspaceStatusFailed, err.Error(), false)

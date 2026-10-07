@@ -17,6 +17,8 @@ type LoopState struct {
 	setFailures    int
 	buildNote      string
 	lastFailure    string
+	failures       []string
+	lastCanonical  []byte
 	terminalErr    error
 	commit         *commit.UseCase
 }
@@ -50,7 +52,26 @@ func (s *LoopState) RecordSuccess(note string) { s.buildNote = note }
 
 func (s *LoopState) RecordTerminal(err error) { s.terminalErr = err }
 
-func (s *LoopState) RecordFailure(summary string) { s.lastFailure = summary }
+func (s *LoopState) RecordFailure(summary string) {
+	s.lastFailure = summary
+	s.failures = append(s.failures, summary)
+}
+
+// Failures are the summaries recorded so far, most recent first.
+func (s *LoopState) Failures() []string {
+	out := make([]string, len(s.failures))
+	for i, f := range s.failures {
+		out[len(s.failures)-1-i] = f
+	}
+	return out
+}
+
+// RecordCanonical remembers the NAOKIFILE about to be committed.
+func (s *LoopState) RecordCanonical(b []byte) { s.lastCanonical = b }
+
+// LastCanonical is the last NAOKIFILE sent through the committer: the final one
+// when the run succeeded, the last one tried otherwise (nil when none got that far).
+func (s *LoopState) LastCanonical() []byte { return s.lastCanonical }
 
 func (s *LoopState) SetFailures() int    { return s.setFailures }
 func (s *LoopState) MaxSetFailures() int { return s.maxSetFailures }
@@ -71,6 +92,7 @@ func (s *LoopState) Execute(ctx context.Context, repoID string, canonical []byte
 }
 
 func (s *LoopState) CommitVolatile(ctx context.Context, repoID string, canonical []byte, log output.Logger) (string, error) {
+	s.RecordCanonical(canonical)
 	res, err := s.commit.Execute(ctx, commit.Command{
 		RepoID: repoID, CanonicalYAML: canonical, Log: log,
 	})

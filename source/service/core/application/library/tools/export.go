@@ -12,6 +12,7 @@ type (
 	Provisioner = workspaces.Provisioner
 	Units       = workspaces.Units
 	Tool        = agentloopsvc.Tool
+	ToolOutput  = agentloopsvc.ToolOutput
 )
 
 const (

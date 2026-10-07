@@ -161,7 +161,7 @@ func registerWorkerWorkspaceUseCases(app *App, deps WorkerRegisterDeps) {
 	naokiModel := deps.Jobs.ModelFor(job.KindNaokifileEvaluation)
 	AddScoped(app, func(r di.Resolver) (*naokifileagentuc.UseCase, error) {
 		loop := newTrackedAgentLoop(agentloophatsu.Config{Model: naokiModel}, deps.Logger, di.MustGet[output.LLMUsageRepository](r), deps.PricingCatalog)
-		return naokifileagentuc.NewUseCase(
+		agent := naokifileagentuc.NewUseCase(
 			deps.Ecosystem,
 			deps.Platform.VCSRepository,
 			deps.VCSRegistry,
@@ -173,7 +173,12 @@ func registerWorkerWorkspaceUseCases(app *App, deps WorkerRegisterDeps) {
 			deps.WebFetch,
 			di.MustGet[*commitvolatile.UseCase](r),
 			naokifileagentuc.Config{MaxSetFailures: naokifileagentuc.DefaultMaxSetFailures},
-		), nil
+		)
+		// Memory is optional: without the service the agent runs as it always did.
+		if mem, err := di.Get[interfaces.NaokifileMemoryService](r); err == nil {
+			agent.WithMemory(mem)
+		}
+		return agent, nil
 	})
 
 	AddScoped(app, func(r di.Resolver) (*naokifileeval.UseCase, error) {

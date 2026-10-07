@@ -65,6 +65,7 @@ type UseCase struct {
 	webFetch   output.WebFetchProvider
 	commit     *commit.UseCase
 	cfg        Config
+	memory     interfaces.NaokifileMemoryService
 }
 
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
@@ -95,4 +96,11 @@ func NewUseCase(
 		commit:     commit,
 		cfg:        cfg.withDefaults(),
 	}
+}
+
+// WithMemory lets the agent read and write memory. Without it the agent runs as
+// it always did.
+func (u *UseCase) WithMemory(m interfaces.NaokifileMemoryService) *UseCase {
+	u.memory = m
+	return u
 }

@@ -81,7 +81,7 @@ func payloadJSON(t *testing.T, repoID string) []byte {
 
 func testCommand(t *testing.T, payload []byte) evaluation.Command {
 	t.Helper()
-	return evaluation.Command{JobID: "job-1", Attempt: 1, Payload: payload}
+	return evaluation.Command{JobID: "job-1", OrganizationID: "org-1", Attempt: 1, Payload: payload}
 }
 
 func TestExecute_BlobOrDraftPresent_NoAgentCall(t *testing.T) {
@@ -110,6 +110,19 @@ func TestExecute_ParseError_FallsThroughToAgent(t *testing.T) {
 	resp, err := uc.Execute(context.Background(), testCommand(t, payloadJSON(t, "r-parse")))
 	if err != nil || resp.Status != job.LogStatusSucceeded || agent.calls != 1 {
 		t.Fatalf("resp=%+v err=%v agent=%d", resp, err, agent.calls)
+	}
+}
+
+func TestExecute_AgentRunsForTheOrganizationOfTheJob(t *testing.T) {
+	parseErr := fmt.Errorf("%w: invalid yaml", evaluate.ErrParseNaokifile)
+	eval := &fakeEvaluator{queue: []evalReturn{{err: parseErr}}}
+	agent := &fakeAgent{res: naokifileagent.Response{Note: "digest sha256:ok", Succeeded: true}}
+
+	if _, err := testUseCase(eval, &fakeFinalizer{}, agent).Execute(context.Background(), testCommand(t, payloadJSON(t, "r-org"))); err != nil {
+		t.Fatal(err)
+	}
+	if agent.last.OrganizationID != "org-1" || agent.last.JobID != "job-1" || agent.last.RepoID != "r-org" {
+		t.Fatalf("agent command = %+v", agent.last)
 	}
 }
 

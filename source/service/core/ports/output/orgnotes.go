@@ -24,6 +24,10 @@ type OrgNoteRepository interface {
 	// Archive moves a note out of the agent's context; memory.ErrNoteNotFound
 	// when it is not in orgID or already archived.
 	Archive(ctx context.Context, orgID, id string) error
+	// Supersede archives oldID and points its superseded_by at newID, both in
+	// orgID; memory.ErrNoteNotFound when either is not in orgID or oldID is
+	// already archived.
+	Supersede(ctx context.Context, orgID, oldID, newID string) error
 	// ApplyCounters adds the deltas to the notes of orgID in one statement;
 	// deltas for notes outside orgID are ignored.
 	ApplyCounters(ctx context.Context, orgID string, deltas []memory.CounterDelta) error

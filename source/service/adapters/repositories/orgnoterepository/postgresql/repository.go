@@ -185,6 +185,26 @@ func (r *Repository) Archive(ctx context.Context, orgID, id string) error {
 	return nil
 }
 
+func (r *Repository) Supersede(ctx context.Context, orgID, oldID, newID string) error {
+	res, err := r.pg.Conn(ctx).ExecContext(ctx,
+		`UPDATE mem_org_memories
+		 SET status = 'ARCHIVED', archived_at = now(), superseded_by = $3, updated_at = now()
+		 WHERE organization_id = $1 AND id = $2 AND status <> 'ARCHIVED'
+		   AND EXISTS (SELECT 1 FROM mem_org_memories n WHERE n.organization_id = $1 AND n.id = $3)`,
+		orgID, oldID, newID)
+	if err != nil {
+		return fmt.Errorf("supersede org note: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("rows affected: %w", err)
+	}
+	if n == 0 {
+		return memory.ErrNoteNotFound
+	}
+	return nil
+}
+
 func (r *Repository) ApplyCounters(ctx context.Context, orgID string, deltas []memory.CounterDelta) error {
 	if len(deltas) == 0 {
 		return nil

@@ -172,6 +172,9 @@ type Deps struct {
 	UpdateProject projectUpdater
 	DeleteProject projectDeleter
 	ListProjects  projectLister
+	// Projects resolves project ids inside the caller's organization (action
+	// button targets). Optional: nil disables project targets.
+	Projects output.ProjectRepository
 
 	// Templates
 	Templates      output.TemplateRepository

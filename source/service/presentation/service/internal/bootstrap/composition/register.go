@@ -1287,6 +1287,7 @@ func registerAssistantWrites(app *App, deps RegisterDeps) {
 			UpdateProject:   di.MustGet[*updateproject.UseCase](r),
 			DeleteProject:   di.MustGet[*deleteproject.UseCase](r),
 			ListProjects:    di.MustGet[*listprojects.UseCase](r),
+			Projects:        di.MustGet[output.ProjectRepository](r),
 			Templates:       deps.Platform.Template,
 			CreateAgent:     di.MustGet[*createagent.UseCase](r),
 			UpdateAgent:     di.MustGet[*updateagent.UseCase](r),

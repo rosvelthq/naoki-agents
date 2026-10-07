@@ -1,7 +1,8 @@
 // Package postgresql is the [output.MCPConnectionStore] adapter backed by
 // wsp_mcp_server_connections. PR 2 uses the discovery-scoped methods;
-// token read/refresh land in PR 3. HasLiveToken is derived by presence
-// and expiry only — ciphertext is never decrypted on these paths.
+// token read/refresh land in PR 3. HasLiveToken is derived by presence,
+// expiry and refreshability (an expired access token with a refresh token is
+// live: the dial path refreshes it) — ciphertext is never decrypted here.
 package postgresql
 
 import (
@@ -47,7 +48,7 @@ func (s *Store) Get(ctx context.Context, organizationID, serverID string) (*outp
 	}
 	row := s.pg.Conn(ctx).QueryRowContext(ctx,
 		`SELECT handshake, discovery, client_id,
-		        (access_token IS NOT NULL AND (expires_at IS NULL OR expires_at > now())) AS has_live_token,
+		        (access_token IS NOT NULL AND (expires_at IS NULL OR expires_at > now() OR refresh_token IS NOT NULL)) AS has_live_token,
 		        expires_at
 		 FROM wsp_mcp_server_connections
 		 WHERE organization_id = $1 AND server_id = $2`,

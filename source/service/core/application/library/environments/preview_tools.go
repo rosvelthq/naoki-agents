@@ -7,6 +7,23 @@ import (
 	"strings"
 )
 
+// ComposePreviewToolsOrigins merges the optional PREVIEW_TOOLS_ORIGINS raw list
+// with https://app.<domain> when domain is set (ENVIRONMENT__DOMAIN). The app
+// host is what the browser reports as event.origin for the web shell; without
+// it the injected agent never answers ready.
+func ComposePreviewToolsOrigins(raw, domain string) ([]string, error) {
+	domain = strings.TrimSpace(domain)
+	if domain != "" {
+		app := "https://app." + strings.TrimPrefix(domain, ".")
+		if strings.TrimSpace(raw) == "" {
+			raw = app
+		} else {
+			raw = raw + "," + app
+		}
+	}
+	return ParsePreviewToolsOrigins(raw)
+}
+
 // ParsePreviewToolsOrigins parses a comma-separated list of app origins that may
 // drive the preview agent over postMessage. Each entry must be a bare origin
 // (scheme://host[:port], no path, query, fragment or userinfo) over https; plain

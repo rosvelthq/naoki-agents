@@ -181,9 +181,15 @@ func sessionCORSExtraOrigins() []string {
 // app origins (comma-separated, https except localhost) the preview agent
 // accepts postMessage from, on top of the session CORS origins. An invalid
 // entry fails bootstrap instead of being dropped silently.
+//
+// Always includes https://app.<INTERNAL__ENVIRONMENT__DOMAIN> when DOMAIN is
+// set (stage → app.stg.rosvelt.com, prod → app.rosvelt.com). Without that the
+// agent only trusts the API origin from BaseURL and the web app's hello never
+// gets a ready — Comment/Design stay hidden even though the script is injected.
 func previewToolsOrigins() ([]string, error) {
 	raw := env.GetString("INTERNAL:ENVIRONMENT:PREVIEW_TOOLS_ORIGINS").Default("")
-	origins, err := envshared.ParsePreviewToolsOrigins(raw)
+	domain := env.GetString("INTERNAL:ENVIRONMENT:DOMAIN").Default("")
+	origins, err := envshared.ComposePreviewToolsOrigins(raw, domain)
 	if err != nil {
 		return nil, fmt.Errorf("INTERNAL__ENVIRONMENT__PREVIEW_TOOLS_ORIGINS: %w", err)
 	}

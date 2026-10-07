@@ -30,6 +30,36 @@ func TestParsePreviewToolsOrigins_empty(t *testing.T) {
 	}
 }
 
+func TestComposePreviewToolsOrigins_addsAppHostFromDomain(t *testing.T) {
+	got, err := ComposePreviewToolsOrigins("", "stg.rosvelt.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"https://app.stg.rosvelt.com"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+
+	got, err = ComposePreviewToolsOrigins("https://extra.example.com", "rosvelt.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want = []string{"https://extra.example.com", "https://app.rosvelt.com"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+
+	// Explicit list already has the app host — no duplicate.
+	got, err = ComposePreviewToolsOrigins("https://app.stg.rosvelt.com", "stg.rosvelt.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want = []string{"https://app.stg.rosvelt.com"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+}
+
 func TestParsePreviewToolsOrigins_rejects(t *testing.T) {
 	for _, raw := range []string{
 		"http://app.rosvelt.com",      // plain http off loopback

@@ -106,8 +106,9 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, ticket.ErrBusy
 	}
 
-	resp := Response{ThreadID: fork.ID, ForkedFromThreadID: chat, ForkedAtPosition: forkAt, DraftText: target.text}
-	resp.CodeRestored, resp.RestoredSHA, resp.CodeNote = u.restoreCode(ctx, cmd.TicketID, sha, target.text)
+	typed := withoutDirectives(target.text)
+	resp := Response{ThreadID: fork.ID, ForkedFromThreadID: chat, ForkedAtPosition: forkAt, DraftText: typed}
+	resp.CodeRestored, resp.RestoredSHA, resp.CodeNote = u.restoreCode(ctx, cmd.TicketID, sha, typed)
 	return resp, nil
 }
 
@@ -286,4 +287,20 @@ func RestoreMessage(text string) string {
 		subject = subject[:restoreSubjectRunes]
 	}
 	return "Restore to before: «" + strings.TrimSpace(string(subject)) + "»"
+}
+
+// withoutDirectives returns what the person typed: the client prepends a
+// <naoki-directives> block to session messages, which must not come back into
+// the composer nor into the restore commit's subject.
+func withoutDirectives(text string) string {
+	const open, close = "<naoki-directives>", "</naoki-directives>"
+	trimmed := strings.TrimSpace(text)
+	if !strings.HasPrefix(trimmed, open) {
+		return text
+	}
+	end := strings.Index(trimmed, close)
+	if end < 0 {
+		return text
+	}
+	return strings.TrimSpace(trimmed[end+len(close):])
 }

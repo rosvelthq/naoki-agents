@@ -13,9 +13,8 @@ runs:
     - uses: actions/setup-go@v5
       with:
         go-version: "1.25.x"
-        cache: true
-        # Multi-module repo: there is no go.sum at the root, so the default path never restored a cache.
-        cache-dependency-path: "**/go.sum"
+        # Same **/go.sum key as unit; setup-go save would overwrite unit's module cache — lint uses golangci cache below.
+        cache: false
 
     - name: Install golangci-lint
       shell: bash

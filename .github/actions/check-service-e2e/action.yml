@@ -7,8 +7,22 @@ runs:
     - uses: actions/setup-go@v5
       with:
         go-version: "1.25.x"
-        cache: true
-        cache-dependency-path: source/service/presentation/service/go.sum
+        # setup-go does not refresh an existing cache key; per-run actions/cache below restores latest and saves fresh.
+        cache: false
+
+    # Restore the newest e2e Go cache on every run; save a fresh one only on pushes to
+    # stage/main, so PR runs don't fill the repo's 10 GB cache with per-SHA copies.
+    - name: Restore Go modules and build cache (e2e)
+      id: go-e2e-cache
+      uses: actions/cache/restore@v4
+      with:
+        path: |
+          ~/.cache/go-build
+          ~/go/pkg/mod
+        key: go-e2e-${{ runner.os }}-${{ hashFiles('**/go.sum') }}-${{ github.sha }}
+        restore-keys: |
+          go-e2e-${{ runner.os }}-${{ hashFiles('**/go.sum') }}-
+          go-e2e-${{ runner.os }}-
 
     - name: Block PEM / tracked .env in git index
       shell: bash
@@ -23,3 +37,12 @@ runs:
       env:
         SUPABASE_TELEMETRY_DISABLED: "1"
       run: go run -C scripts/service/e2e .
+
+    - name: Save Go modules and build cache (e2e, pushes only)
+      if: github.event_name == 'push'
+      uses: actions/cache/save@v4
+      with:
+        path: |
+          ~/.cache/go-build
+          ~/go/pkg/mod
+        key: ${{ steps.go-e2e-cache.outputs.cache-primary-key }}

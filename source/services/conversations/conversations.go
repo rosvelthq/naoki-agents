@@ -24,7 +24,9 @@ type Conversations interface {
 	// UpdateThread renames, archives or unarchives a thread.
 	UpdateThread(ctx context.Context, cmd UpdateThread) (Thread, error)
 	// ForkThread creates a thread whose history is the parent's up to a
-	// position plus its own rows. Nothing is copied.
+	// position plus its own rows. Nothing is copied. In the same transaction
+	// the parent gets a forked event naming the child and the cut, so every
+	// fork is traceable from both sides.
 	ForkThread(ctx context.Context, cmd ForkThread) (Thread, error)
 
 	// Append writes rows atomically, in order. Unless Queue is set, they are
@@ -146,8 +148,10 @@ type UpdateThread struct {
 type ForkThread struct {
 	OrganizationID string
 	ThreadID       string
-	AtPosition     int64
-	CreatedBy      *string
+	// AtPosition is the last position of the parent's history the fork
+	// keeps: a published position of its history, or 0 for none of it.
+	AtPosition int64
+	CreatedBy  *string
 }
 
 // NewMessage is a row to append. ID is optional but recommended: callers

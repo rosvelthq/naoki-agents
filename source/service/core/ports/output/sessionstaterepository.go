@@ -16,6 +16,10 @@ type SessionStateRepository interface {
 	ReleaseSendLease(ctx context.Context, ticketID, leaseID string) error
 	IncrementTurnCount(ctx context.Context, ticketID string) error
 	SetThreadIDs(ctx context.Context, ticketID, chatThreadID string) error
+	// SwitchChatThread points the session at toThreadID only while it still
+	// points at fromThreadID and the caller holds the send lease leaseID (a
+	// rewind). It reports false, writing nothing, when either has changed.
+	SwitchChatThread(ctx context.Context, ticketID, fromThreadID, toThreadID, leaseID string) (bool, error)
 
 	EnqueueInbound(ctx context.Context, in ticket.SessionInboundEnqueue) (*ticket.SessionInbound, error)
 	GetInboundByID(ctx context.Context, inboundID string) (*ticket.SessionInbound, error)

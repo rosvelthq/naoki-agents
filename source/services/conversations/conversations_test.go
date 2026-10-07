@@ -59,6 +59,7 @@ func agentRow(p Payload) NewMessage {
 }
 
 func TestNewMessageInvariants(t *testing.T) {
+	forkAt, zero, negative := int64(41), int64(0), int64(-1)
 	// One LLM response = one row: text, reasoning and its calls together.
 	response := agentRow(mustPayload(t,
 		AssistantView{Text: "leo", Calls: []CallView{{ID: "c1", Name: "read_file", Preview: "read a.go"}, {ID: "c2", Name: "ls", Preview: "ls"}}},
@@ -93,6 +94,8 @@ func TestNewMessageInvariants(t *testing.T) {
 			HeadSHA: "902c910bfeb553777a4a98bb19ac7368c323de65"}, nil)},
 		"nudge":          {Type: TypeEvent, Payload: mustPayload(t, EventView{Kind: EventNudge, Text: "keep going"}, nil)},
 		"mode_changed":   {Type: TypeEvent, Payload: mustPayload(t, EventView{Kind: EventModeChanged, Mode: "plan"}, nil)},
+		"forked":         {Type: TypeEvent, Payload: mustPayload(t, EventView{Kind: EventForked, ToThreadID: "child", AtPosition: &forkAt}, nil)},
+		"forked at 0":    {Type: TypeEvent, Payload: mustPayload(t, EventView{Kind: EventForked, ToThreadID: "child", AtPosition: &zero}, nil)},
 		"reasoning only": agentRow(mustPayload(t, AssistantView{}, AssistantLLM{Reasoning: "solo pienso"})),
 	}
 	for name, m := range valid {
@@ -154,6 +157,12 @@ func TestNewMessageInvariants(t *testing.T) {
 	headOnNudge := NewMessage{Type: TypeEvent, Payload: mustPayload(t,
 		EventView{Kind: EventNudge, Text: "x", HeadSHA: "902c910bfeb553777a4a98bb19ac7368c323de65"}, nil)}
 
+	forked := func(to string, at *int64) NewMessage {
+		return NewMessage{Type: TypeEvent, Payload: mustPayload(t, EventView{Kind: EventForked, ToThreadID: to, AtPosition: at}, nil)}
+	}
+	forkOnNudge := NewMessage{Type: TypeEvent, Payload: mustPayload(t,
+		EventView{Kind: EventNudge, Text: "x", ToThreadID: "child", AtPosition: &forkAt}, nil)}
+
 	wrongVersion := valid["user"]
 	wrongVersion.Payload.V = 2
 
@@ -178,6 +187,10 @@ func TestNewMessageInvariants(t *testing.T) {
 		"branch without head":         turnEnded("", "main"),
 		"branch with spaces":          turnEnded("902c910bfeb553777a4a98bb19ac7368c323de65", "a b"),
 		"head on a nudge":             headOnNudge,
+		"forked without child":        forked("", &forkAt),
+		"forked without position":     forked("child", nil),
+		"forked at negative position": forked("child", &negative),
+		"fork link on a nudge":        forkOnNudge,
 		"payload version from future": wrongVersion,
 		"retired type tool_call":      {Type: "tool_call", Payload: valid["user"].Payload},
 		"retired type reasoning":      {Type: "reasoning", Payload: valid["user"].Payload},

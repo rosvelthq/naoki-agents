@@ -10,4 +10,6 @@ var (
 	ErrSessionAwaitingUser = errors.New("session is waiting for an ask_user answer")
 	ErrInboundNotPending   = errors.New("session inbound is not pending")
 	ErrInboundNotFound     = errors.New("session inbound not found")
+	// ErrNotUserMessage: a rewind ("undo to here") targets a user message.
+	ErrNotUserMessage = errors.New("only a user message can be undone")
 )

@@ -29,8 +29,9 @@ func (c ForkThread) Validate() error {
 	if err := requireThread(c.OrganizationID, c.ThreadID); err != nil {
 		return err
 	}
-	if c.AtPosition <= 0 {
-		return invalid("AtPosition", "must be a published position")
+	// 0 forks before the first row: none of the parent's history.
+	if c.AtPosition < 0 {
+		return invalid("AtPosition", "must be a published position or 0")
 	}
 	return nil
 }
@@ -272,6 +273,9 @@ func (v EventView) validate() error {
 	if v.Kind != EventTurnEnded && (v.HeadSHA != "" || v.Branch != "") {
 		return invalid("Payload.View.headSha", fmt.Sprintf("headSha and branch belong to turn_ended, not %s", v.Kind))
 	}
+	if v.Kind != EventForked && (v.ToThreadID != "" || v.AtPosition != nil) {
+		return invalid("Payload.View.toThreadId", fmt.Sprintf("toThreadId and atPosition belong to forked, not %s", v.Kind))
+	}
 	switch v.Kind {
 	case EventTurnEnded:
 		switch v.Status {
@@ -294,7 +298,14 @@ func (v EventView) validate() error {
 		if v.Mode == "" {
 			return invalid("Payload.View.mode", "is required on mode_changed")
 		}
-	case EventInterruptRequested, EventCompacted, EventForked:
+	case EventForked:
+		if v.ToThreadID == "" {
+			return invalid("Payload.View.toThreadId", "is required on forked")
+		}
+		if v.AtPosition == nil || *v.AtPosition < 0 {
+			return invalid("Payload.View.atPosition", "is required on forked and must not be negative")
+		}
+	case EventInterruptRequested, EventCompacted:
 	default:
 		return invalid("Payload.View.kind", fmt.Sprintf("%q is not an event kind", v.Kind))
 	}

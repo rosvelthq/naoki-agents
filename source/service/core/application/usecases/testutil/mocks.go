@@ -532,6 +532,7 @@ type MockSessionStateRepository struct {
 	ReleaseSendLeaseFn               func(ctx context.Context, ticketID, leaseID string) error
 	IncrementTurnCountFn             func(ctx context.Context, ticketID string) error
 	SetThreadIDsFn                   func(ctx context.Context, ticketID, chatThreadID string) error
+	SwitchChatThreadFn               func(ctx context.Context, ticketID, fromThreadID, toThreadID, leaseID string) (bool, error)
 	EnqueueInboundFn                 func(ctx context.Context, in ticket.SessionInboundEnqueue) (*ticket.SessionInbound, error)
 	GetInboundByIDFn                 func(ctx context.Context, inboundID string) (*ticket.SessionInbound, error)
 	ClaimInboundPendingFn            func(ctx context.Context, ticketID string, delivery ticket.SessionInboundDelivery) ([]ticket.SessionInbound, error)
@@ -588,6 +589,13 @@ func (m *MockSessionStateRepository) SetThreadIDs(ctx context.Context, ticketID,
 		return nil
 	}
 	return m.SetThreadIDsFn(ctx, ticketID, chatThreadID)
+}
+
+func (m *MockSessionStateRepository) SwitchChatThread(ctx context.Context, ticketID, fromThreadID, toThreadID, leaseID string) (bool, error) {
+	if m.SwitchChatThreadFn == nil {
+		return true, nil
+	}
+	return m.SwitchChatThreadFn(ctx, ticketID, fromThreadID, toThreadID, leaseID)
 }
 
 func (m *MockSessionStateRepository) EnqueueInbound(ctx context.Context, in ticket.SessionInboundEnqueue) (*ticket.SessionInbound, error) {

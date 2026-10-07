@@ -670,6 +670,63 @@ func TestIntegrationTailPagesBackwards(t *testing.T) {
 	}
 }
 
+// A fork leaves its trace on the parent in the same transaction (a forked
+// event naming the child and the cut), and a cut at 0 is a child with none of
+// the parent's rows that still knows where it came from.
+func TestIntegrationForkRecordsTheForkOnTheParent(t *testing.T) {
+	svc, _, org, account, _ := integrationService(t)
+	ctx := context.Background()
+	parent := newThread(t, svc, org, account)
+	if _, err := svc.Append(ctx, Append{OrganizationID: org, ThreadID: parent.ID, Messages: []NewMessage{userMessage(t, account), userMessage(t, account)}}); err != nil {
+		t.Fatal(err)
+	}
+	forkedEvents := func() []EventView {
+		page, err := svc.List(ctx, List{OrganizationID: org, ThreadID: parent.ID, Limit: 50})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []EventView
+		for _, m := range page.Messages {
+			var v EventView
+			if m.Type == TypeEvent && m.Payload.DecodeView(&v) == nil && v.Kind == EventForked {
+				out = append(out, v)
+			}
+		}
+		return out
+	}
+	for i, at := range []int64{1, 0} {
+		child, err := svc.ForkThread(ctx, ForkThread{OrganizationID: org, ThreadID: parent.ID, AtPosition: at, CreatedBy: &account})
+		if err != nil {
+			t.Fatalf("fork at %d: %v", at, err)
+		}
+		if child.ForkedFromThreadID == nil || *child.ForkedFromThreadID != parent.ID || child.ForkedAtPosition == nil || *child.ForkedAtPosition != at {
+			t.Fatalf("fork at %d: child = %+v", at, child)
+		}
+		page, err := svc.List(ctx, List{OrganizationID: org, ThreadID: child.ID, Limit: 50})
+		if err != nil || int64(len(page.Messages)) != at {
+			t.Fatalf("fork at %d: child history = %d rows (%v), want %d", at, len(page.Messages), err, at)
+		}
+		rows, err := svc.Append(ctx, Append{OrganizationID: org, ThreadID: child.ID, Messages: []NewMessage{userMessage(t, account)}})
+		if err != nil || *rows[0].Position != at+1 {
+			t.Fatalf("fork at %d: first own row = %+v (%v), want position %d", at, rows, err, at+1)
+		}
+		events := forkedEvents()
+		if len(events) != i+1 {
+			t.Fatalf("fork at %d: parent has %d forked events, want %d", at, len(events), i+1)
+		}
+		last := events[len(events)-1]
+		if last.ToThreadID != child.ID || last.AtPosition == nil || *last.AtPosition != at {
+			t.Fatalf("fork at %d: forked event = %+v", at, last)
+		}
+	}
+	if _, err := svc.ForkThread(ctx, ForkThread{OrganizationID: org, ThreadID: parent.ID, AtPosition: 99}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("fork past the history: %v, want ErrNotFound", err)
+	}
+	if n := len(forkedEvents()); n != 2 {
+		t.Fatalf("a refused fork must leave no trace, parent has %d forked events", n)
+	}
+}
+
 // The mode is derived from the last mode_changed event, and a fork inherits
 // its parent's state at the fork point — not what the parent did afterwards.
 func TestIntegrationThreadStateIsDerivedFromEvents(t *testing.T) {

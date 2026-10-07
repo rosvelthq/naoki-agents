@@ -213,6 +213,12 @@ type EventView struct {
 	FromAgent string `json:"fromAgent,omitempty"` // agent_switched
 	ToAgent   string `json:"toAgent,omitempty"`   // agent_switched
 	Mode      string `json:"mode,omitempty"`      // mode_changed
+	// ToThreadID and AtPosition are set on forked: the parent records the
+	// fork it gained and the position it was cut at, so the link reads both
+	// ways (the child has ForkedFromThreadID/ForkedAtPosition). AtPosition is
+	// a pointer because 0 is a real cut: a fork with none of the parent's rows.
+	ToThreadID string `json:"toThreadId,omitempty"` // forked
+	AtPosition *int64 `json:"atPosition,omitempty"` // forked
 }
 
 // NewPayload builds a Payload from a typed view and an optional provider part.

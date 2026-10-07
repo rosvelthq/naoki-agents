@@ -133,6 +133,7 @@ import (
 	enqueuesession "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/enqueue"
 	interruptsession "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/interrupt"
 	pressuresession "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/pressure"
+	rewindsession "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/rewind"
 	sendsessionmessage "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/send"
 	transitionsession "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/transition"
 	listactionbindings "naokiagents/service/core/application/usecases/tickets/resources/actionbindings/list"
@@ -1619,6 +1620,34 @@ func registerSessionUseCases(app *App, deps RegisterDeps) {
 			di.MustGet[output.SessionStateRepository](r),
 			conversationHistory{deps.Conversations},
 			di.MustGet[interfaces.TurngateService](r),
+		), nil
+	})
+	// "Undo to here" puts the code back through the session's live workspace;
+	// without an environment repository it rewinds the conversation only.
+	AddScoped(app, func(r di.Resolver) (interfaces.SessionCodeRestoreService, error) {
+		var envs output.EnvironmentRepository
+		if repo, err := di.Get[output.EnvironmentRepository](r); err == nil {
+			envs = repo
+		}
+		return sessionagent.NewCodeRestorer(sessionagent.RestoreDeps{
+			Envs:         envs,
+			Provider:     deps.Ecosystem,
+			Repositories: deps.Platform.VCSRepository,
+			VCS:          deps.VCSRegistry,
+		}), nil
+	})
+	AddScoped(app, func(r di.Resolver) (*rewindsession.UseCase, error) {
+		_, lease, err := config.LiveSessionsBudgets()
+		if err != nil {
+			return nil, err
+		}
+		return rewindsession.NewUseCase(
+			di.MustGet[output.TicketRepository](r),
+			di.MustGet[output.TicketMemberRepository](r),
+			di.MustGet[output.SessionStateRepository](r),
+			deps.Conversations,
+			di.MustGet[interfaces.SessionCodeRestoreService](r),
+			rewindsession.Options{LeaseTimeout: lease, MaxMessages: deps.Sessions.MaxHistoryMessages},
 		), nil
 	})
 	AddScoped(app, func(r di.Resolver) (*enqueuesession.UseCase, error) {

@@ -40,6 +40,25 @@ func (r *Repository) SetThreadIDs(ctx context.Context, ticketID, chatThreadID st
 	return nil
 }
 
+func (r *Repository) SwitchChatThread(ctx context.Context, ticketID, fromThreadID, toThreadID, leaseID string) (bool, error) {
+	res, err := r.pg.Conn(ctx).ExecContext(ctx,
+		`UPDATE tkt_session_state
+		 SET chat_thread_id = $3,
+		     updated_at = now()
+		 WHERE organization_id = $1 AND ticket_id = $2
+		   AND chat_thread_id = $4 AND current_send_id = $5`,
+		r.org.ID(), ticketID, toThreadID, fromThreadID, leaseID,
+	)
+	if err != nil {
+		return false, fmt.Errorf("switch session chat thread: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("switch session chat thread rows affected: %w", err)
+	}
+	return n == 1, nil
+}
+
 func (r *Repository) IncrementTurnCount(ctx context.Context, ticketID string) error {
 	res, err := r.pg.Conn(ctx).ExecContext(ctx,
 		`UPDATE tkt_session_state

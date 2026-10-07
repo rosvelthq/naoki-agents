@@ -20,11 +20,14 @@ func (lg *LoggersGroup) Log(writableLog log.Writable) {
 	}
 }
 
+// With returns a child group that applies modifier after the parent's. The
+// receiver is never modified: the root group is shared by every handler and
+// worker, so mutating it would leak one job's fields into all other logs.
 func (lg *LoggersGroup) With(modifier func(log log.Unknown) log.Unknown) output.Logger {
-	if lg.modifiers == nil {
-		lg.modifiers = make([]func(log log.Unknown) log.Unknown, 0)
+	modifiers := make([]func(log log.Unknown) log.Unknown, 0, len(lg.modifiers)+1)
+	modifiers = append(modifiers, lg.modifiers...)
+	return &LoggersGroup{
+		modifiers: append(modifiers, modifier),
+		loggers:   lg.loggers,
 	}
-
-	lg.modifiers = append(lg.modifiers, modifier)
-	return lg
 }

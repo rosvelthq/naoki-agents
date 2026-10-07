@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"naokiagents/service/core/application/interfaces"
 	agentlooptools "naokiagents/service/core/application/library/tools"
 	fsgrep "naokiagents/service/core/application/library/tools/namespaces/fs/grep"
 	fslistdir "naokiagents/service/core/application/library/tools/namespaces/fs/listdir"
@@ -171,16 +172,20 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		},
 	})
 	if err != nil {
+		mem.finish(ctx, interfaces.NaokifileRunInterrupted)
 		return Response{}, fmt.Errorf("naokifileagent: loop: %w", err)
 	}
 	if state.TerminalErr() != nil {
+		mem.finish(ctx, interfaces.NaokifileRunInterrupted)
 		return Response{}, state.TerminalErr()
 	}
 	if loopRes.StopReason == agentloopsvc.StopDone && state.BuildNote() != "" {
 		u.recordSuccess(ctx, mem, state)
+		mem.finish(ctx, interfaces.NaokifileRunSucceeded)
 		return Response{Note: state.BuildNote(), Succeeded: true}, nil
 	}
 	if loopRes.StopReason == agentloopsvc.StopProviderError {
+		mem.finish(ctx, interfaces.NaokifileRunInterrupted)
 		return Response{}, fmt.Errorf("naokifileagent: provider error: %s", loopRes.FinalMessage)
 	}
 	log.Log(domainlog.NewWarn("naokifileagent: stopped without success",
@@ -188,6 +193,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 			"set_failures", state.SetFailures()),
 	))
 	u.recordFailure(ctx, mem, state)
+	mem.finish(ctx, interfaces.NaokifileRunFailed)
 	return Response{
 		Succeeded:   false,
 		FailureNote: failureNote(loopRes.StopReason, state.SetFailures(), u.cfg.MaxSetFailures, state.LastFailure()),

@@ -92,3 +92,19 @@ func TestSectionBodyCannotCloseItsBlock(t *testing.T) {
 		t.Fatalf("a note closed its own block:\n%s", got)
 	}
 }
+
+func TestSectionWithRepositoryRendersMapThenDocsAndCapsThem(t *testing.T) {
+	mapEntry := &prompt.RepositoryEntry{Anchor: "1234567890abcdef", Body: strings.Repeat("m", 1400)}
+	docEntry := &prompt.RepositoryEntry{Body: strings.Repeat("d", 800)}
+	got := prompt.SectionWithRepository([]prompt.PlatformEntry{entry("p", strings.Repeat("p", 3000))}, []memory.NoteRef{{ID: "i", Title: "index"}}, docEntry, mapEntry)
+	if len(got) > prompt.SectionMax {
+		t.Fatalf("len=%d", len(got))
+	}
+	mapAt, docsAt, platformAt, indexAt := strings.Index(got, "Repository map"), strings.Index(got, "What the repository's own"), strings.Index(got, "<platform"), strings.Index(got, "Index of notes")
+	if mapAt < 0 || docsAt < mapAt || platformAt < docsAt || indexAt < platformAt {
+		t.Fatalf("unexpected order:\n%s", got)
+	}
+	if !strings.Contains(got, "1234567890ab") || !strings.Contains(got, "trust: unverified") {
+		t.Fatalf("missing labels: %s", got)
+	}
+}

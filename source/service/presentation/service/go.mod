@@ -47,6 +47,7 @@ require (
 	naokiagents/service/adapters/repositories/llmusagerepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/mcpconnectionstore/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/mcpserverrepository/postgresql v0.0.0
+	naokiagents/service/adapters/repositories/memorymaintenance/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/messageattachmentrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/naokifilerepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/objectrepository/postgresql v0.0.0
@@ -217,6 +218,7 @@ replace (
 	naokiagents/service/adapters/repositories/llmusagerepository/postgresql => ../../adapters/repositories/llmusagerepository/postgresql
 	naokiagents/service/adapters/repositories/mcpconnectionstore/postgresql => ../../adapters/repositories/mcpconnectionstore/postgresql
 	naokiagents/service/adapters/repositories/mcpserverrepository/postgresql => ../../adapters/repositories/mcpserverrepository/postgresql
+	naokiagents/service/adapters/repositories/memorymaintenance/postgresql => ../../adapters/repositories/memorymaintenance/postgresql
 	naokiagents/service/adapters/repositories/messageattachmentrepository/postgresql => ../../adapters/repositories/messageattachmentrepository/postgresql
 	naokiagents/service/adapters/repositories/naokifilerepository/postgresql => ../../adapters/repositories/naokifilerepository/postgresql
 	naokiagents/service/adapters/repositories/objectrepository/postgresql => ../../adapters/repositories/objectrepository/postgresql

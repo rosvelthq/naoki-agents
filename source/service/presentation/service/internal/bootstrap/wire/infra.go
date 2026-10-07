@@ -27,6 +27,7 @@ import (
 	environmentrepo "naokiagents/service/adapters/repositories/environmentrepository/postgresql"
 	llmusagerepo "naokiagents/service/adapters/repositories/llmusagerepository/postgresql"
 	mcpserverrepo "naokiagents/service/adapters/repositories/mcpserverrepository/postgresql"
+	memorymaintenancerepo "naokiagents/service/adapters/repositories/memorymaintenance/postgresql"
 	naokifilevirtualsrepo "naokiagents/service/adapters/repositories/naokifilerepository/postgresql"
 	objectrepo "naokiagents/service/adapters/repositories/objectrepository/postgresql"
 	orgagentrepo "naokiagents/service/adapters/repositories/orgagentrepository/postgresql"
@@ -52,6 +53,7 @@ import (
 	webfetch "naokiagents/service/adapters/webfetch/readability"
 	websearch "naokiagents/service/adapters/websearch/tavily"
 	llmusagereaper "naokiagents/service/adapters/workers/llmusagereaper"
+	memoryreaper "naokiagents/service/adapters/workers/memoryreaper"
 	storagereaper "naokiagents/service/adapters/workers/storagereaper"
 	"naokiagents/service/core/application/interfaces"
 	authprovision "naokiagents/service/core/application/services/authprovision"
@@ -164,6 +166,7 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 	conversationsService := conversationspg.New(db)
 	d.Infra.Conversations = conversationsService
 	d.Infra.LLMUsageReaper = llmusagereaper.NewReaper(llmusagerepo.NewRepository(pg), llmusagereaper.Config{}, logger)
+	d.Infra.MemoryReaper = memoryreaper.NewReaper(memorymaintenancerepo.NewRepository(pg), memoryreaper.Config{}, logger)
 	d.Infra.EnvironmentRoutingReader = environmentrepo.NewRoutingReader(pg)
 	txMgr := pgtx.NewTxManager(pg)
 

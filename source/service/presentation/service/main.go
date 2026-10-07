@@ -56,6 +56,9 @@ func main() {
 	if deps.Infra.LLMUsageReaper != nil {
 		go deps.Infra.LLMUsageReaper.Run(workerCtx)
 	}
+	if deps.Infra.MemoryReaper != nil {
+		go deps.Infra.MemoryReaper.Run(workerCtx)
+	}
 	if deps.Infra.SupabaseReconciler != nil {
 		go deps.Infra.SupabaseReconciler.Run(workerCtx)
 	}

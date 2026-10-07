@@ -7,6 +7,7 @@ import (
 	pkgworkers "naokiagents/service/adapters/workers"
 	evaluationworker "naokiagents/service/adapters/workers/evaluation"
 	llmusagereaper "naokiagents/service/adapters/workers/llmusagereaper"
+	memoryreaper "naokiagents/service/adapters/workers/memoryreaper"
 	storagereaper "naokiagents/service/adapters/workers/storagereaper"
 	"naokiagents/service/core/application/interfaces"
 	push "naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/push"
@@ -63,6 +64,7 @@ type InfraDeps struct {
 	}
 	StorageReaper      *storagereaper.Reaper
 	LLMUsageReaper     *llmusagereaper.Reaper
+	MemoryReaper       *memoryreaper.Reaper
 	JobQueue           output.JobQueue
 	LLMRegistry        *llmregistry.Registry
 	LLMPricing         output.LLMPricingCatalog

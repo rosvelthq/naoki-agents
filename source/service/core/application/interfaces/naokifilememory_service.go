@@ -12,16 +12,42 @@ type NaokifileMemoryService interface {
 	// Section renders the memory block for the system prompt ("" when memory
 	// has nothing for this repository). tags are the stack tags of the repo.
 	Section(ctx context.Context, scope NaokifileMemoryScope, tags []string) (string, error)
+	// PromptNoteIDs returns the organization note ids whose bodies Section puts
+	// in the prompt (currently the repository map and repo-doc summary).
+	PromptNoteIDs(ctx context.Context, scope NaokifileMemoryScope) ([]string, error)
 	// Search finds platform notes (any tags when none are given) and the
 	// organization's notes for the repository; at most NaokifileSearchLimit hits.
 	Search(ctx context.Context, scope NaokifileMemoryScope, query string, tags []string) ([]NaokifileMemoryHit, error)
 	// Read opens one note by id; memory.ErrNoteNotFound when it does not exist
 	// or is not visible to the scope.
 	Read(ctx context.Context, scope NaokifileMemoryScope, id string) (NaokifileMemoryNote, error)
+	// RecordUse applies one run's in-memory usage set after the loop ends.
+	// It never runs while a note is being read.
+	RecordUse(ctx context.Context, scope NaokifileMemoryScope, ids []string, outcome NaokifileRunOutcome) error
+	// WantMap reports whether the repository needs a fresh map at head.
+	WantMap(ctx context.Context, scope NaokifileMemoryScope, head string) (bool, error)
 	// RecordLesson stores a lesson for the repository, replacing the live note
 	// with the same title. It writes nothing when the repository is not linked
 	// to the organization or the text still looks sensitive after scrubbing.
 	RecordLesson(ctx context.Context, req NaokifileLessonRequest) (NaokifileLessonResult, error)
+	// RecordRepositoryMap stores a map and, when supplied, a summary of the
+	// repository's own agent documentation.
+	RecordRepositoryMap(ctx context.Context, req NaokifileRepositoryMapRequest) (NaokifileRepositoryMapResult, error)
+}
+
+type NaokifileRepositoryMapRequest struct {
+	Scope           NaokifileMemoryScope
+	JobID           string
+	Map             string
+	RepoDocsSummary string
+	Anchor          string
+	Tags            []string
+	KnownSecrets    []string
+}
+
+type NaokifileRepositoryMapResult struct {
+	Map     NaokifileLessonResult
+	RepoDoc NaokifileLessonResult
 }
 
 // NaokifileSearchLimit caps the hits of one search.
@@ -74,3 +100,14 @@ type NaokifileLessonResult struct {
 	// Reason says why nothing was written ("" when Written).
 	Reason string
 }
+
+// NaokifileRunOutcome is how a run ended, for the notes it used: a success
+// counts as helpful, a failure as harmful, and an interrupted run (provider or
+// infrastructure error) only as a use, since the notes did not cause it.
+type NaokifileRunOutcome int
+
+const (
+	NaokifileRunInterrupted NaokifileRunOutcome = iota
+	NaokifileRunSucceeded
+	NaokifileRunFailed
+)

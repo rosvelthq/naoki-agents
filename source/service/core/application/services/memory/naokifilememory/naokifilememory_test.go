@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/domain/memory"
@@ -60,6 +61,7 @@ type fakeOrg struct {
 	createErr  error
 	archived   []string
 	superseded map[string]string
+	deltas     []memory.CounterDelta
 }
 
 func newFakeOrg() *fakeOrg {
@@ -120,14 +122,27 @@ func (f *fakeOrg) Archive(_ context.Context, orgID, id string) error {
 	return nil
 }
 func (f *fakeOrg) Supersede(ctx context.Context, orgID, oldID, newID string) error {
-	if err := f.Archive(ctx, orgID, oldID); err != nil {
-		return err
+	n, ok := f.notes[oldID]
+	if !ok || n.OrganizationID != orgID || n.SupersededBy != "" {
+		return memory.ErrNoteNotFound
+	}
+	if n.Status != memory.NoteArchived {
+		if err := f.Archive(ctx, orgID, oldID); err != nil {
+			return err
+		}
 	}
 	f.notes[oldID].SupersededBy = newID
 	f.superseded[oldID] = newID
 	return nil
 }
-func (f *fakeOrg) ApplyCounters(context.Context, string, []memory.CounterDelta) error { return nil }
+func (f *fakeOrg) ApplyCounters(_ context.Context, orgID string, deltas []memory.CounterDelta) error {
+	for _, d := range deltas {
+		if n := f.notes[d.NoteID]; n != nil && n.OrganizationID == orgID {
+			f.deltas = append(f.deltas, d)
+		}
+	}
+	return nil
+}
 
 type fakeLinks struct {
 	orgs map[string][]string
@@ -454,6 +469,77 @@ func TestRecordLessonBelowTheCapArchivesNothing(t *testing.T) {
 	}
 	if len(org.archived) != 0 {
 		t.Fatalf("archived = %v", org.archived)
+	}
+}
+
+func TestRecordUseOfAnInterruptedRunCountsOnlyTheUse(t *testing.T) {
+	svc, _, _, org := newSvc()
+	a := org.add(memory.OrgNote{OrganizationID: orgA, RepositoryID: repo1, Kind: memory.NoteLesson, Title: "How this repository runs", Body: "x"})
+	if err := svc.RecordUse(context.Background(), scopeA, []string{a}, interfaces.NaokifileRunInterrupted); err != nil {
+		t.Fatal(err)
+	}
+	if len(org.deltas) != 1 || org.deltas[0].Uses != 1 || org.deltas[0].Helpful != 0 || org.deltas[0].Harmful != 0 {
+		t.Fatalf("deltas = %+v", org.deltas)
+	}
+}
+
+func TestRecordUseBatchesDistinctOrgNotesWithOutcome(t *testing.T) {
+	svc, _, _, org := newSvc()
+	a := org.add(memory.OrgNote{OrganizationID: orgA, RepositoryID: repo1, Kind: memory.NoteLesson, Title: "A note", Body: "body"})
+	b := org.add(memory.OrgNote{OrganizationID: orgB, RepositoryID: repo2, Kind: memory.NoteLesson, Title: "B note", Body: "body"})
+	svc.now = func() time.Time { return time.Date(2026, 10, 7, 0, 0, 0, 0, time.UTC) }
+	if err := svc.RecordUse(context.Background(), scopeA, []string{a, a, b}, interfaces.NaokifileRunSucceeded); err != nil {
+		t.Fatal(err)
+	}
+	if len(org.deltas) != 1 || org.deltas[0].NoteID != a || org.deltas[0].Uses != 1 || org.deltas[0].Helpful != 1 || org.deltas[0].Harmful != 0 {
+		t.Fatalf("deltas = %+v", org.deltas)
+	}
+	if err := svc.RecordUse(context.Background(), scopeA, []string{a}, interfaces.NaokifileRunFailed); err != nil {
+		t.Fatal(err)
+	}
+	if org.deltas[1].Harmful != 1 || org.deltas[1].Helpful != 0 {
+		t.Fatalf("failure delta = %+v", org.deltas[1])
+	}
+}
+
+func TestWantMapOnlyWhenAbsentOrOldAndDifferentHead(t *testing.T) {
+	svc, _, _, org := newSvc()
+	svc.now = func() time.Time { return time.Date(2026, 10, 20, 0, 0, 0, 0, time.UTC) }
+	want, err := svc.WantMap(context.Background(), scopeA, "new")
+	if err != nil || !want {
+		t.Fatalf("absent = %v, %v", want, err)
+	}
+	id := org.add(memory.OrgNote{OrganizationID: orgA, RepositoryID: repo1, Kind: memory.NoteMap, Title: "Repository map", Body: "body", Anchor: "old", CreatedAt: svc.now().Add(-15 * 24 * time.Hour)})
+	want, err = svc.WantMap(context.Background(), scopeA, "new")
+	if err != nil || !want {
+		t.Fatalf("old different = %v, %v", want, err)
+	}
+	org.notes[id].CreatedAt = svc.now().Add(-13 * 24 * time.Hour)
+	want, _ = svc.WantMap(context.Background(), scopeA, "new")
+	if want {
+		t.Fatal("recent different map wanted")
+	}
+	want, _ = svc.WantMap(context.Background(), scopeA, "old")
+	if want {
+		t.Fatal("same-head map wanted")
+	}
+}
+
+func TestRecordRepositoryMapWritesMapAndRepoDocs(t *testing.T) {
+	svc, _, _, org := newSvc()
+	old := org.add(memory.OrgNote{OrganizationID: orgA, RepositoryID: repo1, Kind: memory.NoteMap, Title: "Repository map", Body: "old map"})
+	res, err := svc.RecordRepositoryMap(context.Background(), interfaces.NaokifileRepositoryMapRequest{Scope: scopeA, JobID: uid(9), Map: "new map", RepoDocsSummary: "repo docs", Anchor: "head", Tags: []string{"general"}})
+	if err != nil || !res.Map.Written || !res.RepoDoc.Written {
+		t.Fatalf("res=%+v err=%v", res, err)
+	}
+	if org.notes[old].Status != memory.NoteArchived || org.notes[old].SupersededBy != res.Map.NoteID {
+		t.Fatalf("old map = %+v", org.notes[old])
+	}
+	if got := org.notes[res.Map.NoteID]; got.Kind != memory.NoteMap || got.Anchor != "head" || got.Trust != 100 {
+		t.Fatalf("map = %+v", got)
+	}
+	if got := org.notes[res.RepoDoc.NoteID]; got.Kind != memory.NoteFact || got.Origin != memory.OriginRepoDoc || got.Trust != 50 {
+		t.Fatalf("docs = %+v", got)
 	}
 }
 

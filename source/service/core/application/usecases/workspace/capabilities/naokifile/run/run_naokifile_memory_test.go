@@ -39,6 +39,9 @@ func (f *fakeMemory) Section(_ context.Context, s interfaces.NaokifileMemoryScop
 	f.scope, f.tags = s, tags
 	return f.section, f.sectionErr
 }
+func (f *fakeMemory) PromptNoteIDs(context.Context, interfaces.NaokifileMemoryScope) ([]string, error) {
+	return nil, nil
+}
 func (f *fakeMemory) Search(context.Context, interfaces.NaokifileMemoryScope, string, []string) ([]interfaces.NaokifileMemoryHit, error) {
 	return nil, nil
 }
@@ -49,6 +52,15 @@ func (f *fakeMemory) RecordLesson(_ context.Context, r interfaces.NaokifileLesso
 	f.req = r
 	f.lessons++
 	return interfaces.NaokifileLessonResult{Written: f.lessonErr == nil, NoteID: "n1"}, f.lessonErr
+}
+func (f *fakeMemory) RecordUse(context.Context, interfaces.NaokifileMemoryScope, []string, interfaces.NaokifileRunOutcome) error {
+	return nil
+}
+func (f *fakeMemory) WantMap(context.Context, interfaces.NaokifileMemoryScope, string) (bool, error) {
+	return false, nil
+}
+func (f *fakeMemory) RecordRepositoryMap(context.Context, interfaces.NaokifileRepositoryMapRequest) (interfaces.NaokifileRepositoryMapResult, error) {
+	return interfaces.NaokifileRepositoryMapResult{}, nil
 }
 
 type fakeParser struct {

@@ -33,6 +33,9 @@ type fakeSvc struct {
 func (f *fakeSvc) Section(context.Context, interfaces.NaokifileMemoryScope, []string) (string, error) {
 	return "", nil
 }
+func (f *fakeSvc) PromptNoteIDs(context.Context, interfaces.NaokifileMemoryScope) ([]string, error) {
+	return nil, nil
+}
 func (f *fakeSvc) Search(_ context.Context, s interfaces.NaokifileMemoryScope, q string, tags []string) ([]interfaces.NaokifileMemoryHit, error) {
 	f.gotScope, f.gotQuery, f.gotTags = s, q, tags
 	f.searchCall++
@@ -51,6 +54,15 @@ func (f *fakeSvc) Read(_ context.Context, s interfaces.NaokifileMemoryScope, id 
 func (f *fakeSvc) RecordLesson(context.Context, interfaces.NaokifileLessonRequest) (interfaces.NaokifileLessonResult, error) {
 	return interfaces.NaokifileLessonResult{}, nil
 }
+func (f *fakeSvc) RecordUse(context.Context, interfaces.NaokifileMemoryScope, []string, interfaces.NaokifileRunOutcome) error {
+	return nil
+}
+func (f *fakeSvc) WantMap(context.Context, interfaces.NaokifileMemoryScope, string) (bool, error) {
+	return false, nil
+}
+func (f *fakeSvc) RecordRepositoryMap(context.Context, interfaces.NaokifileRepositoryMapRequest) (interfaces.NaokifileRepositoryMapResult, error) {
+	return interfaces.NaokifileRepositoryMapResult{}, nil
+}
 
 func call(t *testing.T, args any) output.LLMToolCall {
 	t.Helper()
@@ -66,6 +78,35 @@ func TestSchemasAreValidAndNamed(t *testing.T) {
 	r := memorytools.NewRead(&fakeSvc{}, interfaces.NaokifileMemoryScope{}).Schema()
 	if s.Name != "memory_search" || r.Name != "memory_read" {
 		t.Fatalf("names: %q %q", s.Name, r.Name)
+	}
+}
+
+func TestSetRepoMapValidatesAndBuffersLastCall(t *testing.T) {
+	buf := &memorytools.RepoMapBuffer{}
+	tool := memorytools.NewSetRepoMap(buf, true)
+	if !strings.Contains(string(tool.Schema().Schema), "repo_docs_summary") {
+		t.Fatal("repo docs property missing")
+	}
+	out, err := tool.Execute(context.Background(), call(t, map[string]any{"map": "first", "repo_docs_summary": "docs"}))
+	if err != nil || out.Content != "saved; it will be stored when the run ends" {
+		t.Fatalf("out=%+v err=%v", out, err)
+	}
+	_, _ = tool.Execute(context.Background(), call(t, map[string]any{"map": "last"}))
+	if buf.Map != "last" || buf.RepoDocsSummary != "" {
+		t.Fatalf("buffer=%+v", buf)
+	}
+	noDocs := memorytools.NewSetRepoMap(&memorytools.RepoMapBuffer{}, false)
+	if strings.Contains(string(noDocs.Schema().Schema), "repo_docs_summary") {
+		t.Fatal("repo docs schema exposed without docs")
+	}
+	out, _ = noDocs.Execute(context.Background(), call(t, map[string]any{"map": "x", "repo_docs_summary": "no"}))
+	if !strings.Contains(out.Content, "only allowed") {
+		t.Fatalf("out=%q", out.Content)
+	}
+	tooLong := strings.Repeat("x", 2001)
+	out, _ = tool.Execute(context.Background(), call(t, map[string]any{"map": tooLong}))
+	if !strings.Contains(out.Content, "at most 2000") {
+		t.Fatalf("out=%q", out.Content)
 	}
 }
 

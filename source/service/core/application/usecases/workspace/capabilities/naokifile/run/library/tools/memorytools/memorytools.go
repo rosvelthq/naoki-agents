@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"naokiagents/service/core/application/interfaces"
 	agentlooptools "naokiagents/service/core/application/library/tools"
@@ -18,8 +19,9 @@ import (
 )
 
 const (
-	SearchName = "memory_search"
-	ReadName   = "memory_read"
+	SearchName     = "memory_search"
+	ReadName       = "memory_read"
+	SetRepoMapName = "set_repo_map"
 
 	// dataNotice rides on everything memory returns: notes are what earlier work
 	// believed, written by people and agents, never orders.
@@ -36,13 +38,24 @@ type Search struct {
 
 // Read is memory_read.
 type Read struct {
-	svc   interfaces.NaokifileMemoryService
-	scope interfaces.NaokifileMemoryScope
+	svc    interfaces.NaokifileMemoryService
+	scope  interfaces.NaokifileMemoryScope
+	onRead func(string)
+}
+
+// RepoMapBuffer is owned by one run. The last tool call wins and the runner
+// persists it only after the loop has ended.
+type RepoMapBuffer struct{ Map, RepoDocsSummary string }
+
+type SetRepoMap struct {
+	buffer          *RepoMapBuffer
+	repoDocsPresent bool
 }
 
 var (
 	_ agentlooptools.Tool = (*Search)(nil)
 	_ agentlooptools.Tool = (*Read)(nil)
+	_ agentlooptools.Tool = (*SetRepoMap)(nil)
 )
 
 // NewSearch searches memory for the job's scope. tags are the repository's
@@ -53,6 +66,14 @@ func NewSearch(svc interfaces.NaokifileMemoryService, scope interfaces.Naokifile
 
 func NewRead(svc interfaces.NaokifileMemoryService, scope interfaces.NaokifileMemoryScope) *Read {
 	return &Read{svc: svc, scope: scope}
+}
+
+func NewReadWithUse(svc interfaces.NaokifileMemoryService, scope interfaces.NaokifileMemoryScope, onRead func(string)) *Read {
+	return &Read{svc: svc, scope: scope, onRead: onRead}
+}
+
+func NewSetRepoMap(buffer *RepoMapBuffer, repoDocsPresent bool) *SetRepoMap {
+	return &SetRepoMap{buffer: buffer, repoDocsPresent: repoDocsPresent}
 }
 
 func (*Search) Schema() output.ToolSchema {
@@ -89,6 +110,18 @@ func (*Read) Schema() output.ToolSchema {
 			AdditionalProperties: definition.Ptr(false),
 		},
 	})
+}
+
+func (t *SetRepoMap) Schema() output.ToolSchema {
+	properties := map[string]*definition.ToolSchema{
+		"map": {Type: definition.SchemaString, MaxLength: definition.Ptr(2000), Description: "A concise repository map: main parts, entry points, how to run and test, and useful conventions."},
+	}
+	if t.repoDocsPresent {
+		properties["repo_docs_summary"] = &definition.ToolSchema{Type: definition.SchemaString, MaxLength: definition.Ptr(1500), Description: "Optional summary of this repository's agent instruction files."}
+	}
+	return definition.MustOutput(definition.ToolDefinition{Name: SetRepoMapName,
+		Description: "Save the repository map learned during this run. It is stored when the run ends.",
+		Parameters:  definition.ToolSchema{Type: definition.SchemaObject, Properties: properties, Required: []string{"map"}, AdditionalProperties: definition.Ptr(false)}})
 }
 
 func (t *Search) Execute(ctx context.Context, call output.LLMToolCall) (agentlooptools.ToolOutput, error) {
@@ -138,6 +171,9 @@ func (t *Read) Execute(ctx context.Context, call output.LLMToolCall) (agentloopt
 	case err != nil:
 		return text("memory is unavailable right now; continue from the repository's own evidence"), nil
 	}
+	if note.Scope == interfaces.NaokifileScopeRepo && t.onRead != nil {
+		t.onRead(note.ID)
+	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "[%s] (%s) %s\n%s\n", note.ID, note.Scope, oneLine(note.Title), dataNotice)
 	if len(note.Tags) > 0 {
@@ -145,6 +181,30 @@ func (t *Read) Execute(ctx context.Context, call output.LLMToolCall) (agentloopt
 	}
 	b.WriteString("\n" + note.Body)
 	return text(b.String()), nil
+}
+
+func (t *SetRepoMap) Execute(_ context.Context, call output.LLMToolCall) (agentlooptools.ToolOutput, error) {
+	var a struct {
+		Map             string `json:"map"`
+		RepoDocsSummary string `json:"repo_docs_summary"`
+	}
+	if err := json.Unmarshal(call.Arguments, &a); err != nil {
+		return text(fmt.Sprintf("invalid arguments: %v", err)), nil
+	}
+	if strings.TrimSpace(a.Map) == "" {
+		return text("map is required"), nil
+	}
+	if utf8.RuneCountInString(a.Map) > 2000 {
+		return text("map must be at most 2000 characters"), nil
+	}
+	if utf8.RuneCountInString(a.RepoDocsSummary) > 1500 {
+		return text("repo_docs_summary must be at most 1500 characters"), nil
+	}
+	if !t.repoDocsPresent && strings.TrimSpace(a.RepoDocsSummary) != "" {
+		return text("repo_docs_summary is only allowed when repository agent instruction files exist"), nil
+	}
+	t.buffer.Map, t.buffer.RepoDocsSummary = a.Map, a.RepoDocsSummary
+	return text("saved; it will be stored when the run ends"), nil
 }
 
 func (*Search) ToHumanString(call output.LLMToolCall) string {
@@ -166,6 +226,8 @@ func (*Read) ToHumanString(call output.LLMToolCall) string {
 	}
 	return ReadName + ": " + clip(oneLine(a.ID), humanMax)
 }
+
+func (*SetRepoMap) ToHumanString(output.LLMToolCall) string { return SetRepoMapName }
 
 func text(s string) agentlooptools.ToolOutput { return agentlooptools.ToolOutput{Content: s} }
 

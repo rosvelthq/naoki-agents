@@ -189,7 +189,7 @@ func (r *Repository) Supersede(ctx context.Context, orgID, oldID, newID string) 
 	res, err := r.pg.Conn(ctx).ExecContext(ctx,
 		`UPDATE mem_org_memories
 		 SET status = 'ARCHIVED', archived_at = now(), superseded_by = $3, updated_at = now()
-		 WHERE organization_id = $1 AND id = $2 AND status <> 'ARCHIVED'
+		 WHERE organization_id = $1 AND id = $2 AND superseded_by IS NULL
 		   AND EXISTS (SELECT 1 FROM mem_org_memories n WHERE n.organization_id = $1 AND n.id = $3)`,
 		orgID, oldID, newID)
 	if err != nil {

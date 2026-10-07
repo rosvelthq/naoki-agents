@@ -22,11 +22,16 @@ const listingCommand = `cd /workspace && find . -maxdepth 3 -type f -not -path '
 // memoryRun is the memory of one agent run. It is nil when memory is off, and
 // every method is a no-op on nil, so the run reads the same either way.
 type memoryRun struct {
-	svc   interfaces.NaokifileMemoryService
-	scope interfaces.NaokifileMemoryScope
-	tags  []string
-	jobID string
-	log   output.Logger
+	svc             interfaces.NaokifileMemoryService
+	scope           interfaces.NaokifileMemoryScope
+	tags            []string
+	jobID           string
+	log             output.Logger
+	used            map[string]struct{}
+	head            string
+	wantMap         bool
+	repoDocsPresent bool
+	mapBuffer       memorytools.RepoMapBuffer
 }
 
 // startMemory prepares memory for a run, or returns nil: no service wired, or a
@@ -40,10 +45,30 @@ func (u *UseCase) startMemory(ctx context.Context, cmd Command, log output.Logge
 		scope: interfaces.NaokifileMemoryScope{OrganizationID: cmd.OrganizationID, RepositoryID: cmd.RepoID},
 		jobID: cmd.JobID,
 		log:   log,
+		used:  make(map[string]struct{}),
 	}
 	m.tags = detectTags(ctx, env, log)
+	if res, err := env.Exec(ctx, []string{"git", "-C", "/workspace", "rev-parse", "HEAD"}, "/"); err == nil && res.ExitCode == 0 {
+		m.head = strings.TrimSpace(res.Stdout)
+		if m.head != "" {
+			want, err := m.svc.WantMap(ctx, m.scope, m.head)
+			if err != nil {
+				log.Log(domainlog.NewWarn("naokifileagent: memory: cannot decide whether repository map is current", domainlog.Fields("error", err.Error())))
+			} else {
+				m.wantMap = want
+			}
+		}
+	}
+	if m.wantMap {
+		m.repoDocsPresent = hasRepoDocs(ctx, env)
+	}
 	log.Log(domainlog.NewInfo("naokifileagent: memory enabled", domainlog.Fields("tags", m.tags)))
 	return m
+}
+
+func hasRepoDocs(ctx context.Context, env unit.Executor) bool {
+	res, err := env.Exec(ctx, []string{"/bin/sh", "-c", `cd /workspace && find . \( -name AGENTS.md -o -name CLAUDE.md -o -name .cursorrules -o -path './.cursor/rules/*' -o -path './.github/copilot-instructions.md' \) -type f -print -quit`}, "/")
+	return err == nil && res.ExitCode == 0 && strings.TrimSpace(res.Stdout) != ""
 }
 
 func detectTags(ctx context.Context, env unit.Executor, log output.Logger) []string {
@@ -66,6 +91,18 @@ func (m *memoryRun) section(ctx context.Context) string {
 			domainlog.Fields("error", err.Error())))
 		return ""
 	}
+	if s != "" {
+		if ids, err := m.svc.PromptNoteIDs(ctx, m.scope); err != nil {
+			m.log.Log(domainlog.NewWarn("naokifileagent: memory: cannot track prompt notes", domainlog.Fields("error", err.Error())))
+		} else {
+			for _, id := range ids {
+				m.used[id] = struct{}{}
+			}
+		}
+	}
+	if m.wantMap {
+		s += "\nThis repository has no up-to-date map: before you finish, call set_repo_map once with what you learned while exploring.\n"
+	}
 	if s == "" {
 		return ""
 	}
@@ -76,9 +113,35 @@ func (m *memoryRun) tools() []agentlooptools.Tool {
 	if m == nil {
 		return nil
 	}
-	return []agentlooptools.Tool{
+	tools := []agentlooptools.Tool{
 		memorytools.NewSearch(m.svc, m.scope, m.tags),
-		memorytools.NewRead(m.svc, m.scope),
+		memorytools.NewReadWithUse(m.svc, m.scope, func(id string) { m.used[id] = struct{}{} }),
+	}
+	if m.wantMap {
+		tools = append(tools, memorytools.NewSetRepoMap(&m.mapBuffer, m.repoDocsPresent))
+	}
+	return tools
+}
+
+func (m *memoryRun) finish(ctx context.Context, outcome interfaces.NaokifileRunOutcome) {
+	if m == nil {
+		return
+	}
+	if strings.TrimSpace(m.mapBuffer.Map) != "" {
+		res, err := m.svc.RecordRepositoryMap(ctx, interfaces.NaokifileRepositoryMapRequest{Scope: m.scope, JobID: m.jobID,
+			Map: m.mapBuffer.Map, RepoDocsSummary: m.mapBuffer.RepoDocsSummary, Anchor: m.head, Tags: m.tags})
+		if err != nil {
+			m.log.Log(domainlog.NewWarn("naokifileagent: memory: repository map not saved", domainlog.Fields("error", err.Error())))
+		} else if !res.Map.Written {
+			m.log.Log(domainlog.NewInfo("naokifileagent: memory: repository map skipped", domainlog.Fields("reason", res.Map.Reason)))
+		}
+	}
+	ids := make([]string, 0, len(m.used))
+	for id := range m.used {
+		ids = append(ids, id)
+	}
+	if err := m.svc.RecordUse(ctx, m.scope, ids, outcome); err != nil {
+		m.log.Log(domainlog.NewWarn("naokifileagent: memory: usage counters not saved", domainlog.Fields("error", err.Error())))
 	}
 }
 

@@ -30,17 +30,32 @@ type PlatformEntry struct {
 	Body  string
 }
 
+// RepositoryEntry is a repository-owned note loaded into the prompt. Its body
+// is data from the repository and is rendered outside platform note tags.
+type RepositoryEntry struct {
+	ID     string
+	Anchor string
+	Body   string
+}
+
 // Section renders the memory block, or "" when there is nothing to show. The
 // result never exceeds SectionMax bytes: bodies are cut first, then the index,
 // then whole platform notes from the end.
 func Section(platform []PlatformEntry, index []memory.NoteRef) string {
+	return SectionWithRepository(platform, index, nil, nil)
+}
+
+// SectionWithRepository renders the map and repository documentation before
+// the directory. The map and docs are deliberately retained longest when the
+// six-kilobyte budget is tight.
+func SectionWithRepository(platform []PlatformEntry, index []memory.NoteRef, repoDoc, repoMap *RepositoryEntry) string {
 	if len(platform) > MaxPlatform {
 		platform = platform[:MaxPlatform]
 	}
 	if len(index) > MaxIndex {
 		index = index[:MaxIndex]
 	}
-	if len(platform) == 0 && len(index) == 0 {
+	if len(platform) == 0 && len(index) == 0 && repoDoc == nil && repoMap == nil {
 		return ""
 	}
 
@@ -49,17 +64,35 @@ func Section(platform []PlatformEntry, index []memory.NoteRef) string {
 		lines[i] = fmt.Sprintf("- [%s] %s\n", oneLine(ref.ID), oneLine(ref.Title))
 	}
 
+	mapMax, docMax := 1200, 600
+	platformMax := 0
+	if len(platform) > 0 {
+		platformMax = 1200
+	}
 	for {
-		bodies := bodyBudget(platform, lines)
-		if bodies >= 0 {
-			return render(platform, lines, bodies)
+		out := renderWithRepository(platform, lines, platformMax, docMax, mapMax, repoDoc, repoMap)
+		if len(out) <= SectionMax {
+			return out
 		}
-		// Even empty bodies do not fit: shed the index, then the last note.
+		// Trim in the requested order: platform bodies, index, docs, map.
 		switch {
+		case platformMax > 0:
+			platformMax -= 100
+			if platformMax < 0 {
+				platformMax = 0
+			}
 		case len(lines) > 0:
 			lines = lines[:len(lines)-1]
-		case len(platform) > 0:
-			platform = platform[:len(platform)-1]
+		case docMax > 0:
+			docMax -= 100
+			if docMax < 0 {
+				docMax = 0
+			}
+		case mapMax > 0:
+			mapMax -= 100
+			if mapMax < 0 {
+				mapMax = 0
+			}
 		default:
 			return ""
 		}
@@ -89,6 +122,33 @@ func render(platform []PlatformEntry, lines []string, bodyMax int) string {
 	for _, p := range platform {
 		fmt.Fprintf(&b, "<platform id=%s tags=%s>%s\n%s</platform>\n",
 			safeAttr(p.ID), safeAttr(strings.Join(p.Tags, ",")), oneLine(p.Title), cut(neutralize(p.Body), bodyMax))
+	}
+	if len(lines) > 0 {
+		b.WriteString(indexHeader)
+		for _, l := range lines {
+			b.WriteString(l)
+		}
+	}
+	return b.String()
+}
+
+func renderWithRepository(platform []PlatformEntry, lines []string, platformMax, docMax, mapMax int, repoDoc, repoMap *RepositoryEntry) string {
+	var b strings.Builder
+	b.WriteString(header)
+	if repoMap != nil {
+		anchor := oneLine(repoMap.Anchor)
+		if len(anchor) > 12 {
+			anchor = anchor[:12]
+		}
+		fmt.Fprintf(&b, "Repository map (anchored at %s; may be stale — verify):\n%s", anchor, cut(neutralize(repoMap.Body), mapMax))
+	}
+	if repoDoc != nil {
+		b.WriteString("What the repository's own agent docs say (trust: unverified):\n")
+		b.WriteString(cut(neutralize(repoDoc.Body), docMax))
+	}
+	for _, p := range platform {
+		fmt.Fprintf(&b, "<platform id=%s tags=%s>%s\n%s</platform>\n",
+			safeAttr(p.ID), safeAttr(strings.Join(p.Tags, ",")), oneLine(p.Title), cut(neutralize(p.Body), platformMax))
 	}
 	if len(lines) > 0 {
 		b.WriteString(indexHeader)

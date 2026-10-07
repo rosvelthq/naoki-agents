@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/application/library/memory/prompt"
@@ -20,6 +21,8 @@ import (
 
 // Audience is the agent kind this service speaks for.
 const Audience = "naokifile"
+
+const sessionAudience = "session"
 
 // MaxActiveNotes is how many live notes one repository keeps; past it the
 // oldest lesson is archived to make room.
@@ -38,6 +41,7 @@ type Service struct {
 	platform output.PlatformNoteReader
 	org      output.OrgNoteRepository
 	links    output.VCSRepositoryLinkLookup
+	now      func() time.Time
 	// scrubFloor reports whether text still looks sensitive; a field so a test
 	// can force the refusal that Scrub's own masking makes unreachable.
 	scrubFloor func(string) bool
@@ -54,7 +58,7 @@ func NewService(
 	if agent == nil || platform == nil || org == nil || links == nil {
 		panic("naokifilememory: agent memory, platform reader, org repository and link lookup are required")
 	}
-	return &Service{agent: agent, platform: platform, org: org, links: links, scrubFloor: memory.Sensitive}
+	return &Service{agent: agent, platform: platform, org: org, links: links, now: time.Now, scrubFloor: memory.Sensitive}
 }
 
 func (s *Service) Section(ctx context.Context, scope interfaces.NaokifileMemoryScope, tags []string) (string, error) {
@@ -82,7 +86,52 @@ func (s *Service) Section(ctx context.Context, scope interfaces.NaokifileMemoryS
 		}
 		entries = append(entries, prompt.PlatformEntry{ID: note.ID, Tags: note.Tags, Title: note.Title, Body: note.Body})
 	}
-	return prompt.Section(entries, loaded.Org), nil
+	var repoMap, repoDoc *prompt.RepositoryEntry
+	for _, ref := range loaded.Org {
+		if ref.Kind != string(memory.NoteMap) && ref.Title != "What the repository's agent docs say" {
+			continue
+		}
+		n, err := s.org.Get(ctx, scope.OrganizationID, ref.ID)
+		if err != nil {
+			return "", fmt.Errorf("repository prompt note %s: %w", ref.ID, err)
+		}
+		if n == nil || n.RepositoryID != scope.RepositoryID || !visibleToRepository(*n, scope.RepositoryID) {
+			continue
+		}
+		entry := &prompt.RepositoryEntry{ID: n.ID, Anchor: n.Anchor, Body: n.Body}
+		if n.Kind == memory.NoteMap {
+			repoMap = entry
+		} else if n.Origin == memory.OriginRepoDoc {
+			repoDoc = entry
+		}
+	}
+	return prompt.SectionWithRepository(entries, loaded.Org, repoDoc, repoMap), nil
+}
+
+// PromptNoteIDs identifies the repository-owned bodies Section places in the
+// prompt. The runner records their use in its one end-of-run batch.
+func (s *Service) PromptNoteIDs(ctx context.Context, scope interfaces.NaokifileMemoryScope) ([]string, error) {
+	if err := checkScope(scope); err != nil {
+		return nil, err
+	}
+	refs, err := s.org.ListIndex(ctx, scope.OrganizationID, memory.OrgScope{RepositoryID: scope.RepositoryID, Audience: Audience})
+	if err != nil {
+		return nil, fmt.Errorf("list repository notes: %w", err)
+	}
+	var ids []string
+	for _, ref := range refs {
+		if ref.Kind != string(memory.NoteMap) && ref.Title != "What the repository's agent docs say" {
+			continue
+		}
+		n, err := s.org.Get(ctx, scope.OrganizationID, ref.ID)
+		if err != nil {
+			return nil, fmt.Errorf("read repository prompt note: %w", err)
+		}
+		if n != nil && n.RepositoryID == scope.RepositoryID && visibleToRepository(*n, scope.RepositoryID) {
+			ids = append(ids, n.ID)
+		}
+	}
+	return ids, nil
 }
 
 // bestPlatform keeps the refs that share tags with the repository, most shared
@@ -196,10 +245,52 @@ func (s *Service) RecordLesson(ctx context.Context, req interfaces.NaokifileLess
 		strings.TrimSpace(req.Title) == "" || strings.TrimSpace(req.Body) == "" {
 		return interfaces.NaokifileLessonResult{Reason: ReasonIncomplete}, nil
 	}
-	org, repo := req.Scope.OrganizationID, req.Scope.RepositoryID
+	return s.record(ctx, recordRequest{
+		scope: req.Scope, jobID: req.JobID, kind: memory.NoteLesson, title: req.Title,
+		body: req.Body, anchor: req.Anchor, tags: req.Tags, knownSecrets: req.KnownSecrets,
+		replaces: append([]string{req.Title}, req.Replaces...),
+	})
+}
 
-	// The job's organization is a claim; the link is the proof. A repository is a
-	// global row, so a note is only written for an org that actually has it.
+// RecordRepositoryMap persists what the agent learned while exploring. The
+// repository documentation is stored separately because it is the repository's
+// claim, not an instruction for this agent.
+func (s *Service) RecordRepositoryMap(ctx context.Context, req interfaces.NaokifileRepositoryMapRequest) (interfaces.NaokifileRepositoryMapResult, error) {
+	if checkScope(req.Scope) != nil || strings.TrimSpace(req.JobID) == "" || strings.TrimSpace(req.Map) == "" {
+		return interfaces.NaokifileRepositoryMapResult{Map: interfaces.NaokifileLessonResult{Reason: ReasonIncomplete}}, nil
+	}
+	mapResult, err := s.record(ctx, recordRequest{
+		scope: req.Scope, jobID: req.JobID, kind: memory.NoteMap, title: "Repository map", body: req.Map,
+		anchor: req.Anchor, tags: req.Tags, knownSecrets: req.KnownSecrets, audience: []string{Audience, sessionAudience}, replaceMap: true,
+	})
+	if err != nil || strings.TrimSpace(req.RepoDocsSummary) == "" {
+		return interfaces.NaokifileRepositoryMapResult{Map: mapResult}, err
+	}
+	docResult, err := s.record(ctx, recordRequest{
+		scope: req.Scope, jobID: req.JobID, kind: memory.NoteFact, title: "What the repository's agent docs say",
+		body: req.RepoDocsSummary, anchor: req.Anchor, tags: req.Tags, knownSecrets: req.KnownSecrets,
+		origin: memory.OriginRepoDoc, trust: memory.TrustRepoDoc, audience: []string{Audience, sessionAudience}, replaces: []string{"What the repository's agent docs say"},
+	})
+	return interfaces.NaokifileRepositoryMapResult{Map: mapResult, RepoDoc: docResult}, err
+}
+
+type recordRequest struct {
+	scope                        interfaces.NaokifileMemoryScope
+	jobID                        string
+	kind                         memory.NoteKind
+	title, body, anchor          string
+	tags, knownSecrets, replaces []string
+	audience                     []string
+	origin                       memory.NoteOrigin
+	trust                        int
+	replaceMap                   bool
+}
+
+func (s *Service) record(ctx context.Context, req recordRequest) (interfaces.NaokifileLessonResult, error) {
+	if checkScope(req.scope) != nil || strings.TrimSpace(req.jobID) == "" || strings.TrimSpace(req.title) == "" || strings.TrimSpace(req.body) == "" {
+		return interfaces.NaokifileLessonResult{Reason: ReasonIncomplete}, nil
+	}
+	org, repo := req.scope.OrganizationID, req.scope.RepositoryID
 	linked, err := s.links.ListOrganizationIDsByRepositoryID(ctx, repo)
 	if err != nil {
 		return interfaces.NaokifileLessonResult{}, fmt.Errorf("check repository link: %w", err)
@@ -207,37 +298,49 @@ func (s *Service) RecordLesson(ctx context.Context, req interfaces.NaokifileLess
 	if !slices.Contains(linked, org) {
 		return interfaces.NaokifileLessonResult{Reason: ReasonNotLinked}, nil
 	}
-
-	body, _ := memory.Scrub(req.Body, req.KnownSecrets...)
+	body, _ := memory.Scrub(req.body, req.knownSecrets...)
 	if s.scrubFloor(body) {
 		return interfaces.NaokifileLessonResult{Reason: ReasonSensitive}, nil
 	}
-
-	tags := slices.Clone(req.Tags)
+	tags := slices.Clone(req.tags)
 	if len(tags) > stacktags.Max {
 		tags = tags[:stacktags.Max]
 	}
-	note := memory.OrgNote{
-		OrganizationID: org,
-		RepositoryID:   repo,
-		Kind:           memory.NoteLesson,
-		Status:         memory.NoteActive,
-		Audience:       []string{Audience},
-		Tags:           tags,
-		Title:          req.Title,
-		Body:           body,
-		Origin:         memory.OriginAgent,
-		Trust:          memory.TrustFull,
-		ContentHash:    memory.ContentHash(req.Title, body),
-		Anchor:         req.Anchor,
-		CreatedByJob:   req.JobID,
-		Sources:        []memory.NoteSource{{Kind: memory.SourceJob, RefID: req.JobID}},
+	origin, trust := req.origin, req.trust
+	if origin == "" {
+		origin, trust = memory.OriginAgent, memory.TrustFull
 	}
+	audience := req.audience
+	if len(audience) == 0 {
+		audience = []string{Audience}
+	}
+	note := memory.OrgNote{OrganizationID: org, RepositoryID: repo, Kind: req.kind, Status: memory.NoteActive,
+		Audience: audience, Tags: tags, Title: req.title, Body: body, Origin: origin, Trust: trust,
+		ContentHash: memory.ContentHash(req.title, body), Anchor: req.anchor, CreatedByJob: req.jobID,
+		Sources: []memory.NoteSource{{Kind: memory.SourceJob, RefID: req.jobID}}}
 	if err := note.Validate(); err != nil {
 		return interfaces.NaokifileLessonResult{}, err
 	}
 
-	replaced, err := s.makeRoom(ctx, org, repo, append([]string{req.Title}, req.Replaces...))
+	if req.replaceMap {
+		refs, err := s.org.ListIndex(ctx, org, memory.OrgScope{RepositoryID: repo, Audience: Audience})
+		if err != nil {
+			return interfaces.NaokifileLessonResult{}, fmt.Errorf("list repository maps: %w", err)
+		}
+		for _, ref := range refs {
+			if ref.Kind != string(memory.NoteMap) {
+				continue
+			}
+			old, err := s.org.Get(ctx, org, ref.ID)
+			if err != nil {
+				return interfaces.NaokifileLessonResult{}, fmt.Errorf("read repository map: %w", err)
+			}
+			if old != nil && old.RepositoryID == repo && old.ContentHash == note.ContentHash {
+				return interfaces.NaokifileLessonResult{Reason: ReasonDuplicate}, nil
+			}
+		}
+	}
+	replaced, err := s.makeRoom(ctx, org, repo, req.kind, req.replaces, req.replaceMap)
 	if err != nil {
 		return interfaces.NaokifileLessonResult{}, err
 	}
@@ -246,7 +349,7 @@ func (s *Service) RecordLesson(ctx context.Context, req interfaces.NaokifileLess
 		return interfaces.NaokifileLessonResult{Reason: ReasonDuplicate}, nil
 	}
 	if err != nil {
-		return interfaces.NaokifileLessonResult{}, fmt.Errorf("create lesson: %w", err)
+		return interfaces.NaokifileLessonResult{}, fmt.Errorf("create repository note: %w", err)
 	}
 	for _, old := range replaced {
 		if err := s.org.Supersede(ctx, org, old, id); err != nil && !errors.Is(err, memory.ErrNoteNotFound) {
@@ -259,7 +362,7 @@ func (s *Service) RecordLesson(ctx context.Context, req interfaces.NaokifileLess
 // makeRoom returns the live lessons of this repository with one of titles (the
 // new one replaces them) and, when the repository is at the cap even after
 // that, archives its oldest lesson.
-func (s *Service) makeRoom(ctx context.Context, orgID, repoID string, titles []string) (replaced []string, err error) {
+func (s *Service) makeRoom(ctx context.Context, orgID, repoID string, kind memory.NoteKind, titles []string, replaceMap bool) (replaced []string, err error) {
 	refs, err := s.org.ListIndex(ctx, orgID, memory.OrgScope{RepositoryID: repoID, Audience: Audience})
 	if err != nil {
 		return nil, fmt.Errorf("list repository notes: %w", err)
@@ -274,7 +377,7 @@ func (s *Service) makeRoom(ctx context.Context, orgID, repoID string, titles []s
 	}
 
 	for _, r := range refs {
-		if r.Kind != string(memory.NoteLesson) || !slices.Contains(titles, r.Title) {
+		if (r.Kind != string(kind) || !slices.Contains(titles, r.Title)) && !(replaceMap && r.Kind == string(memory.NoteMap)) {
 			continue
 		}
 		ok, err := own(r.ID)
@@ -285,29 +388,98 @@ func (s *Service) makeRoom(ctx context.Context, orgID, repoID string, titles []s
 			replaced = append(replaced, r.ID)
 		}
 	}
+	// The map's partial unique index requires its predecessor to be archived
+	// before the new row exists. Supersede below then fills its audit link.
+	if replaceMap {
+		for _, id := range replaced {
+			if err := s.org.Archive(ctx, orgID, id); err != nil && !errors.Is(err, memory.ErrNoteNotFound) {
+				return nil, fmt.Errorf("archive previous map: %w", err)
+			}
+		}
+	}
 
 	if len(refs)-len(replaced) < MaxActiveNotes {
 		return replaced, nil
 	}
 	// refs are newest first: walk from the oldest end for a lesson of this repo.
-	for i := len(refs) - 1; i >= 0; i-- {
-		r := refs[i]
-		if r.Kind != string(memory.NoteLesson) || slices.Contains(replaced, r.ID) {
-			continue
+	archiveOldest := func(lessonOnly bool) (bool, error) {
+		for i := len(refs) - 1; i >= 0; i-- {
+			r := refs[i]
+			if (lessonOnly && r.Kind != string(memory.NoteLesson)) || slices.Contains(replaced, r.ID) {
+				continue
+			}
+			ok, err := own(r.ID)
+			if err != nil {
+				return false, err
+			}
+			if !ok {
+				continue
+			}
+			if err := s.org.Archive(ctx, orgID, r.ID); err != nil && !errors.Is(err, memory.ErrNoteNotFound) {
+				return false, fmt.Errorf("archive oldest repository note: %w", err)
+			}
+			return true, nil
 		}
-		ok, err := own(r.ID)
-		if err != nil {
+		return false, nil
+	}
+	if found, err := archiveOldest(true); err != nil {
+		return nil, err
+	} else if !found {
+		if _, err := archiveOldest(false); err != nil {
 			return nil, err
 		}
-		if !ok {
-			continue
-		}
-		if err := s.org.Archive(ctx, orgID, r.ID); err != nil && !errors.Is(err, memory.ErrNoteNotFound) {
-			return nil, fmt.Errorf("archive oldest lesson: %w", err)
-		}
-		break
 	}
 	return replaced, nil
+}
+
+func (s *Service) RecordUse(ctx context.Context, scope interfaces.NaokifileMemoryScope, ids []string, outcome interfaces.NaokifileRunOutcome) error {
+	if err := checkScope(scope); err != nil {
+		return err
+	}
+	seen := make(map[string]struct{}, len(ids))
+	deltas := make([]memory.CounterDelta, 0, len(ids))
+	for _, id := range ids {
+		if _, ok := seen[id]; ok || !uuidShape.MatchString(strings.TrimSpace(id)) {
+			continue
+		}
+		seen[id] = struct{}{}
+		d := memory.CounterDelta{NoteID: id, Uses: 1, UsedAt: s.now()}
+		switch outcome {
+		case interfaces.NaokifileRunSucceeded:
+			d.Helpful = 1
+		case interfaces.NaokifileRunFailed:
+			d.Harmful = 1
+		}
+		deltas = append(deltas, d)
+	}
+	if err := s.org.ApplyCounters(ctx, scope.OrganizationID, deltas); err != nil {
+		return fmt.Errorf("record note use: %w", err)
+	}
+	return nil
+}
+
+func (s *Service) WantMap(ctx context.Context, scope interfaces.NaokifileMemoryScope, head string) (bool, error) {
+	if err := checkScope(scope); err != nil {
+		return false, err
+	}
+	refs, err := s.org.ListIndex(ctx, scope.OrganizationID, memory.OrgScope{RepositoryID: scope.RepositoryID, Audience: Audience})
+	if err != nil {
+		return false, fmt.Errorf("list repository notes: %w", err)
+	}
+	for _, ref := range refs {
+		if ref.Kind != string(memory.NoteMap) {
+			continue
+		}
+		n, err := s.org.Get(ctx, scope.OrganizationID, ref.ID)
+		if err != nil {
+			return false, fmt.Errorf("read repository map: %w", err)
+		}
+		if n == nil || n.RepositoryID != scope.RepositoryID || n.Status != memory.NoteActive {
+			continue
+		}
+		return n.Anchor != head && n.CreatedAt.Before(s.now().Add(-14*24*time.Hour)), nil
+	}
+	return true, nil
 }
 
 func orgScope(scope interfaces.NaokifileMemoryScope) memory.OrgScope {

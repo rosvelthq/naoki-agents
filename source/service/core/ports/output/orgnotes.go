@@ -25,8 +25,9 @@ type OrgNoteRepository interface {
 	// when it is not in orgID or already archived.
 	Archive(ctx context.Context, orgID, id string) error
 	// Supersede archives oldID and points its superseded_by at newID, both in
-	// orgID; memory.ErrNoteNotFound when either is not in orgID or oldID is
-	// already archived.
+	// orgID; memory.ErrNoteNotFound when either is not in orgID. An archived
+	// oldID without superseded_by may be linked too: MAP must be archived before
+	// its replacement can satisfy the one-active-map database constraint.
 	Supersede(ctx context.Context, orgID, oldID, newID string) error
 	// ApplyCounters adds the deltas to the notes of orgID in one statement;
 	// deltas for notes outside orgID are ignored.

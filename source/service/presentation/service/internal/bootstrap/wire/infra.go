@@ -53,6 +53,7 @@ import (
 	webfetch "naokiagents/service/adapters/webfetch/readability"
 	websearch "naokiagents/service/adapters/websearch/tavily"
 	llmusagereaper "naokiagents/service/adapters/workers/llmusagereaper"
+	memorypromoter "naokiagents/service/adapters/workers/memorypromoter"
 	memoryreaper "naokiagents/service/adapters/workers/memoryreaper"
 	storagereaper "naokiagents/service/adapters/workers/storagereaper"
 	"naokiagents/service/core/application/interfaces"
@@ -90,6 +91,7 @@ import (
 	renameintegration "naokiagents/service/core/application/usecases/projects/resources/integrationresources/rename"
 	unlinkintegration "naokiagents/service/core/application/usecases/projects/resources/integrationresources/unlink"
 	listprojectroles "naokiagents/service/core/application/usecases/projects/resources/roles/list"
+	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/ports/output"
 	"naokiagents/service/infrastructure/postgresql"
 	"naokiagents/service/presentation/service/internal/bootstrap/composition"
@@ -166,7 +168,14 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 	conversationsService := conversationspg.New(db)
 	d.Infra.Conversations = conversationsService
 	d.Infra.LLMUsageReaper = llmusagereaper.NewReaper(llmusagerepo.NewRepository(pg), llmusagereaper.Config{}, logger)
-	d.Infra.MemoryReaper = memoryreaper.NewReaper(memorymaintenancerepo.NewRepository(pg), memoryreaper.Config{}, logger)
+	memoryMaintenance := memorymaintenancerepo.NewRepository(pg)
+	d.Infra.MemoryReaper = memoryreaper.NewReaper(memoryMaintenance, memoryreaper.Config{}, logger)
+	d.Infra.MemoryPromotion = memoryMaintenance
+	if d.Infra.LLMRegistry != nil {
+		// Proposals are recipes for the NAOKIFILE agent, so they use its model.
+		d.Infra.MemoryPromoter = memorypromoter.NewPromoter(memoryMaintenance, d.Infra.LLMRegistry.StrictRoutingClient(),
+			memorypromoter.Config{Model: cfg.Jobs.ModelFor(job.KindNaokifileEvaluation)}, logger)
+	}
 	d.Infra.EnvironmentRoutingReader = environmentrepo.NewRoutingReader(pg)
 	txMgr := pgtx.NewTxManager(pg)
 

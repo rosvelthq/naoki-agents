@@ -23,7 +23,8 @@ func TestEveryEmbeddedSeedParses(t *testing.T) {
 			t.Fatalf("duplicate source key %s", n.SourceKey)
 		}
 		keys[n.SourceKey] = true
-		if !strings.HasPrefix(n.SourceKey, "platform/") || n.ContentHash == "" {
+		// A merged platform proposal keeps its proposal key as source key.
+		if !strings.HasPrefix(n.SourceKey, "platform/") && !memory.IsProposalKey(n.SourceKey) || n.ContentHash == "" {
 			t.Fatalf("unexpected seed %+v", n)
 		}
 		if err := n.Validate(); err != nil {

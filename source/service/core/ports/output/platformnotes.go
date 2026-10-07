@@ -27,10 +27,12 @@ type PlatformNoteSeeder interface {
 	// another instance holds the lock, fn is not run and acquired is false.
 	WithSeedLock(ctx context.Context, fn func(ctx context.Context) error) (acquired bool, err error)
 	// UpsertBySourceKey inserts or updates the note identified by SourceKey and
-	// restores it when archived. changed is false when the stored content
-	// already matched.
+	// makes it ACTIVE: an archived note is restored, and a PROPOSED one (a
+	// committed platform proposal) is promoted, keeping its evidence. changed
+	// is false when the stored content already matched and it was ACTIVE.
 	UpsertBySourceKey(ctx context.Context, note memory.PlatformNote) (changed bool, err error)
 	// ArchiveMissing archives every ACTIVE note whose source key is not in
-	// keepKeys and returns how many it archived.
+	// keepKeys and returns how many it archived. PROPOSED notes are left for
+	// review.
 	ArchiveMissing(ctx context.Context, keepKeys []string) (archived int, err error)
 }

@@ -59,8 +59,12 @@ var allowedFields = map[string]bool{
 }
 
 // Parse reads one seed: YAML-ish frontmatter (flat "name: value" lines, lists
-// as [a, b]), then a body whose first H1 is the title. sourceKey is the
-// file path; the returned key is the frontmatter's own identifier.
+// as [a, b], "#" comments), then a body whose first H1 is the title. sourceKey
+// is the file path; the returned key is the frontmatter's own identifier.
+//
+// A committed platform proposal (key starting with memory.ProposalKeyPrefix)
+// keeps its key as the source key instead of the path, so the seeder's upsert
+// turns the proposed row itself ACTIVE.
 func Parse(sourceKey, raw string) (memory.PlatformNote, string, error) {
 	front, rest, ok := splitFrontmatter(raw)
 	if !ok {
@@ -94,6 +98,9 @@ func Parse(sourceKey, raw string) (memory.PlatformNote, string, error) {
 		return memory.PlatformNote{}, "", fmt.Errorf("no H1 title")
 	}
 
+	if memory.IsProposalKey(fields["key"]) {
+		sourceKey = fields["key"]
+	}
 	n := memory.PlatformNote{
 		SourceKey:     sourceKey,
 		Kind:          memory.PlatformKind(fields["kind"]),

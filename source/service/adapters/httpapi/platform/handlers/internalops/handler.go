@@ -20,8 +20,9 @@ type ReloadFunc func(context.Context) error
 func (f ReloadFunc) Reload(ctx context.Context) error { return f(ctx) }
 
 type Handler struct {
-	reloader Reloader
-	secret   string
+	reloader  Reloader
+	secret    string
+	proposals ProposalLister
 }
 
 func NewHandler(reloader Reloader, secret string) *Handler {

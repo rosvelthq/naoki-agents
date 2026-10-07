@@ -28,6 +28,7 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 	mux.HandleFunc("GET /healthz", handleHealth)
 	if internalH != nil {
 		mux.HandleFunc("POST /internal/appvars/reload", internalH.ReloadAppvars)
+		mux.HandleFunc("GET /internal/memory/proposals", internalH.MemoryProposals)
 	}
 	if backlogH != nil {
 		mux.Handle("POST /v1/backlog/generate", middleware.Recovery()(http.HandlerFunc(backlogH.GenerateBacklog)))

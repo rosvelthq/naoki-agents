@@ -7,6 +7,7 @@ import (
 	pkgworkers "naokiagents/service/adapters/workers"
 	evaluationworker "naokiagents/service/adapters/workers/evaluation"
 	llmusagereaper "naokiagents/service/adapters/workers/llmusagereaper"
+	memorypromoter "naokiagents/service/adapters/workers/memorypromoter"
 	memoryreaper "naokiagents/service/adapters/workers/memoryreaper"
 	storagereaper "naokiagents/service/adapters/workers/storagereaper"
 	"naokiagents/service/core/application/interfaces"
@@ -74,4 +75,11 @@ type InfraDeps struct {
 	BroadcastPublisher output.BroadcastPublisher
 	GitHubPushInbox    <-chan push.Command
 	DispatchGitHubPush func(context.Context, push.Command) error
+
+	// MemoryPromoter proposes platform notes from lessons several
+	// organizations learned; nil when no LLM registry is wired.
+	MemoryPromoter *memorypromoter.Promoter
+	// MemoryPromotion is maintenance-only (cross-organization reads). Only the
+	// promoter and the internal proposals export may hold it.
+	MemoryPromotion output.MemoryPromotion
 }

@@ -33,6 +33,7 @@ import (
 	listforinstallation "naokiagents/service/core/application/usecases/vcs/resources/repositories/listforinstallation"
 	"naokiagents/service/core/domain/auth"
 	"naokiagents/service/core/domain/job"
+	"naokiagents/service/core/domain/memory"
 	"naokiagents/service/core/domain/organization"
 	"naokiagents/service/core/domain/project"
 	"naokiagents/service/core/domain/vcs"
@@ -371,6 +372,21 @@ func TestRegisterRoutes_internalOperations(t *testing.T) {
 	if reloadResponse.Code != http.StatusNoContent || !reloaded {
 		t.Fatalf("reload status=%d called=%v", reloadResponse.Code, reloaded)
 	}
+
+	internalH.WithProposals(proposalListerFunc(func(context.Context) ([]memory.PlatformProposal, error) { return nil, nil }))
+	proposalsRequest := httptest.NewRequest(http.MethodGet, "/internal/memory/proposals", nil)
+	proposalsRequest.Header.Set("X-Appvars-Reload-Secret", "secret")
+	proposalsResponse := httptest.NewRecorder()
+	h.ServeHTTP(proposalsResponse, proposalsRequest)
+	if proposalsResponse.Code != http.StatusOK || !strings.Contains(proposalsResponse.Body.String(), `"proposals":[]`) {
+		t.Fatalf("proposals status=%d body=%s", proposalsResponse.Code, proposalsResponse.Body)
+	}
+}
+
+type proposalListerFunc func(context.Context) ([]memory.PlatformProposal, error)
+
+func (f proposalListerFunc) ListProposals(ctx context.Context) ([]memory.PlatformProposal, error) {
+	return f(ctx)
 }
 
 func newTestApp(t *testing.T) *testorgscope.Factory {

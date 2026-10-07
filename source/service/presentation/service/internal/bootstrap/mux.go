@@ -166,6 +166,9 @@ func ConfigureHTTPMux(mux *http.ServeMux, d *dependencies.Dependencies) {
 			}),
 			d.Config.Appvars.ReloadSecret,
 		)
+		if d.Infra.MemoryPromotion != nil {
+			internalHandler.WithProposals(d.Infra.MemoryPromotion)
+		}
 	}
 
 	platform.RegisterRoutes(mux, d.App.Container(), d.Repos.Organization, backlogHandler, authHandler, platform.AuthRoutes{

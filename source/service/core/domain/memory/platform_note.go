@@ -25,7 +25,10 @@ const (
 type PlatformStatus string
 
 const (
-	PlatformActive   PlatformStatus = "ACTIVE"
+	PlatformActive PlatformStatus = "ACTIVE"
+	// PlatformProposed is a note promoted from organizations' lessons that
+	// waits for a person at Naoki to commit it as a seed. Agents never read it.
+	PlatformProposed PlatformStatus = "PROPOSED"
 	PlatformArchived PlatformStatus = "ARCHIVED"
 )
 

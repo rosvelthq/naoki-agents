@@ -2,6 +2,7 @@ package library
 
 import (
 	"fmt"
+	"naokiagents/service/core/application/library/communication"
 	"strings"
 
 	"naokiagents/service/core/ports/output"
@@ -176,6 +177,8 @@ Keep responses concise and status-aware (say what you are waiting on).
 func BuildSystemPrompt(repoLines []string, environmentBlock string) string {
 	var b strings.Builder
 	b.WriteString(SystemPrompt)
+	b.WriteString("\n\n")
+	b.WriteString(communication.PlainLanguage)
 	b.WriteString("\n\n## Project context\n")
 	if len(repoLines) == 0 {
 		b.WriteString("No linked repositories. You can still plan in chat; enabling a workspace will fail until a repo is linked.\n")

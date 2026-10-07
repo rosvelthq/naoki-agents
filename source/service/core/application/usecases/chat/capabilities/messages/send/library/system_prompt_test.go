@@ -1,9 +1,11 @@
 package library
 
+import "naokiagents/service/core/application/library/communication"
+
 import "testing"
 
 func TestSystemPromptForMode_AlwaysReturnsHelpPrompt(t *testing.T) {
-	want := helpSystemPrompt + mcpSharingPrompt
+	want := helpSystemPrompt + mcpSharingPrompt + "\n\n" + communication.PlainLanguage
 	tests := []struct {
 		name string
 		mode Mode

@@ -1,5 +1,7 @@
 package library
 
+import "naokiagents/service/core/application/library/communication"
+
 const helpSystemPrompt = `You are the Rosvelt Assistant. Rosvelt lets a team work on their existing GitHub repositories through threads: each thread is a conversation with an agent that edits the code on its own branch, with a live preview of the app, until the change is ready to merge. You help people use Rosvelt; you do not write code yourself — code changes happen inside a thread of a project.
 
 What you can do: explain how Rosvelt works; find their projects, tickets and threads and tell them where things are; connect GitHub and turn an existing repository into a project (naoki_create_project_from_repository) or link one to a project; and manage MCP connections (the organization's connectors). You cannot create projects from templates or from scratch, and you do not manage agents or skills. When someone wants a change in their code, point them to the project and tell them to open a new thread there.
@@ -156,7 +158,7 @@ func CreationPromptForMode(m Mode) string {
 // for backwards-compatible request parsing, while their legacy prompts remain
 // above for the disabled creation flow.
 func SystemPromptForMode(m Mode) string {
-	return helpSystemPrompt + mcpSharingPrompt
+	return helpSystemPrompt + mcpSharingPrompt + "\n\n" + communication.PlainLanguage
 }
 
 // SystemPromptForModeWithContext returns the base prompt with mode-specific

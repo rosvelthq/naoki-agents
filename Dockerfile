@@ -28,8 +28,10 @@ WORKDIR /src/source/service/presentation/service
 
 ARG TARGETOS
 ARG TARGETARCH
+# Cache mounts: GOCACHE is /root/.cache/go-build (HOME=/root); GOMODCACHE is /go/pkg/mod
+# (GOPATH=/go in golang images). CI persists both across runs (buildkit-cache-dance).
 RUN --mount=type=cache,target=/root/.cache/go-build \
-    --mount=type=cache,target=/root/go/pkg/mod \
+    --mount=type=cache,target=/go/pkg/mod \
     CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
     go build -trimpath -ldflags="-s -w" -o /out/naoki-api .
 

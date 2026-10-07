@@ -8,6 +8,8 @@ runs:
       with:
         go-version: "1.25.x"
         cache: true
+        # Multi-module repo: there is no go.sum at the root, so the default path never restored a cache.
+        cache-dependency-path: "**/go.sum"
 
     - name: Block PEM / tracked .env in git index
       shell: bash

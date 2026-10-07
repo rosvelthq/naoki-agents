@@ -187,7 +187,7 @@ func (r *OrgNotes) newestFirst(keep func(memory.OrgNote) bool) []memory.OrgNote 
 func refs(notes []memory.OrgNote) []memory.NoteRef {
 	out := make([]memory.NoteRef, 0, len(notes))
 	for _, n := range notes {
-		out = append(out, memory.NoteRef{ID: n.ID, Kind: string(n.Kind), Title: n.Title, Tags: n.Tags})
+		out = append(out, memory.NoteRef{ID: n.ID, Kind: string(n.Kind), Title: n.Title, Tags: n.Tags, RepositoryID: n.RepositoryID})
 	}
 	return out
 }

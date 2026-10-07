@@ -140,7 +140,7 @@ func (r *Repository) Get(ctx context.Context, orgID, id string) (*memory.OrgNote
 func (r *Repository) ListIndex(ctx context.Context, orgID string, scope memory.OrgScope) ([]memory.NoteRef, error) {
 	where, repositories := scopeFilter(scope)
 	rows, err := r.pg.Conn(ctx).QueryContext(ctx,
-		`SELECT id, kind, title, tags FROM mem_org_memories WHERE `+where+`
+		`SELECT id, kind, title, tags, repository_id FROM mem_org_memories WHERE `+where+`
 		 ORDER BY created_at DESC, id DESC`,
 		orgID, repositories, nullIfEmpty(scope.ProjectID), scope.Audience)
 	if err != nil {
@@ -155,7 +155,7 @@ func (r *Repository) Search(ctx context.Context, orgID string, scope memory.OrgS
 	}
 	where, repositories := scopeFilter(scope)
 	rows, err := r.pg.Conn(ctx).QueryContext(ctx,
-		`SELECT id, kind, title, tags FROM mem_org_memories WHERE `+where+`
+		`SELECT id, kind, title, tags, repository_id FROM mem_org_memories WHERE `+where+`
 		   AND search @@ websearch_to_tsquery('simple', $5)
 		   AND (cardinality($6::text[]) = 0 OR tags && $6::text[])
 		 ORDER BY ts_rank(search, websearch_to_tsquery('simple', $5)) DESC, id DESC
@@ -174,10 +174,11 @@ func scanRefs(rows *sql.Rows) ([]memory.NoteRef, error) {
 	for rows.Next() {
 		var ref memory.NoteRef
 		var tags pq.StringArray
-		if err := rows.Scan(&ref.ID, &ref.Kind, &ref.Title, &tags); err != nil {
+		var repo sql.NullString
+		if err := rows.Scan(&ref.ID, &ref.Kind, &ref.Title, &tags, &repo); err != nil {
 			return nil, fmt.Errorf("scan org note: %w", err)
 		}
-		ref.Tags = tags
+		ref.Tags, ref.RepositoryID = tags, repo.String
 		out = append(out, ref)
 	}
 	return out, rows.Err()

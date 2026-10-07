@@ -63,6 +63,12 @@ func (f *fakeSvc) WantMap(context.Context, interfaces.NaokifileMemoryScope, stri
 func (f *fakeSvc) RecordRepositoryMap(context.Context, interfaces.NaokifileRepositoryMapRequest) (interfaces.NaokifileRepositoryMapResult, error) {
 	return interfaces.NaokifileRepositoryMapResult{}, nil
 }
+func (f *fakeSvc) WantProfile(context.Context, interfaces.NaokifileMemoryScope, string) (bool, error) {
+	return false, nil
+}
+func (f *fakeSvc) RecordRepositoryProfile(context.Context, interfaces.NaokifileRepositoryProfileRequest) (interfaces.NaokifileRepositoryProfileResult, error) {
+	return interfaces.NaokifileRepositoryProfileResult{}, nil
+}
 
 func call(t *testing.T, args any) output.LLMToolCall {
 	t.Helper()

@@ -310,3 +310,37 @@ func TestToolsNeedAScope(t *testing.T) {
 		t.Fatalf("tools = %v", names)
 	}
 }
+
+func TestSectionListsTheRepositoryProfileFirstWithItsRepository(t *testing.T) {
+	repo := memorytest.NewOrgNotes()
+	section := func(repoID, title, key string) memory.OrgNote {
+		n := active(org, title)
+		n.Kind, n.RepositoryID, n.Tags, n.ContentHash = memory.NoteFact, repoID, []string{"profile:" + key, "node"}, repoID+title
+		n.Audience = []string{"naokifile", "session"}
+		return n
+	}
+	convA := repo.Put(section(repoA, "Conventions", "conventions"))
+	designB := repo.Put(section(repoB, "Design & colors", "design_colors"))
+	// Many newer lessons: the profile must still be listed.
+	for i := 0; i < sessionmemory.IndexMax+5; i++ {
+		repo.Put(active(org, fmt.Sprintf("Lesson %02d", i)))
+	}
+
+	got, err := sessionmemory.NewService(repo).Section(context.Background(), scope())
+	if err != nil {
+		t.Fatal(err)
+	}
+	header := strings.Index(got, "Repository profile (open the section you need with memory_read):")
+	conv := strings.Index(got, "- ["+convA+"] Conventions (acme/api)")
+	design := strings.Index(got, "- ["+designB+"] Design & colors (acme/web)")
+	other := strings.Index(got, "Other notes that apply here")
+	if header < 0 || conv < header || design < header || other < 0 || other < conv || other < design {
+		t.Fatalf("profile not listed first:\n%s", got)
+	}
+	if lines := strings.Count(got, "\n- ["); lines > sessionmemory.IndexMax {
+		t.Fatalf("index has %d lines, cap %d", lines, sessionmemory.IndexMax)
+	}
+	if len(got) > sessionmemory.SectionMax {
+		t.Fatalf("section is %d bytes", len(got))
+	}
+}

@@ -22,10 +22,18 @@ type naokifileAgent interface {
 	Execute(ctx context.Context, cmd naokifileagent.Command) (naokifileagent.Response, error)
 }
 
+// repoProfiler starts the repository profile after a successful evaluation.
+// StartProfile must return at once: the profile runs on its own and its
+// outcome is only logged.
+type repoProfiler interface {
+	StartProfile(ctx context.Context, cmd naokifileagent.ProfileCommand)
+}
+
 type UseCase struct {
 	evaluate evaluator
 	finalize finalizer
 	agent    naokifileAgent
+	profiler repoProfiler
 	log      output.Logger
 }
 
@@ -38,6 +46,13 @@ func NewUseCase(eval evaluator, finalize finalizer, agent naokifileAgent, log ou
 		agent:    agent,
 		log:      log,
 	}
+}
+
+// WithProfiler indexes the repository after each successful evaluation, by
+// either path. Without it the evaluation runs as it always did.
+func (u *UseCase) WithProfiler(p repoProfiler) *UseCase {
+	u.profiler = p
+	return u
 }
 
 func (u *UseCase) WithLogger(l output.Logger) *UseCase {

@@ -250,8 +250,9 @@ func (r Runtime) communicationPrompt(ctx context.Context, accountID string) stri
 }
 
 // memoryPrompt is the project's memory section: maps and repo docs of its
-// repositories and an index of the notes that apply. Skipped (and logged)
-// when memory is unavailable.
+// repositories and an index of the notes that apply, then the rule to read
+// the repository profile before exploring. Skipped (and logged) when memory
+// is unavailable, and absent when memory has nothing for the project.
 func (r Runtime) memoryPrompt(ctx context.Context, scope interfaces.SessionMemoryScope) string {
 	if r.SessionMemory == nil {
 		return ""
@@ -264,7 +265,7 @@ func (r Runtime) memoryPrompt(ctx context.Context, scope interfaces.SessionMemor
 	if block == "" {
 		return ""
 	}
-	return "\n\n" + block
+	return "\n\n" + strings.TrimRight(block, "\n") + "\n\n" + memoryprompt.ProfileFirstRule
 }
 
 func (r Runtime) logMemoryError(message string, err error) {

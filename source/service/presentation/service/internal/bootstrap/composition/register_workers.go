@@ -182,12 +182,15 @@ func registerWorkerWorkspaceUseCases(app *App, deps WorkerRegisterDeps) {
 	})
 
 	AddScoped(app, func(r di.Resolver) (*naokifileeval.UseCase, error) {
+		agent := di.MustGet[*naokifileagentuc.UseCase](r)
+		// The agent also writes the repository profile after a success; it
+		// does nothing when memory is not wired.
 		return naokifileeval.NewUseCase(
 			di.MustGet[*evaluaterepouc.UseCase](r),
 			di.MustGet[*finalizerepoeval.UseCase](r),
-			di.MustGet[*naokifileagentuc.UseCase](r),
+			agent,
 			deps.Logger,
-		), nil
+		).WithProfiler(agent), nil
 	})
 
 	AddScoped(app, func(r di.Resolver) (*wsbootstrap.UseCase, error) {

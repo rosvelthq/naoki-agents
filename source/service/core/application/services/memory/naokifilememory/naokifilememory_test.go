@@ -105,7 +105,7 @@ func (f *fakeOrg) ListIndex(_ context.Context, orgID string, scope memory.OrgSco
 		if n.RepositoryID != "" && n.RepositoryID != scope.RepositoryID {
 			continue
 		}
-		refs = append(refs, memory.NoteRef{ID: n.ID, Kind: string(n.Kind), Title: n.Title})
+		refs = append(refs, memory.NoteRef{ID: n.ID, Kind: string(n.Kind), Title: n.Title, Tags: n.Tags})
 	}
 	return refs, nil
 }

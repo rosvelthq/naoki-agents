@@ -38,6 +38,11 @@ func BuildSystemPrompt(repoKey, branch, repoShortName string, volatile []byte, w
 	return agentinternal.BuildSystemPrompt(repoKey, branch, repoShortName, volatile, workspace)
 }
 
+// BuildProfilePrompt is the system prompt of the read-only profile run.
+func BuildProfilePrompt(repoKey, branch, workspace string, maxRounds int) string {
+	return agentinternal.BuildProfilePrompt(repoKey, branch, workspace, maxRounds)
+}
+
 func SplitRepoFullName(full string) (owner, name string, err error) {
 	return agentinternal.SplitRepoFullName(full)
 }

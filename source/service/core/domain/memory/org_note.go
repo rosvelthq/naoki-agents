@@ -168,6 +168,9 @@ type NoteRef struct {
 	Kind  string
 	Title string
 	Tags  []string
+	// RepositoryID is the repository an org note is about; "" for org- or
+	// project-wide notes and for platform notes.
+	RepositoryID string
 }
 
 // OrgScope narrows an org's notes to what applies to one project/repository:

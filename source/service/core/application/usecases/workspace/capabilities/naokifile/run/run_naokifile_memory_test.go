@@ -33,6 +33,12 @@ type fakeMemory struct {
 	lessonErr  error
 	scope      interfaces.NaokifileMemoryScope
 	tags       []string
+
+	wantProfile func(head string) (bool, error)
+	wantHeads   []string
+	profileReq  *interfaces.NaokifileRepositoryProfileRequest
+	profileRes  interfaces.NaokifileRepositoryProfileResult
+	profileErr  error
 }
 
 func (f *fakeMemory) Section(_ context.Context, s interfaces.NaokifileMemoryScope, tags []string) (string, error) {
@@ -61,6 +67,17 @@ func (f *fakeMemory) WantMap(context.Context, interfaces.NaokifileMemoryScope, s
 }
 func (f *fakeMemory) RecordRepositoryMap(context.Context, interfaces.NaokifileRepositoryMapRequest) (interfaces.NaokifileRepositoryMapResult, error) {
 	return interfaces.NaokifileRepositoryMapResult{}, nil
+}
+func (f *fakeMemory) WantProfile(_ context.Context, _ interfaces.NaokifileMemoryScope, head string) (bool, error) {
+	f.wantHeads = append(f.wantHeads, head)
+	if f.wantProfile == nil {
+		return false, nil
+	}
+	return f.wantProfile(head)
+}
+func (f *fakeMemory) RecordRepositoryProfile(_ context.Context, r interfaces.NaokifileRepositoryProfileRequest) (interfaces.NaokifileRepositoryProfileResult, error) {
+	f.profileReq = &r
+	return f.profileRes, f.profileErr
 }
 
 type fakeParser struct {

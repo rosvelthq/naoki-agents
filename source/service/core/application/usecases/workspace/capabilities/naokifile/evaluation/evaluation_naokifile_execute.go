@@ -46,6 +46,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		pipe.Log(domainlog.NewInfo("naokifile_eval: completed via fast path",
 			domainlog.Field("duration_ms", msSince(tFast)),
 		))
+		u.startProfile(ctx, pipe, cmd.JobID, cmd.OrganizationID, p.RepositoryID, profileTriggerFastPath)
 		return Response{Status: job.LogStatusSucceeded, Note: note}, nil
 	}
 	if err != nil {
@@ -102,6 +103,7 @@ func (u *UseCase) runAgentLoop(
 		pipe.Log(domainlog.NewInfo("naokifile_eval: agent loop succeeded",
 			domainlog.Field("duration_ms", msSince(tAgent)),
 		))
+		u.startProfile(ctx, pipe, jobID, organizationID, p.RepositoryID, profileTriggerAgent)
 		return Response{Status: job.LogStatusSucceeded, Note: agentRes.Note}, nil
 	}
 	failNote := agentRes.FailureNote
@@ -128,6 +130,29 @@ func (u *UseCase) tryEvaluate(ctx context.Context, lg output.Logger, repoID stri
 		return "", false, err
 	}
 	return fin.Note, true, nil
+}
+
+// Which path succeeded, for the profile's log line.
+const (
+	profileTriggerFastPath = "fast_path"
+	profileTriggerAgent    = "agent"
+)
+
+// startProfile hands a successfully evaluated repository to the profiler. It
+// cannot change the evaluation's outcome: the profiler returns at once, and a
+// panic in handing over is only logged.
+func (u *UseCase) startProfile(ctx context.Context, lg output.Logger, jobID, organizationID, repositoryID, trigger string) {
+	if u.profiler == nil {
+		return
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			lg.Log(domainlog.NewWarn("naokifile_eval: repository profile not started", domainlog.Field("panic", fmt.Sprint(r))))
+		}
+	}()
+	u.profiler.StartProfile(ctx, naokifileagent.ProfileCommand{
+		JobID: jobID, OrganizationID: organizationID, RepoID: repositoryID, Trigger: trigger, Log: lg,
+	})
 }
 
 func msSince(start time.Time) int64 {

@@ -14,6 +14,7 @@ import (
 
 	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/application/library/memory/prompt"
+	"naokiagents/service/core/application/library/memory/repoprofile"
 	"naokiagents/service/core/application/library/memory/stacktags"
 	"naokiagents/service/core/domain/memory"
 	"naokiagents/service/core/ports/output"
@@ -25,7 +26,9 @@ const Audience = "naokifile"
 const sessionAudience = "session"
 
 // MaxActiveNotes is how many live notes one repository keeps; past it the
-// oldest lesson is archived to make room.
+// oldest lesson is archived to make room. Profile sections do not count: they
+// are bounded by their catalogue (one live note per title) and must not push
+// lessons out.
 const MaxActiveNotes = 40
 
 // Why a lesson was not written.
@@ -34,6 +37,8 @@ const (
 	ReasonSensitive  = "text still looks sensitive after scrubbing"
 	ReasonDuplicate  = "an identical note already exists"
 	ReasonIncomplete = "lesson is missing its scope, job, title or body"
+	// ReasonUnknownSection: a profile section whose title is not in the catalogue.
+	ReasonUnknownSection = "not a repository profile section"
 )
 
 type Service struct {
@@ -284,6 +289,9 @@ type recordRequest struct {
 	origin                       memory.NoteOrigin
 	trust                        int
 	replaceMap                   bool
+	// profile marks a profile section: it replaces its own title and never
+	// archives another note to make room.
+	profile bool
 }
 
 func (s *Service) record(ctx context.Context, req recordRequest) (interfaces.NaokifileLessonResult, error) {
@@ -340,7 +348,7 @@ func (s *Service) record(ctx context.Context, req recordRequest) (interfaces.Nao
 			}
 		}
 	}
-	replaced, err := s.makeRoom(ctx, org, repo, req.kind, req.replaces, req.replaceMap)
+	replaced, err := s.makeRoom(ctx, org, repo, req.kind, req.replaces, req.replaceMap, req.profile)
 	if err != nil {
 		return interfaces.NaokifileLessonResult{}, err
 	}
@@ -361,8 +369,9 @@ func (s *Service) record(ctx context.Context, req recordRequest) (interfaces.Nao
 
 // makeRoom returns the live lessons of this repository with one of titles (the
 // new one replaces them) and, when the repository is at the cap even after
-// that, archives its oldest lesson.
-func (s *Service) makeRoom(ctx context.Context, orgID, repoID string, kind memory.NoteKind, titles []string, replaceMap bool) (replaced []string, err error) {
+// that, archives its oldest lesson. Profile sections neither count toward the
+// cap nor are archived for room, and writing one archives nothing for room.
+func (s *Service) makeRoom(ctx context.Context, orgID, repoID string, kind memory.NoteKind, titles []string, replaceMap, profile bool) (replaced []string, err error) {
 	refs, err := s.org.ListIndex(ctx, orgID, memory.OrgScope{RepositoryID: repoID, Audience: Audience})
 	if err != nil {
 		return nil, fmt.Errorf("list repository notes: %w", err)
@@ -398,14 +407,20 @@ func (s *Service) makeRoom(ctx context.Context, orgID, repoID string, kind memor
 		}
 	}
 
-	if len(refs)-len(replaced) < MaxActiveNotes {
+	live := 0
+	for _, r := range refs {
+		if !isProfileRef(r) && !slices.Contains(replaced, r.ID) {
+			live++
+		}
+	}
+	if profile || live < MaxActiveNotes {
 		return replaced, nil
 	}
 	// refs are newest first: walk from the oldest end for a lesson of this repo.
 	archiveOldest := func(lessonOnly bool) (bool, error) {
 		for i := len(refs) - 1; i >= 0; i-- {
 			r := refs[i]
-			if (lessonOnly && r.Kind != string(memory.NoteLesson)) || slices.Contains(replaced, r.ID) {
+			if (lessonOnly && r.Kind != string(memory.NoteLesson)) || isProfileRef(r) || slices.Contains(replaced, r.ID) {
 				continue
 			}
 			ok, err := own(r.ID)
@@ -480,6 +495,81 @@ func (s *Service) WantMap(ctx context.Context, scope interfaces.NaokifileMemoryS
 		return n.Anchor != head && n.CreatedAt.Before(s.now().Add(-14*24*time.Hour)), nil
 	}
 	return true, nil
+}
+
+// WantProfile: absent, or the newest section is stale (see repoprofile.Stale).
+func (s *Service) WantProfile(ctx context.Context, scope interfaces.NaokifileMemoryScope, head string) (bool, error) {
+	if err := checkScope(scope); err != nil {
+		return false, err
+	}
+	refs, err := s.org.ListIndex(ctx, scope.OrganizationID, orgScope(scope))
+	if err != nil {
+		return false, fmt.Errorf("list repository notes: %w", err)
+	}
+	var newest *memory.OrgNote
+	for _, ref := range refs {
+		if !isProfileRef(ref) {
+			continue
+		}
+		n, err := s.org.Get(ctx, scope.OrganizationID, ref.ID)
+		if err != nil {
+			return false, fmt.Errorf("read profile note: %w", err)
+		}
+		if n == nil || n.RepositoryID != scope.RepositoryID || n.Status != memory.NoteActive {
+			continue
+		}
+		if newest == nil || n.CreatedAt.After(newest.CreatedAt) {
+			newest = n
+		}
+	}
+	if newest == nil {
+		return true, nil
+	}
+	return repoprofile.Stale(newest.Anchor, head, newest.CreatedAt, s.now()), nil
+}
+
+// RecordRepositoryProfile writes the overview through the map's own path and
+// each known section as a FACT for both agents, tagged with its section first
+// so the stack tags never crowd it out. Every write goes through record: the
+// link check, scrubbing and dedupe of a lesson.
+func (s *Service) RecordRepositoryProfile(ctx context.Context, req interfaces.NaokifileRepositoryProfileRequest) (interfaces.NaokifileRepositoryProfileResult, error) {
+	var out interfaces.NaokifileRepositoryProfileResult
+	if checkScope(req.Scope) != nil || strings.TrimSpace(req.JobID) == "" {
+		out.Map = interfaces.NaokifileLessonResult{Reason: ReasonIncomplete}
+		return out, nil
+	}
+	var errs []error
+	if strings.TrimSpace(req.Overview) != "" {
+		res, err := s.RecordRepositoryMap(ctx, interfaces.NaokifileRepositoryMapRequest{Scope: req.Scope, JobID: req.JobID,
+			Map: req.Overview, Anchor: req.Anchor, Tags: req.Tags, KnownSecrets: req.KnownSecrets})
+		out.Map = res.Map
+		if err != nil {
+			errs = append(errs, fmt.Errorf("repository map: %w", err))
+		}
+	}
+	for _, sec := range req.Sections {
+		def, ok := repoprofile.ByTitle(sec.Title)
+		if !ok {
+			out.Sections = append(out.Sections, interfaces.NaokifileProfileSectionResult{Title: sec.Title,
+				Result: interfaces.NaokifileLessonResult{Reason: ReasonUnknownSection}})
+			continue
+		}
+		tags := append([]string{def.Tag()}, req.Tags...)
+		res, err := s.record(ctx, recordRequest{
+			scope: req.Scope, jobID: req.JobID, kind: memory.NoteFact, title: def.Title, body: sec.Body,
+			anchor: req.Anchor, tags: tags, knownSecrets: req.KnownSecrets,
+			audience: []string{Audience, sessionAudience}, replaces: []string{def.Title}, profile: true,
+		})
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", def.Title, err))
+		}
+		out.Sections = append(out.Sections, interfaces.NaokifileProfileSectionResult{Title: def.Title, Result: res})
+	}
+	return out, errors.Join(errs...)
+}
+
+func isProfileRef(r memory.NoteRef) bool {
+	return r.Kind == string(memory.NoteFact) && repoprofile.IsProfile(r.Tags)
 }
 
 func orgScope(scope interfaces.NaokifileMemoryScope) memory.OrgScope {

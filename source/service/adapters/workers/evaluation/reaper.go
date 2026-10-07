@@ -102,6 +102,9 @@ var reaperPhases = []string{
 	"repository-initialization",
 	"naokifile_evaluation",
 	"smoke",
+	// The repository profile runs after its job has finished, so its sandbox
+	// carries no job id and is reaped by age alone if it leaks.
+	"repository_profile",
 }
 
 type listedEnv struct {

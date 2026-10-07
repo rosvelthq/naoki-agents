@@ -298,3 +298,76 @@ func TestExecute_TracingFields(t *testing.T) {
 		}
 	}
 }
+
+type fakeProfiler struct {
+	calls []naokifileagent.ProfileCommand
+	panic bool
+}
+
+func (f *fakeProfiler) StartProfile(_ context.Context, cmd naokifileagent.ProfileCommand) {
+	f.calls = append(f.calls, cmd)
+	if f.panic {
+		panic("profiler exploded")
+	}
+}
+
+func TestExecute_ProfileStartsAfterAFastPathSuccess(t *testing.T) {
+	eval := &fakeEvaluator{fallback: evalReturn{resp: evaluate.Response{Digest: "sha256:abc"}}}
+	prof := &fakeProfiler{}
+	resp, err := testUseCase(eval, &fakeFinalizer{note: "ok"}, &fakeAgent{}).WithProfiler(prof).
+		Execute(context.Background(), testCommand(t, payloadJSON(t, "r-fast")))
+	if err != nil || resp.Status != job.LogStatusSucceeded {
+		t.Fatalf("resp=%+v err=%v", resp, err)
+	}
+	if len(prof.calls) != 1 {
+		t.Fatalf("profile calls = %d", len(prof.calls))
+	}
+	c := prof.calls[0]
+	if c.JobID != "job-1" || c.OrganizationID != "org-1" || c.RepoID != "r-fast" || c.Trigger != "fast_path" || c.Log == nil {
+		t.Fatalf("profile command = %+v", c)
+	}
+}
+
+func TestExecute_ProfileStartsAfterAnAgentSuccessOnly(t *testing.T) {
+	prof := &fakeProfiler{}
+	eval := &fakeEvaluator{fallback: evalReturn{err: workspace.ErrNotFound}}
+	agent := &fakeAgent{res: naokifileagent.Response{Note: "ok", Succeeded: true}}
+	if _, err := testUseCase(eval, &fakeFinalizer{}, agent).WithProfiler(prof).
+		Execute(context.Background(), testCommand(t, payloadJSON(t, "r-agent"))); err != nil {
+		t.Fatal(err)
+	}
+	if len(prof.calls) != 1 || prof.calls[0].Trigger != "agent" || prof.calls[0].RepoID != "r-agent" {
+		t.Fatalf("calls = %+v", prof.calls)
+	}
+
+	// No profile for a failed, unworkable or crashed evaluation.
+	for name, agent := range map[string]*fakeAgent{
+		"budget":     {res: naokifileagent.Response{FailureNote: "gave up"}},
+		"unworkable": {err: fmt.Errorf("%w: gone", naokifileagent.ErrRepositoryInaccessible)},
+		"crash":      {err: errors.New("503")},
+	} {
+		prof := &fakeProfiler{}
+		_, _ = testUseCase(&fakeEvaluator{fallback: evalReturn{err: workspace.ErrNotFound}}, &fakeFinalizer{}, agent).
+			WithProfiler(prof).Execute(context.Background(), testCommand(t, payloadJSON(t, "r-x")))
+		if len(prof.calls) != 0 {
+			t.Fatalf("%s: profile started after a failure", name)
+		}
+	}
+}
+
+func TestExecute_ProfilerCannotFailTheEvaluation(t *testing.T) {
+	prof := &fakeProfiler{panic: true}
+	eval := &fakeEvaluator{fallback: evalReturn{resp: evaluate.Response{Digest: "sha256:abc"}}}
+	resp, err := testUseCase(eval, &fakeFinalizer{note: "ok"}, &fakeAgent{}).WithProfiler(prof).
+		Execute(context.Background(), testCommand(t, payloadJSON(t, "r-1")))
+	if err != nil || resp.Status != job.LogStatusSucceeded || resp.Note != "ok" || len(prof.calls) != 1 {
+		t.Fatalf("resp=%+v err=%v", resp, err)
+	}
+
+	agent := &fakeAgent{res: naokifileagent.Response{Note: "agent ok", Succeeded: true}}
+	resp, err = testUseCase(&fakeEvaluator{fallback: evalReturn{err: workspace.ErrNotFound}}, &fakeFinalizer{}, agent).
+		WithProfiler(prof).Execute(context.Background(), testCommand(t, payloadJSON(t, "r-2")))
+	if err != nil || resp.Status != job.LogStatusSucceeded || resp.Note != "agent ok" {
+		t.Fatalf("resp=%+v err=%v", resp, err)
+	}
+}

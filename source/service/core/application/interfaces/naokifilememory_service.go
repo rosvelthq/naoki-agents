@@ -33,6 +33,42 @@ type NaokifileMemoryService interface {
 	// RecordRepositoryMap stores a map and, when supplied, a summary of the
 	// repository's own agent documentation.
 	RecordRepositoryMap(ctx context.Context, req NaokifileRepositoryMapRequest) (NaokifileRepositoryMapResult, error)
+	// WantProfile reports whether the repository needs its profile written at
+	// head: it has none, or the newest is older than the profile age and was
+	// written at another commit. An empty head answers from age alone, so a
+	// caller can skip a sandbox before it knows the head and ask again after.
+	WantProfile(ctx context.Context, scope NaokifileMemoryScope, head string) (bool, error)
+	// RecordRepositoryProfile stores the overview as the repository map and one
+	// FACT per known section title, each replacing the live note with the same
+	// title. Same gates as a lesson; one section's refusal does not stop the rest.
+	RecordRepositoryProfile(ctx context.Context, req NaokifileRepositoryProfileRequest) (NaokifileRepositoryProfileResult, error)
+}
+
+// NaokifileRepositoryProfileRequest is a finished profile. Sections carry the
+// exact titles of the profile catalogue; an unknown title is not written.
+type NaokifileRepositoryProfileRequest struct {
+	Scope        NaokifileMemoryScope
+	JobID        string
+	Overview     string
+	Sections     []NaokifileProfileSection
+	Anchor       string
+	Tags         []string
+	KnownSecrets []string
+}
+
+type NaokifileProfileSection struct {
+	Title string
+	Body  string
+}
+
+type NaokifileRepositoryProfileResult struct {
+	Map      NaokifileLessonResult
+	Sections []NaokifileProfileSectionResult
+}
+
+type NaokifileProfileSectionResult struct {
+	Title  string
+	Result NaokifileLessonResult
 }
 
 type NaokifileRepositoryMapRequest struct {

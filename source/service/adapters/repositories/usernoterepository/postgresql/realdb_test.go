@@ -45,10 +45,10 @@ func TestRealDB_NotesAreScopedToTheirAccount(t *testing.T) {
 	r := repo.NewRepository(pg.New(db))
 	a, b := mkAccount(t, db, "mem-usr-a"), mkAccount(t, db, "mem-usr-b")
 
-	if err := r.UpsertProfile(ctx, a, memory.KeyAddress, "tu", memory.UserOriginAgent); err != nil {
+	if err := r.UpsertProfile(ctx, a, memory.KeyAddress, "INFORMAL", memory.UserOriginAgent); err != nil {
 		t.Fatal(err)
 	}
-	if err := r.UpsertProfile(ctx, a, memory.KeyAddress, "usted", memory.UserOriginUser); err != nil {
+	if err := r.UpsertProfile(ctx, a, memory.KeyAddress, "FORMAL", memory.UserOriginUser); err != nil {
 		t.Fatal(err)
 	}
 	id, err := r.AddNote(ctx, a, "Call me Sir", memory.UserOriginUser)
@@ -57,7 +57,7 @@ func TestRealDB_NotesAreScopedToTheirAccount(t *testing.T) {
 	}
 
 	notes, err := r.List(ctx, a)
-	if err != nil || len(notes) != 2 || notes[0].Key != memory.KeyAddress || notes[0].Body != "usted" || notes[0].Origin != memory.UserOriginUser {
+	if err != nil || len(notes) != 2 || notes[0].Key != memory.KeyAddress || notes[0].Body != "FORMAL" || notes[0].Origin != memory.UserOriginUser {
 		t.Fatalf("A notes = %+v, %v", notes, err)
 	}
 	if notes, err := r.List(ctx, b); err != nil || len(notes) != 0 {
@@ -79,5 +79,17 @@ func TestRealDB_NotesAreScopedToTheirAccount(t *testing.T) {
 	}
 	if err := r.UpsertProfile(ctx, a, memory.KeyLength, "HUGE", memory.UserOriginUser); err == nil {
 		t.Fatal("invalid value accepted")
+	}
+	if err := r.DeleteProfile(ctx, b, memory.KeyAddress); err != nil {
+		t.Fatal(err)
+	}
+	if notes, _ := r.List(ctx, a); len(notes) == 0 || notes[0].Key != memory.KeyAddress {
+		t.Fatalf("B cleared A's address: %+v", notes)
+	}
+	if err := r.DeleteProfile(ctx, a, memory.KeyAddress); err != nil {
+		t.Fatal(err)
+	}
+	if notes, _ := r.List(ctx, a); len(notes) == 0 || notes[0].Key != "" {
+		t.Fatalf("address not cleared: %+v", notes)
 	}
 }

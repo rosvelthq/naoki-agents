@@ -128,11 +128,12 @@ func TestUserNoteValidate(t *testing.T) {
 		{"level unknown value", KeyTechnicalLevel, "UNKNOWN", false},
 		{"level lowercase", KeyTechnicalLevel, "mixed", false},
 		{"details ok", KeyDetails, "OUTCOME_ONLY", true},
+		{"details with details", KeyDetails, "WITH_DETAILS", true},
 		{"details wrong enum", KeyDetails, "SHORT", false},
 		{"length ok", KeyLength, "SHORT", true},
 		{"length wrong", KeyLength, "HUGE", false},
-		{"address ok", KeyAddress, "usted", true},
-		{"address too long", KeyAddress, strings.Repeat("a", AddressMax+1), false},
+		{"address ok", KeyAddress, "FORMAL", true},
+		{"address free text", KeyAddress, "usted", false},
 		{"language ok", KeyLanguage, "es", true},
 		{"language too long", KeyLanguage, strings.Repeat("l", LanguageMax+1), false},
 		{"unknown key", "mood", "happy", false},
@@ -158,11 +159,11 @@ func TestProfileFromNotes(t *testing.T) {
 		t.Fatal("no notes should be an empty profile")
 	}
 	p := ProfileFromNotes([]UserNote{
-		{Key: KeyTechnicalLevel, Body: "MIXED"}, {Key: KeyDetails, Body: "WITH_FILES"},
-		{Key: KeyAddress, Body: "usted"}, {Key: KeyLanguage, Body: "es"}, {Key: KeyLength, Body: "SHORT"},
+		{Key: KeyTechnicalLevel, Body: "MIXED"}, {Key: KeyDetails, Body: "WITH_DETAILS"},
+		{Key: KeyAddress, Body: "FORMAL"}, {Key: KeyLanguage, Body: "es"}, {Key: KeyLength, Body: "SHORT"},
 		{Body: "one"}, {Body: "two"},
 	})
-	if p.TechnicalLevel != "MIXED" || p.Details != "WITH_FILES" || p.Address != "usted" || p.Language != "es" || p.Length != "SHORT" {
+	if p.TechnicalLevel != "MIXED" || p.Details != "WITH_DETAILS" || p.Address != "FORMAL" || p.Language != "es" || p.Length != "SHORT" {
 		t.Fatalf("profile = %+v", p)
 	}
 	if len(p.Notes) != 2 || p.Notes[0] != "one" || p.Empty() {

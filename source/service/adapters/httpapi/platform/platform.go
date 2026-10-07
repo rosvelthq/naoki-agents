@@ -12,6 +12,8 @@ import (
 	environmentspkg "naokiagents/service/adapters/httpapi/platform/handlers/environments"
 	integrationspkg "naokiagents/service/adapters/httpapi/platform/handlers/integrations"
 	internalopspkg "naokiagents/service/adapters/httpapi/platform/handlers/internalops"
+	memoryorgpkg "naokiagents/service/adapters/httpapi/platform/handlers/memoryorg"
+	memoryprofilepkg "naokiagents/service/adapters/httpapi/platform/handlers/memoryprofile"
 	orgspkg "naokiagents/service/adapters/httpapi/platform/handlers/organizations"
 	projectmemberspkg "naokiagents/service/adapters/httpapi/platform/handlers/projectmembers"
 	projectruntimepkg "naokiagents/service/adapters/httpapi/platform/handlers/projectruntime"
@@ -24,6 +26,7 @@ import (
 	ticketspkg "naokiagents/service/adapters/httpapi/platform/handlers/tickets"
 	webhookspkg "naokiagents/service/adapters/httpapi/platform/handlers/webhooks"
 	"naokiagents/service/adapters/httpapi/platform/internal/middleware"
+	"naokiagents/service/core/application/interfaces"
 	checkoutwebhook "naokiagents/service/core/application/usecases/billing/capabilities/webhooks/checkout"
 	subscriptionwebhook "naokiagents/service/core/application/usecases/billing/capabilities/webhooks/subscription"
 	listplans "naokiagents/service/core/application/usecases/billing/resources/plans/list"
@@ -76,6 +79,18 @@ type SupabaseIntegrationsHandler = supabaseintegrationspkg.Handler
 type SupabaseIntegrationsDeps = supabaseintegrationspkg.Dependencies
 type InternalOperationsHandler = internalopspkg.Handler
 type InternalReloadFunc = internalopspkg.ReloadFunc
+type MemoryProfileHandler = memoryprofilepkg.Handler
+type MemoryOrgHandler = memoryorgpkg.Handler
+
+// NewMemoryProfileHandler serves /v1/me/memory (account tier).
+func NewMemoryProfileHandler(svc interfaces.UserMemoryService) *MemoryProfileHandler {
+	return memoryprofilepkg.NewHandler(svc)
+}
+
+// NewMemoryOrgHandler serves /v1/memory (organization tier).
+func NewMemoryOrgHandler(svc interfaces.OrgMemoryService) *MemoryOrgHandler {
+	return memoryorgpkg.NewHandler(svc)
+}
 
 func NewInternalOperationsHandler(reloader internalopspkg.Reloader, secret string) *InternalOperationsHandler {
 	return internalopspkg.NewHandler(reloader, secret)

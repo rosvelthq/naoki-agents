@@ -2,9 +2,13 @@ package bootstrap
 
 import (
 	"context"
+	"errors"
 	"net/http"
 
 	"naokiagents/service/adapters/httpapi/platform"
+	"naokiagents/service/core/application/interfaces"
+	domainlog "naokiagents/service/core/domain/log"
+	"naokiagents/service/infrastructure/di"
 	"naokiagents/service/presentation/service/internal/bootstrap/dependencies"
 )
 
@@ -117,6 +121,19 @@ func ConfigureHTTPMux(mux *http.ServeMux, d *dependencies.Dependencies) {
 		agenticHandler = platform.NewAgenticHandler()
 	}
 
+	// Memory: the services are singletons of the app container; without them
+	// the routes are simply not registered.
+	var memoryProfileHandler *platform.MemoryProfileHandler
+	var memoryOrgHandler *platform.MemoryOrgHandler
+	if d.App != nil {
+		if users, ok := memoryService[interfaces.UserMemoryService](d); ok {
+			memoryProfileHandler = platform.NewMemoryProfileHandler(users)
+		}
+		if orgs, ok := memoryService[interfaces.OrgMemoryService](d); ok {
+			memoryOrgHandler = platform.NewMemoryOrgHandler(orgs)
+		}
+	}
+
 	// /v2 threads read straight from the conversations service.
 	var threadsV2Handler *platform.ThreadsV2Handler
 	if d.Infra.Conversations != nil {
@@ -154,6 +171,20 @@ func ConfigureHTTPMux(mux *http.ServeMux, d *dependencies.Dependencies) {
 	platform.RegisterRoutes(mux, d.App.Container(), d.Repos.Organization, backlogHandler, authHandler, platform.AuthRoutes{
 		SignupEnabled:        d.Config.Auth.SignupEnabled,
 		PasswordLoginEnabled: d.Config.Auth.PasswordLoginEnabled,
-	}, projectsHandler, projectRuntimeHandler, ticketsHandler, environmentsHandler, webhooksHandler, integrationsHandler, supabaseIntegrationsHandler, repositoriesHandler, orgsHandler, prjMembersHandler, rolesHandler, catalogHandler, chatHandler, sessionsHandler, agenticHandler, avatarsHandler, orgStorageHandler, billingHandler, authMw, requirePerm, requirePrjPerm, internalHandler)
+	}, projectsHandler, projectRuntimeHandler, ticketsHandler, environmentsHandler, webhooksHandler, integrationsHandler, supabaseIntegrationsHandler, repositoriesHandler, orgsHandler, prjMembersHandler, rolesHandler, catalogHandler, chatHandler, sessionsHandler, agenticHandler, avatarsHandler, orgStorageHandler, billingHandler, authMw, requirePerm, requirePrjPerm, internalHandler, memoryProfileHandler, memoryOrgHandler)
 	platform.RegisterV2Routes(mux, d.App.Container(), d.Repos.Organization, threadsV2Handler, authMw)
+}
+
+// memoryService resolves an optional memory singleton. Not registered means
+// memory is off; any other failure is a broken graph and is logged.
+func memoryService[T any](d *dependencies.Dependencies) (T, bool) {
+	svc, err := di.Get[T](d.App.Container())
+	if err != nil {
+		if !errors.Is(err, di.ErrNotRegistered) && d.Infra.Logger != nil {
+			d.Infra.Logger.Log(domainlog.NewError("memory: service unavailable, routes not registered",
+				domainlog.Field("error", err.Error())))
+		}
+		return svc, false
+	}
+	return svc, true
 }

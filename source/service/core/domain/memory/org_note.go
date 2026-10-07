@@ -175,7 +175,80 @@ type NoteRef struct {
 type OrgScope struct {
 	ProjectID    string
 	RepositoryID string
-	Audience     string
+	// RepositoryIDs, when non-nil, replaces RepositoryID with a set: a session
+	// works on every repository linked to its project. An empty non-nil set
+	// matches no repository-scoped note.
+	RepositoryIDs []string
+	Audience      string
+}
+
+// OrgNotesPageMax is the page size of the org memory listing.
+const OrgNotesPageMax = 50
+
+// OrgNoteFilter selects one page of an organization's notes for the people
+// who manage them, newest first. Empty fields do not filter; Before/BeforeID
+// is the keyset of the last note of the previous page.
+type OrgNoteFilter struct {
+	Status       NoteStatus
+	Kind         NoteKind
+	ProjectID    string
+	RepositoryID string
+	Before       *time.Time
+	BeforeID     string
+	Limit        int
+}
+
+// OrgNoteView is a note with the names a person needs to read it.
+type OrgNoteView struct {
+	Note           OrgNote
+	ProjectName    string
+	RepositoryName string
+}
+
+// ProposalTagPrefix marks the directive kind a DIRECTIVE_PROPOSAL asks for:
+// its tags carry "directive:<kind lowercased>".
+const ProposalTagPrefix = "directive:"
+
+// ProposalKinds are the directive kinds an agent may propose.
+var ProposalKinds = []string{"CONVENTION", "RULE", "WORKFLOW", "GUIDE"}
+
+// ProposalsPendingMax caps the proposals waiting for review in one org.
+const ProposalsPendingMax = 3
+
+// DirectiveProposal is what a DIRECTIVE_PROPOSAL note asks an admin to create.
+// The note stores it without columns of its own: the kind in a tag, the
+// rationale as the excerpt of its THREAD source, name and content as title
+// and body.
+type DirectiveProposal struct {
+	DirectiveKind string
+	Why           string
+}
+
+// Proposal derives the proposal a DIRECTIVE_PROPOSAL note carries. ok is
+// false for any other kind of note, or one whose kind tag is missing.
+func (n OrgNote) Proposal() (DirectiveProposal, bool) {
+	if n.Kind != NoteDirectiveProposal {
+		return DirectiveProposal{}, false
+	}
+	var p DirectiveProposal
+	for _, t := range n.Tags {
+		if kind, found := strings.CutPrefix(t, ProposalTagPrefix); found {
+			p.DirectiveKind = strings.ToUpper(kind)
+			break
+		}
+	}
+	for _, s := range n.Sources {
+		if s.Kind == SourceThread {
+			p.Why = s.Excerpt
+			break
+		}
+	}
+	for _, k := range ProposalKinds {
+		if p.DirectiveKind == k {
+			return p, true
+		}
+	}
+	return p, false
 }
 
 const (

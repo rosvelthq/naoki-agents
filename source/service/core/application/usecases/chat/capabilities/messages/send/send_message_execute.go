@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"naokiagents/service/core/application/interfaces"
+	memoryprompt "naokiagents/service/core/application/library/memory/prompt"
 	"naokiagents/service/core/application/library/messageid"
 	"naokiagents/service/core/application/library/threadprompt"
 	"naokiagents/service/core/application/library/threadturn"
@@ -185,6 +186,7 @@ func (u *UseCase) prepareRun(ctx context.Context, cmd Command, model string, org
 			}
 		}
 	}
+	systemPrompt += u.communicationPrompt(ctx, cmd.AccountID)
 	promptState.Mode = mode
 	systemPrompt = threadprompt.Apply(systemPrompt, promptState)
 	historyRows = append([]output.LLMMessage{{Role: output.LLMRoleSystem, Content: systemPrompt}}, historyRows...)
@@ -421,12 +423,38 @@ func (u *UseCase) toolset(accountID, orgID, projectID string) []agentloop.Tool {
 	if u.assistantWrites != nil {
 		tools = append(tools, u.assistantWrites.HelpTools(accountID)...)
 	}
+	if u.userMemory != nil {
+		tools = append(tools, u.userMemory.Tools(accountID)...)
+	}
 	// MCP meta-tools: org scope by default (is_org_scoped servers); a
 	// selected project widens to its visible set. Off unless wired.
 	if u.mcpServers != nil {
 		tools = append(tools, mcp.Tools(u.mcpProvider, u.mcpServers, orgID, projectID)...)
 	}
 	return tools
+}
+
+// communicationPrompt is what memory adds to the help prompt: the rule for
+// naoki_remember_preference and, when the person has saved any, their
+// preferences. Without memory wired it adds nothing; a failed load is logged
+// and the turn goes on without the block.
+func (u *UseCase) communicationPrompt(ctx context.Context, accountID string) string {
+	if u.userMemory == nil {
+		return ""
+	}
+	out := "\n\n" + memoryprompt.RememberPreferenceRule
+	got, err := u.userMemory.Get(ctx, accountID)
+	if err != nil {
+		if u.logger != nil {
+			u.logger.Log(domainlog.NewWarn("assistant: communication profile unavailable",
+				domainlog.Field("error", err.Error())))
+		}
+		return out
+	}
+	if block := memoryprompt.Communication(got.Profile); block != "" {
+		out += "\n\n" + block
+	}
+	return out
 }
 
 func newLeaseID() (string, error) {

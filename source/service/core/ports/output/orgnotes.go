@@ -33,3 +33,31 @@ type OrgNoteRepository interface {
 	// deltas for notes outside orgID are ignored.
 	ApplyCounters(ctx context.Context, orgID string, deltas []memory.CounterDelta) error
 }
+
+// OrgNoteManagementRepository is what people who manage an org's memory, and
+// the session agent, need beyond the agent's read/write surface. The same
+// rule holds: orgID in every signature, and a note of another org reads as
+// missing (nil, nil from a getter; memory.ErrNoteNotFound from a change).
+type OrgNoteManagementRepository interface {
+	OrgNoteRepository
+	// List returns one page of notes matching filter, newest first, with the
+	// names of their project and repository.
+	List(ctx context.Context, orgID string, filter memory.OrgNoteFilter) ([]memory.OrgNoteView, error)
+	// GetView is Get with the project and repository names; nil, nil when the
+	// note is not in orgID.
+	GetView(ctx context.Context, orgID, id string) (*memory.OrgNoteView, error)
+	// ListRepositoryContext returns the ACTIVE MAP notes and REPO_DOC facts of
+	// the repositories in scope.RepositoryIDs that apply to scope.
+	ListRepositoryContext(ctx context.Context, orgID string, scope memory.OrgScope) ([]memory.OrgNote, error)
+	// CountProposed counts the directive proposals waiting for review.
+	CountProposed(ctx context.Context, orgID string) (int, error)
+	// UpdateContent rewrites an ACTIVE LESSON/FACT/MAP as a person's edit
+	// (origin HUMAN, trust 100). memory.ErrDuplicateNote when the new content
+	// collides with another note.
+	UpdateContent(ctx context.Context, orgID, id, title, body, contentHash string) error
+	// SetStatus moves a note whose status is one of from to status to, keeping
+	// archived_at consistent; approvedBy, when set, records who approved it.
+	SetStatus(ctx context.Context, orgID, id string, from []memory.NoteStatus, to memory.NoteStatus, approvedBy string) error
+	// Delete removes the note for good.
+	Delete(ctx context.Context, orgID, id string) error
+}

@@ -11,7 +11,7 @@ import (
 	"naokiagents/service/infrastructure/postgresql"
 )
 
-var _ output.UserNoteRepository = (*Repository)(nil)
+var _ output.UserMemoryRepository = (*Repository)(nil)
 
 type Repository struct {
 	pg *postgresql.Client
@@ -59,6 +59,18 @@ func (r *Repository) UpsertProfile(ctx context.Context, accountID string, key me
 		accountID, string(key), value, string(by))
 	if err != nil {
 		return fmt.Errorf("upsert user profile: %w", err)
+	}
+	return nil
+}
+
+func (r *Repository) DeleteProfile(ctx context.Context, accountID string, key memory.ProfileKey) error {
+	if accountID == "" || key == "" {
+		return fmt.Errorf("%w: account and profile key are required", memory.ErrInvalid)
+	}
+	_, err := r.pg.Conn(ctx).ExecContext(ctx,
+		`DELETE FROM mem_usr_memories WHERE account_id = $1 AND key = $2`, accountID, string(key))
+	if err != nil {
+		return fmt.Errorf("delete user profile: %w", err)
 	}
 	return nil
 }

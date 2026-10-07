@@ -44,6 +44,8 @@ type service struct {
 	environmentDomain string
 	publicBaseURL     string
 	persistAgent      interfaces.PersistAgentService
+	userMemory        interfaces.UserMemoryService
+	sessionMemory     interfaces.SessionMemoryService
 }
 
 // Deps wires session agent tool and loop dependencies.
@@ -79,6 +81,11 @@ type Deps struct {
 	// PersistAgent judges commit/push per workspace after each turn (× N).
 	// Nil → emergency gitpersist only. Persist itself is not optional.
 	PersistAgent interfaces.PersistAgentService
+
+	// Optional memory: naoki_remember_preference, and the session's memory
+	// tools. Nil leaves the tool surface as without memory.
+	UserMemory    interfaces.UserMemoryService
+	SessionMemory interfaces.SessionMemoryService
 }
 
 func NewService(d Deps) interfaces.SessionAgentService {
@@ -120,6 +127,8 @@ func NewService(d Deps) interfaces.SessionAgentService {
 		environmentDomain: d.EnvironmentDomain,
 		publicBaseURL:     d.PublicBaseURL,
 		persistAgent:      d.PersistAgent,
+		userMemory:        d.UserMemory,
+		sessionMemory:     d.SessionMemory,
 	}
 }
 
@@ -134,6 +143,7 @@ func (s *service) RunTurn(ctx context.Context, req interfaces.SessionAgentTurnRe
 		ProjectID: req.ProjectID,
 		OrgID:     req.OrgID,
 		Events:    req.Events,
+		ThreadID:  req.ThreadID,
 	})
 	if err != nil {
 		return interfaces.SessionAgentTurnResult{}, err

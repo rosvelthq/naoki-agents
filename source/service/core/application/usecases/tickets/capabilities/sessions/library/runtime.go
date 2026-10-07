@@ -11,10 +11,12 @@ import (
 
 	"naokiagents/service/core/application/interfaces"
 	envshared "naokiagents/service/core/application/library/environments"
+	memoryprompt "naokiagents/service/core/application/library/memory/prompt"
 	"naokiagents/service/core/application/library/messageid"
 	"naokiagents/service/core/application/library/threadprompt"
 	"naokiagents/service/core/application/library/threadturn"
 	domainenvironment "naokiagents/service/core/domain/environment"
+	domainlog "naokiagents/service/core/domain/log"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/ports/output"
 	"naokiagents/services/conversations"
@@ -39,6 +41,12 @@ type Runtime struct {
 	MaxHistoryTokens  int
 	EnvironmentDomain string
 	PublicBaseURL     string
+
+	// Optional memory (WithMemory on the send/answer use cases). Nil leaves
+	// the system prompt as without memory.
+	UserMemory    interfaces.UserMemoryService
+	SessionMemory interfaces.SessionMemoryService
+	Logger        output.Logger
 }
 
 // ConversationHistory is the turn's port onto the conversation (see
@@ -62,6 +70,7 @@ type PreparedRun struct {
 	OrgID        string
 	ChatThreadID string
 	TurnCount    int
+	AccountID    string
 	// PreclaimedInbound was claimed+published before PrepareRun so history/UI
 	// order stays enqueue-before-new-send. RunSessionTurn only emits SSE for these.
 	PreclaimedInbound []ticket.SessionInbound
@@ -127,7 +136,7 @@ func (r Runtime) PrepareRun(ctx context.Context, accountID, content, model strin
 		userMsg.CreatedAt = createdAt
 		r.PublishMessage(ctx, tk.ID, userMsg)
 	}
-	prepared, err := r.PrepareHistory(ctx, model, tk, state)
+	prepared, err := r.PrepareHistory(ctx, accountID, model, tk, state)
 	if err != nil {
 		return PreparedRun{}, err
 	}
@@ -143,7 +152,7 @@ func (r Runtime) PrepareRun(ctx context.Context, accountID, content, model strin
 	return prepared, nil
 }
 
-func (r Runtime) PrepareHistory(ctx context.Context, model string, tk *ticket.Ticket, state *ticket.SessionState) (PreparedRun, error) {
+func (r Runtime) PrepareHistory(ctx context.Context, accountID, model string, tk *ticket.Ticket, state *ticket.SessionState) (PreparedRun, error) {
 	rows, err := r.Conversations.Tail(ctx, conversations.Tail{
 		OrganizationID: tk.OrganizationID, ThreadID: *state.ChatThreadID, MaxRows: r.MaxMessages,
 	})
@@ -172,7 +181,7 @@ func (r Runtime) PrepareHistory(ctx context.Context, model string, tk *ticket.Ti
 	if err != nil {
 		return PreparedRun{}, err
 	}
-	systemPrompt := threadprompt.Apply(r.SystemPrompt(ctx, projectID, tk.ID), promptState)
+	systemPrompt := threadprompt.Apply(r.SystemPrompt(ctx, accountID, tk.OrganizationID, projectID, tk.ID), promptState)
 	historyRows = append([]output.LLMMessage{{Role: output.LLMRoleSystem, Content: systemPrompt}}, historyRows...)
 
 	return PreparedRun{
@@ -183,16 +192,21 @@ func (r Runtime) PrepareHistory(ctx context.Context, model string, tk *ticket.Ti
 		OrgID:        tk.OrganizationID,
 		ChatThreadID: *state.ChatThreadID,
 		TurnCount:    state.TurnCount,
+		AccountID:    accountID,
 	}, nil
 }
 
-func (r Runtime) SystemPrompt(ctx context.Context, projectID, ticketID string) string {
+func (r Runtime) SystemPrompt(ctx context.Context, accountID, orgID, projectID, ticketID string) string {
 	var lines []string
+	var repos []interfaces.SessionMemoryRepository
+	reposKnown := projectID != ""
 	if projectID != "" && r.Links != nil {
 		rows, err := r.Links.ListByProjectWithRepo(ctx, projectID)
+		reposKnown = err == nil
 		if err == nil {
 			lines = make([]string, 0, len(rows))
 			for _, row := range rows {
+				repos = append(repos, interfaces.SessionMemoryRepository{ID: row.Repository.ID, Name: row.Repository.FullName})
 				branch := row.Link.DefaultBranch
 				if branch == "" {
 					branch = "main"
@@ -205,7 +219,58 @@ func (r Runtime) SystemPrompt(ctx context.Context, projectID, ticketID string) s
 			}
 		}
 	}
-	return BuildSystemPrompt(lines, r.EnvironmentPromptBlock(ctx, ticketID))
+	prompt := BuildSystemPrompt(lines, r.EnvironmentPromptBlock(ctx, ticketID))
+	extra := r.communicationPrompt(ctx, accountID)
+	if reposKnown {
+		extra += r.memoryPrompt(ctx, interfaces.SessionMemoryScope{OrganizationID: orgID, ProjectID: projectID, Repositories: repos})
+	}
+	if extra == "" {
+		return prompt
+	}
+	return strings.TrimRight(prompt, "\n") + extra
+}
+
+// communicationPrompt is the naoki_remember_preference rule and the person's
+// saved preferences. Nothing without memory wired; a failed load is logged
+// and the turn goes on without the block.
+func (r Runtime) communicationPrompt(ctx context.Context, accountID string) string {
+	if r.UserMemory == nil || accountID == "" {
+		return ""
+	}
+	out := "\n\n" + memoryprompt.RememberPreferenceRule
+	got, err := r.UserMemory.Get(ctx, accountID)
+	if err != nil {
+		r.logMemoryError("session: communication profile unavailable", err)
+		return out
+	}
+	if block := memoryprompt.Communication(got.Profile); block != "" {
+		out += "\n\n" + block
+	}
+	return out
+}
+
+// memoryPrompt is the project's memory section: maps and repo docs of its
+// repositories and an index of the notes that apply. Skipped (and logged)
+// when memory is unavailable.
+func (r Runtime) memoryPrompt(ctx context.Context, scope interfaces.SessionMemoryScope) string {
+	if r.SessionMemory == nil {
+		return ""
+	}
+	block, err := r.SessionMemory.Section(ctx, scope)
+	if err != nil {
+		r.logMemoryError("session: project memory unavailable", err)
+		return ""
+	}
+	if block == "" {
+		return ""
+	}
+	return "\n\n" + block
+}
+
+func (r Runtime) logMemoryError(message string, err error) {
+	if r.Logger != nil {
+		r.Logger.Log(domainlog.NewWarn(message, domainlog.Field("error", err.Error())))
+	}
 }
 
 func (r Runtime) EnvironmentPromptBlock(ctx context.Context, ticketID string) string {
@@ -406,7 +471,7 @@ func (r Runtime) RunSessionTurn(ctx context.Context, in TurnInput, leaseID strin
 		// hydration — that path re-lists the thread and is the slow gap.
 		if InboundRowsHaveAttachments(claimed) {
 			emit(StreamEvent{Kind: EventKeepalive})
-			next, prepErr := r.PrepareHistory(ctx, prepared.Model, prepared.Ticket, &ticket.SessionState{
+			next, prepErr := r.PrepareHistory(ctx, prepared.AccountID, prepared.Model, prepared.Ticket, &ticket.SessionState{
 				OrganizationID: prepared.OrgID,
 				TicketID:       in.TicketID,
 				ChatThreadID:   &prepared.ChatThreadID,

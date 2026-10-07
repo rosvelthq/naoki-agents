@@ -28,7 +28,6 @@ const (
 const (
 	UserNoteMax      = 200
 	FreeUserNotesMax = 10
-	AddressMax       = 40
 	LanguageMax      = 16
 )
 
@@ -44,14 +43,32 @@ type UserNote struct {
 	UpdatedAt time.Time
 }
 
+// profileEnums are the values each enum key accepts. They are the values the
+// API speaks too (GET/PUT /v1/me/memory).
 var profileEnums = map[ProfileKey][]string{
 	KeyTechnicalLevel: {"NON_TECHNICAL", "MIXED", "TECHNICAL"},
-	KeyDetails:        {"OUTCOME_ONLY", "WITH_FILES"},
+	KeyDetails:        {"OUTCOME_ONLY", "WITH_DETAILS"},
+	KeyAddress:        {"INFORMAL", "FORMAL"},
 	KeyLength:         {"SHORT", "DETAILED"},
 }
 
+// IsProfileKey reports whether key names one of the profile fields.
+func IsProfileKey(key ProfileKey) bool {
+	switch key {
+	case KeyTechnicalLevel, KeyDetails, KeyAddress, KeyLanguage, KeyLength:
+		return true
+	}
+	return false
+}
+
+// ProfileValues returns the values an enum key accepts, or nil for a free-text
+// key (language) or an unknown one.
+func ProfileValues(key ProfileKey) []string {
+	return append([]string(nil), profileEnums[key]...)
+}
+
 // Validate checks the body against the key: enum keys accept only their
-// values, address and language are short free text.
+// values (ProfileValues), language is a short free code such as "es".
 func (n UserNote) Validate() error {
 	if strings.TrimSpace(n.AccountID) == "" {
 		return invalid("account is required")
@@ -66,15 +83,11 @@ func (n UserNote) Validate() error {
 	}
 	switch n.Key {
 	case "":
-	case KeyAddress:
-		if utf8.RuneCountInString(n.Body) > AddressMax {
-			return invalid("address is longer than %d characters", AddressMax)
-		}
 	case KeyLanguage:
 		if utf8.RuneCountInString(n.Body) > LanguageMax {
 			return invalid("language is longer than %d characters", LanguageMax)
 		}
-	case KeyTechnicalLevel, KeyDetails, KeyLength:
+	case KeyTechnicalLevel, KeyDetails, KeyAddress, KeyLength:
 		for _, v := range profileEnums[n.Key] {
 			if n.Body == v {
 				return nil

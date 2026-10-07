@@ -33,6 +33,21 @@ const scopeWhere = `organization_id = $1 AND status = 'ACTIVE'
 	AND (project_id IS NULL OR project_id = $3::uuid)
 	AND ($4::text = '' OR cardinality(audience) = 0 OR $4::text = ANY(audience))`
 
+// multiScopeWhere is scopeWhere for a set of repositories ($2 is a uuid[]),
+// used when the scope is a project with several linked repositories.
+const multiScopeWhere = `organization_id = $1 AND status = 'ACTIVE'
+	AND (repository_id IS NULL OR repository_id = ANY($2::uuid[]))
+	AND (project_id IS NULL OR project_id = $3::uuid)
+	AND ($4::text = '' OR cardinality(audience) = 0 OR $4::text = ANY(audience))`
+
+// scopeFilter picks the WHERE clause for scope and the value bound as $2.
+func scopeFilter(scope memory.OrgScope) (where string, repositories any) {
+	if scope.RepositoryIDs != nil {
+		return multiScopeWhere, textArray(scope.RepositoryIDs)
+	}
+	return scopeWhere, nullIfEmpty(scope.RepositoryID)
+}
+
 func (r *Repository) Create(ctx context.Context, orgID string, n memory.OrgNote) (string, error) {
 	if orgID == "" || n.OrganizationID != orgID {
 		return "", fmt.Errorf("%w: note organization does not match", memory.ErrInvalid)
@@ -123,10 +138,11 @@ func (r *Repository) Get(ctx context.Context, orgID, id string) (*memory.OrgNote
 }
 
 func (r *Repository) ListIndex(ctx context.Context, orgID string, scope memory.OrgScope) ([]memory.NoteRef, error) {
+	where, repositories := scopeFilter(scope)
 	rows, err := r.pg.Conn(ctx).QueryContext(ctx,
-		`SELECT id, kind, title, tags FROM mem_org_memories WHERE `+scopeWhere+`
+		`SELECT id, kind, title, tags FROM mem_org_memories WHERE `+where+`
 		 ORDER BY created_at DESC, id DESC`,
-		orgID, nullIfEmpty(scope.RepositoryID), nullIfEmpty(scope.ProjectID), scope.Audience)
+		orgID, repositories, nullIfEmpty(scope.ProjectID), scope.Audience)
 	if err != nil {
 		return nil, fmt.Errorf("list org notes: %w", err)
 	}
@@ -137,13 +153,14 @@ func (r *Repository) Search(ctx context.Context, orgID string, scope memory.OrgS
 	if limit <= 0 {
 		limit = 10
 	}
+	where, repositories := scopeFilter(scope)
 	rows, err := r.pg.Conn(ctx).QueryContext(ctx,
-		`SELECT id, kind, title, tags FROM mem_org_memories WHERE `+scopeWhere+`
+		`SELECT id, kind, title, tags FROM mem_org_memories WHERE `+where+`
 		   AND search @@ websearch_to_tsquery('simple', $5)
 		   AND (cardinality($6::text[]) = 0 OR tags && $6::text[])
 		 ORDER BY ts_rank(search, websearch_to_tsquery('simple', $5)) DESC, id DESC
 		 LIMIT $7`,
-		orgID, nullIfEmpty(scope.RepositoryID), nullIfEmpty(scope.ProjectID), scope.Audience,
+		orgID, repositories, nullIfEmpty(scope.ProjectID), scope.Audience,
 		text, textArray(tags), limit)
 	if err != nil {
 		return nil, fmt.Errorf("search org notes: %w", err)

@@ -22,3 +22,12 @@ type UserNoteRepository interface {
 	// account has no such note. Profile fields are deleted the same way.
 	DeleteNote(ctx context.Context, accountID, id string) error
 }
+
+// UserMemoryRepository adds what the person needs to manage their own
+// profile to the agent's surface.
+type UserMemoryRepository interface {
+	UserNoteRepository
+	// DeleteProfile clears one profile field; clearing an unset field is not
+	// an error.
+	DeleteProfile(ctx context.Context, accountID string, key memory.ProfileKey) error
+}

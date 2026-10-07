@@ -17,8 +17,9 @@ type AuthRoutes struct {
 }
 
 // RegisterRoutes sets up all routes on the given mux. jobsH may be nil
-// when the evaluation worker is disabled — the route is simply skipped.
-func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.OrganizationRepository, backlogH *BacklogHandler, authH *AuthHandler, authRoutes AuthRoutes, projectsH *ProjectsHandler, projectRuntimeH *ProjectRuntimeHandler, ticketsH *TicketsHandler, environmentsH *EnvironmentsHandler, webhooksH *WebhooksHandler, integrationsH *IntegrationsHandler, supabaseH *SupabaseIntegrationsHandler, repositoriesH *RepositoriesHandler, orgsH *OrganizationsHandler, prjMembersH *ProjectMembersHandler, rolesH *RolesHandler, catalogH *CatalogHandler, chatH *ChatHandler, sessionsH *SessionsHandler, agenticH *AgenticHandler, avatarsH *AvatarsHandler, orgStorageH *OrgStorageHandler, billingH *BillingHandler, authMw func(http.Handler) http.Handler, requirePerm, requirePrjPerm func(resource, action string) func(http.HandlerFunc) http.HandlerFunc, internalH *InternalOperationsHandler) {
+// when the evaluation worker is disabled — the route is simply skipped. The
+// memory handlers may be nil too, when memory is not wired.
+func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.OrganizationRepository, backlogH *BacklogHandler, authH *AuthHandler, authRoutes AuthRoutes, projectsH *ProjectsHandler, projectRuntimeH *ProjectRuntimeHandler, ticketsH *TicketsHandler, environmentsH *EnvironmentsHandler, webhooksH *WebhooksHandler, integrationsH *IntegrationsHandler, supabaseH *SupabaseIntegrationsHandler, repositoriesH *RepositoriesHandler, orgsH *OrganizationsHandler, prjMembersH *ProjectMembersHandler, rolesH *RolesHandler, catalogH *CatalogHandler, chatH *ChatHandler, sessionsH *SessionsHandler, agenticH *AgenticHandler, avatarsH *AvatarsHandler, orgStorageH *OrgStorageHandler, billingH *BillingHandler, authMw func(http.Handler) http.Handler, requirePerm, requirePrjPerm func(resource, action string) func(http.HandlerFunc) http.HandlerFunc, internalH *InternalOperationsHandler, memoryProfileH *MemoryProfileHandler, memoryOrgH *MemoryOrgHandler) {
 	scopeMw := middleware.Scope(container)
 	orgMw := middleware.Organization(orgs)
 	inviteOrgMw := middleware.InviteOrganization(orgs)
@@ -87,6 +88,14 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 		protected.HandleFunc("PUT /v1/me/avatar", avatarsH.Put)
 		protected.HandleFunc("GET /v1/me/avatar", avatarsH.Get)
 		protected.HandleFunc("DELETE /v1/me/avatar", avatarsH.Delete)
+	}
+
+	// How the account wants to be spoken to (auth tier like the avatar).
+	if memoryProfileH != nil {
+		protected.HandleFunc("GET /v1/me/memory", memoryProfileH.Get)
+		protected.HandleFunc("PUT /v1/me/memory/profile", memoryProfileH.PutProfile)
+		protected.HandleFunc("POST /v1/me/memory/notes", memoryProfileH.AddNote)
+		protected.HandleFunc("DELETE /v1/me/memory/notes/{noteId}", memoryProfileH.DeleteNote)
 	}
 
 	// Organizations (auth-only — org is the resource being created/listed)
@@ -489,6 +498,25 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 			requirePerm("session", "use")(sessionsH.Transition))
 	}
 
+	// Organization memory: members read it, admins curate it. Approving a
+	// proposal creates a directive, so it also needs directives:create.
+	if memoryOrgH != nil {
+		orgProtected.HandleFunc("GET /v1/memory/notes",
+			requirePerm("memory", "read")(memoryOrgH.List))
+		orgProtected.HandleFunc("PATCH /v1/memory/notes/{noteId}",
+			requirePerm("memory", "write")(memoryOrgH.Patch))
+		orgProtected.HandleFunc("POST /v1/memory/notes/{noteId}/archive",
+			requirePerm("memory", "write")(memoryOrgH.Archive))
+		orgProtected.HandleFunc("POST /v1/memory/notes/{noteId}/restore",
+			requirePerm("memory", "write")(memoryOrgH.Restore))
+		orgProtected.HandleFunc("DELETE /v1/memory/notes/{noteId}",
+			requirePerm("memory", "write")(memoryOrgH.Delete))
+		orgProtected.HandleFunc("POST /v1/memory/proposals/{noteId}/approve",
+			requirePerm("memory", "write")(requirePerm("directives", "create")(memoryOrgH.Approve)))
+		orgProtected.HandleFunc("POST /v1/memory/proposals/{noteId}/reject",
+			requirePerm("memory", "write")(memoryOrgH.Reject))
+	}
+
 	protected.Handle("/v1/projects/", withOrg(orgProtected))
 	protected.Handle("/v1/projects", withOrg(orgProtected))
 	protected.Handle("/v1/organizations/", withOrg(orgProtected))
@@ -518,6 +546,9 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 		protected.Handle("/v1/environments", withOrg(orgProtected))
 	}
 	protected.Handle("/v1/threads/", withOrg(orgProtected))
+	if memoryOrgH != nil {
+		protected.Handle("/v1/memory/", withOrg(orgProtected))
+	}
 	protected.Handle("/v1/comment-pins/", withOrg(orgProtected))
 	if chatH != nil {
 		protected.Handle("/v1/assistant/", withOrg(orgProtected))

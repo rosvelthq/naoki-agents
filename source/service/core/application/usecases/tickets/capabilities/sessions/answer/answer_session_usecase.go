@@ -44,6 +44,15 @@ func (u *UseCase) WithBroadcast(broadcast interfaces.BroadcastService) *UseCase 
 	return u
 }
 
+// WithMemory adds the person's communication preferences and the project's
+// memory section to the session system prompt. logger may be nil.
+func (u *UseCase) WithMemory(users interfaces.UserMemoryService, sessions interfaces.SessionMemoryService, logger output.Logger) *UseCase {
+	u.runtime.UserMemory = users
+	u.runtime.SessionMemory = sessions
+	u.runtime.Logger = logger
+	return u
+}
+
 func NewUseCase(
 	tickets output.TicketRepository,
 	conversations sessionlib.ConversationHistory,

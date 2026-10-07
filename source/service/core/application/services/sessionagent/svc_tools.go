@@ -79,6 +79,7 @@ func (s *service) tools(ctx context.Context, req toolsRequest) ([]agentloopsvc.T
 	if s.mcpProvider != nil && s.mcpServers != nil {
 		tools = append(tools, mcp.Tools(s.mcpProvider, s.mcpServers, req.OrgID, projectID)...)
 	}
+	tools = append(tools, s.memoryTools(ctx, req, projectID)...)
 
 	// Live host: workspace tools stay registered when the provider is wired so
 	// the same turn can use write_file after naoki_enable_workspace returns
@@ -140,12 +141,40 @@ func (s *service) projectID(ctx context.Context, req toolsRequest) string {
 	return tracker.ProjectID
 }
 
+// memoryTools are the person's naoki_remember_preference and, inside a
+// project, the session's memory tools over the org + the project's linked
+// repositories. Without memory wired, or without a project, there are none.
+func (s *service) memoryTools(ctx context.Context, req toolsRequest, projectID string) []agentloopsvc.Tool {
+	var tools []agentloopsvc.Tool
+	if s.userMemory != nil && req.AccountID != "" {
+		tools = append(tools, s.userMemory.Tools(req.AccountID)...)
+	}
+	if s.sessionMemory == nil || req.OrgID == "" || projectID == "" {
+		return tools
+	}
+	links, err := s.links.ListByProjectWithRepo(ctx, projectID)
+	if err != nil {
+		// Without the repository list the scope would silently shrink to
+		// org-wide notes; better no memory tools than misleading ones.
+		return tools
+	}
+	scope := interfaces.SessionMemoryScope{OrganizationID: req.OrgID, ProjectID: projectID}
+	for _, link := range links {
+		scope.Repositories = append(scope.Repositories, interfaces.SessionMemoryRepository{
+			ID:   link.Repository.ID,
+			Name: link.Repository.FullName,
+		})
+	}
+	return append(tools, s.sessionMemory.Tools(scope, req.AccountID, req.ThreadID)...)
+}
+
 type toolsRequest struct {
 	AccountID string
 	Ticket    *ticket.Ticket
 	ProjectID string
 	OrgID     string
 	Events    interfaces.SessionAgentTurnEvents
+	ThreadID  string
 }
 
 type enableWorkspaceTool struct {

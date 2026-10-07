@@ -101,7 +101,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, fmt.Errorf("drain stranded inbound: %w", err)
 	}
 
-	prepared, err := u.runtime.PrepareHistory(ctx, model, tk, state)
+	prepared, err := u.runtime.PrepareHistory(ctx, cmd.AccountID, model, tk, state)
 	if err != nil {
 		_ = u.sessionState.ReleaseSendLease(context.Background(), cmd.TicketID, leaseID)
 		return Response{}, err

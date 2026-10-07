@@ -1403,6 +1403,7 @@ func registerChatUseCases(app *App, deps RegisterDeps) {
 		if help, err := di.Get[interfaces.AssistantHelpService](r); err == nil {
 			uc.WithHelpTopics(help, deps.Logger)
 		}
+		uc.WithMemory(di.MustGet[interfaces.UserMemoryService](r), deps.Logger)
 		return uc, nil
 	})
 }
@@ -1489,6 +1490,8 @@ func registerSessionUseCases(app *App, deps RegisterDeps) {
 			EnvironmentDomain: deps.EnvironmentDomain,
 			PublicBaseURL:     deps.EnvironmentPublicBaseURL,
 			PersistAgent:      persistAgent,
+			UserMemory:        di.MustGet[interfaces.UserMemoryService](r),
+			SessionMemory:     di.MustGet[interfaces.SessionMemoryService](r),
 		}), nil
 	})
 
@@ -1574,7 +1577,8 @@ func registerSessionUseCases(app *App, deps RegisterDeps) {
 				EnvironmentDomain: deps.EnvironmentDomain,
 				PublicBaseURL:     deps.EnvironmentPublicBaseURL,
 			},
-		).WithAttachments(di.MustGet[interfaces.MessageAttachmentsService](r)).WithEntitlements(di.MustGet[interfaces.EntitlementsService](r)).WithBroadcast(deps.Broadcast), nil
+		).WithAttachments(di.MustGet[interfaces.MessageAttachmentsService](r)).WithEntitlements(di.MustGet[interfaces.EntitlementsService](r)).WithBroadcast(deps.Broadcast).
+			WithMemory(di.MustGet[interfaces.UserMemoryService](r), di.MustGet[interfaces.SessionMemoryService](r), deps.Logger), nil
 	})
 	AddScoped(app, func(r di.Resolver) (*answersessionmessage.UseCase, error) {
 		var envs output.EnvironmentRepository
@@ -1605,7 +1609,8 @@ func registerSessionUseCases(app *App, deps RegisterDeps) {
 				EnvironmentDomain: deps.EnvironmentDomain,
 				PublicBaseURL:     deps.EnvironmentPublicBaseURL,
 			},
-		).WithAttachments(di.MustGet[interfaces.MessageAttachmentsService](r)).WithBroadcast(deps.Broadcast), nil
+		).WithAttachments(di.MustGet[interfaces.MessageAttachmentsService](r)).WithBroadcast(deps.Broadcast).
+			WithMemory(di.MustGet[interfaces.UserMemoryService](r), di.MustGet[interfaces.SessionMemoryService](r), deps.Logger), nil
 	})
 	AddScoped(app, func(r di.Resolver) (*interruptsession.UseCase, error) {
 		return interruptsession.NewUseCase(

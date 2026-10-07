@@ -24,6 +24,7 @@ func TestEveryMethodBindsTheAccount(t *testing.T) {
 	mock.ExpectExec("INSERT INTO mem_usr_memories").WithArgs("acc", "language", "es", "USER").WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectQuery("INSERT INTO mem_usr_memories").WithArgs("acc", "hi", "AGENT", memory.FreeUserNotesMax).WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow("n"))
 	mock.ExpectExec("WHERE account_id = \\$1 AND id = \\$2").WithArgs("acc", "n").WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectExec("WHERE account_id = \\$1 AND key = \\$2").WithArgs("acc", "address").WillReturnResult(sqlmock.NewResult(0, 1))
 
 	if _, err := r.List(ctx, "acc"); err != nil {
 		t.Fatal(err)
@@ -35,6 +36,9 @@ func TestEveryMethodBindsTheAccount(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := r.DeleteNote(ctx, "acc", "n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.DeleteProfile(ctx, "acc", memory.KeyAddress); err != nil {
 		t.Fatal(err)
 	}
 	if err := mock.ExpectationsWereMet(); err != nil {

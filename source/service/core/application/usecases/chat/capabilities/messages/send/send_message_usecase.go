@@ -38,6 +38,10 @@ type UseCase struct {
 	leaseTimeout     time.Duration
 	maxMessages      int
 	maxHistoryTokens int
+
+	// Optional: how this person wants to be spoken to. Nil leaves the prompt
+	// and the tools exactly as without memory.
+	userMemory interfaces.UserMemoryService
 }
 
 // WithMCP enables the MCP meta-tools in the chat. Both the provider and
@@ -53,6 +57,16 @@ func (u *UseCase) WithMCP(provider output.MCPProvider, servers interfaces.MCPSer
 
 func (u *UseCase) WithEntitlements(entitlements interfaces.EntitlementsService) *UseCase {
 	u.entitlements = entitlements
+	return u
+}
+
+// WithMemory adds the "How to talk to this person" block to the prompt and
+// the naoki_remember_preference tool. logger may be nil.
+func (u *UseCase) WithMemory(users interfaces.UserMemoryService, logger output.Logger) *UseCase {
+	u.userMemory = users
+	if logger != nil {
+		u.logger = logger
+	}
 	return u
 }
 

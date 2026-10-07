@@ -71,7 +71,7 @@ func TestLoadMergesThreeOwnersAndPassesTheScope(t *testing.T) {
 	p := &fakePlatform{refs: []memory.NoteRef{{ID: "p1", Title: "Vite host"}}}
 	o := &fakeOrg{refs: []memory.NoteRef{{ID: "o1", Title: "Use pnpm"}}}
 	u := &fakeUsers{notes: []memory.UserNote{
-		{Key: memory.KeyAddress, Body: "usted"},
+		{Key: memory.KeyAddress, Body: "FORMAL"},
 		{Body: "Call me Sir"},
 	}}
 	svc := NewService(p, o, u)
@@ -86,7 +86,7 @@ func TestLoadMergesThreeOwnersAndPassesTheScope(t *testing.T) {
 	if len(got.Platform) != 1 || got.Platform[0].ID != "p1" || len(got.Org) != 1 || got.Org[0].ID != "o1" {
 		t.Fatalf("indexes = %+v", got)
 	}
-	if got.Profile.Address != "usted" || len(got.Profile.Notes) != 1 {
+	if got.Profile.Address != "FORMAL" || len(got.Profile.Notes) != 1 {
 		t.Fatalf("profile = %+v", got.Profile)
 	}
 	if p.audience != "naokifile" || len(p.tags) != 1 {

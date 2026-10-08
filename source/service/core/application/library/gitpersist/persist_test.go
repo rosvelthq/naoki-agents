@@ -41,6 +41,14 @@ func inspectOut(branch, head string, dirty, ahead bool) unit.Result {
 
 func execCount(env *scriptedEnv) int { return len(env.calls) }
 
+// forceWithLeasePersist adds fetch + merge-base stubs so scripted Force pushes
+// on a normal exec branch pass catch-up before push.
+func forceWithLeasePersist(responses map[string]unit.Result) {
+	responses["git -C /workspace fetch origin"] = unit.Result{ExitCode: 0}
+	responses["git -C /workspace rev-parse --verify origin/"] = unit.Result{ExitCode: 0, Stdout: "deadbeef\n"}
+	responses["git -C /workspace merge-base --is-ancestor"] = unit.Result{ExitCode: 0}
+}
+
 func TestNeedsPersist(t *testing.T) {
 	env := &scriptedEnv{responses: map[string]unit.Result{
 		inspectKey: inspectOut("naoki/exec/1", "abc", true, false),
@@ -99,14 +107,16 @@ func TestPersist_CleanInSync(t *testing.T) {
 }
 
 func TestPersist_DirtyForcePush(t *testing.T) {
-	env := &scriptedEnv{responses: map[string]unit.Result{
+	resp := map[string]unit.Result{
 		inspectKey:                             inspectOut("naoki/exec/1", "abc", true, false),
 		"git -C /workspace status --porcelain": {ExitCode: 0, Stdout: " M src/main.go\n"},
 		"git -C /workspace add -A":             {ExitCode: 0},
 		"git -C /workspace -c user.name=naoki[bot] -c user.email=naoki-bot@example.com commit -m":  {ExitCode: 0},
 		"git -C /workspace push --force-with-lease --set-upstream origin HEAD:naoki/exec/1": {ExitCode: 0},
 		"git -C /workspace rev-parse HEAD":                                                  {ExitCode: 0, Stdout: "def\n"},
-	}}
+	}
+	forceWithLeasePersist(resp)
+	env := &scriptedEnv{responses: resp}
 	res, err := Persist(context.Background(), env, Options{
 		Message: DefaultEmergencyMessage,
 		Force:   true,
@@ -133,7 +143,7 @@ func TestPersist_DirtyForcePush(t *testing.T) {
 }
 
 func TestPersist_RefreshesRemoteBeforePush(t *testing.T) {
-	env := &scriptedEnv{responses: map[string]unit.Result{
+	resp := map[string]unit.Result{
 		inspectKey:                             inspectOut("naoki/exec/1", "abc", true, false),
 		"git -C /workspace status --porcelain": {ExitCode: 0, Stdout: " M src/main.go\n"},
 		"git -C /workspace add -A":             {ExitCode: 0},
@@ -141,7 +151,9 @@ func TestPersist_RefreshesRemoteBeforePush(t *testing.T) {
 		"git -C /workspace remote set-url origin https://x-access-token:fresh@github.com/o/r.git": {ExitCode: 0},
 		"git -C /workspace push --force-with-lease --set-upstream origin HEAD:naoki/exec/1":       {ExitCode: 0},
 		"git -C /workspace rev-parse HEAD":                                                        {ExitCode: 0, Stdout: "def\n"},
-	}}
+	}
+	forceWithLeasePersist(resp)
+	env := &scriptedEnv{responses: resp}
 	var refreshCalls int
 	res, err := Persist(context.Background(), env, Options{
 		Message: DefaultEmergencyMessage,
@@ -174,14 +186,16 @@ func TestPersist_RefreshesRemoteBeforePush(t *testing.T) {
 
 // A commit must be pushed even when the snapshot was taken before it existed.
 func TestPersist_DirtyNotAheadStillPushes(t *testing.T) {
-	env := &scriptedEnv{responses: map[string]unit.Result{
+	resp := map[string]unit.Result{
 		inspectKey:                             inspectOut("naoki/exec/1", "abc", true, false),
 		"git -C /workspace status --porcelain": {ExitCode: 0, Stdout: " M src/main.go\n"},
 		"git -C /workspace add -A":             {ExitCode: 0},
 		"git -C /workspace -c user.name=naoki[bot] -c user.email=naoki-bot@example.com commit -m":  {ExitCode: 0},
 		"git -C /workspace push --force-with-lease --set-upstream origin HEAD:naoki/exec/1": {ExitCode: 0},
 		"git -C /workspace rev-parse HEAD":                                                  {ExitCode: 0, Stdout: "def\n"},
-	}}
+	}
+	forceWithLeasePersist(resp)
+	env := &scriptedEnv{responses: resp}
 	res, err := Persist(context.Background(), env, Options{Force: true, Message: "msg"})
 	if err != nil {
 		t.Fatal(err)
@@ -193,11 +207,13 @@ func TestPersist_DirtyNotAheadStillPushes(t *testing.T) {
 
 // Clean tree with unpushed commits: nothing to commit, but the branch must go out.
 func TestPersist_CleanButAheadPushes(t *testing.T) {
-	env := &scriptedEnv{responses: map[string]unit.Result{
+	resp := map[string]unit.Result{
 		inspectKey: inspectOut("naoki/exec/1", "abc", false, true),
 		"git -C /workspace push --force-with-lease --set-upstream origin HEAD:naoki/exec/1": {ExitCode: 0},
 		"git -C /workspace rev-parse HEAD":                                                  {ExitCode: 0, Stdout: "abc\n"},
-	}}
+	}
+	forceWithLeasePersist(resp)
+	env := &scriptedEnv{responses: resp}
 	res, err := Persist(context.Background(), env, Options{Force: true})
 	if err != nil {
 		t.Fatal(err)

@@ -143,6 +143,12 @@ func Persist(ctx context.Context, env unit.Executor, opt Options) (Result, error
 		out.PushStderr = err.Error()
 		return out, err
 	}
+	if opt.Force && !isEmergencyPersistBranch(out.Branch) {
+		if err := catchUpOriginBranch(ctx, env, ws, out.Branch); err != nil {
+			out.PushStderr = err.Error()
+			return out, err
+		}
+	}
 	if err := gitPush(ctx, env, ws, out.Branch, opt.Force); err != nil {
 		out.PushStderr = err.Error()
 		return out, err
@@ -224,6 +230,79 @@ func isProtectedBranch(branch string) bool {
 	default:
 		return false
 	}
+}
+
+func isEmergencyPersistBranch(branch string) bool {
+	return strings.HasPrefix(strings.TrimSpace(branch), "naoki/emergency-persist/")
+}
+
+// catchUpOriginBranch merges origin/<branch> when the remote moved since this
+// workspace last fetched, so --force-with-lease can succeed without blind force.
+func catchUpOriginBranch(ctx context.Context, env unit.Executor, ws, branch string) error {
+	res, err := env.Exec(ctx, []string{"git", "-C", ws, "fetch", "origin", branch}, ws)
+	if err != nil {
+		return err
+	}
+	if res.ExitCode != 0 {
+		if !remoteRefExists(ctx, env, ws, "origin/"+branch) {
+			return nil
+		}
+		errText := strings.TrimSpace(res.Stderr)
+		if errText == "" {
+			errText = strings.TrimSpace(res.Stdout)
+		}
+		return fmt.Errorf("git fetch origin %s: exit %d: %s", branch, res.ExitCode, errText)
+	}
+
+	remoteRef := "origin/" + branch
+	if !remoteRefExists(ctx, env, ws, remoteRef) {
+		return nil
+	}
+
+	ancRes, err := env.Exec(ctx, []string{"git", "-C", ws, "merge-base", "--is-ancestor", remoteRef, "HEAD"}, ws)
+	if err != nil {
+		return err
+	}
+	if ancRes.ExitCode == 0 {
+		return nil
+	}
+
+	mergeRes, err := env.Exec(ctx, []string{
+		"git", "-C", ws,
+		"-c", "user.name=" + authorName,
+		"-c", "user.email=" + authorEmail,
+		"merge", "--no-edit", remoteRef,
+	}, ws)
+	if err != nil {
+		return err
+	}
+	if mergeRes.ExitCode == 0 {
+		return nil
+	}
+
+	paths := mergeConflictPaths(ctx, env, ws)
+	_, _ = env.Exec(ctx, []string{"git", "-C", ws, "merge", "--abort"}, ws)
+	return fmt.Errorf("remote branch %s has changes that conflict with this turn's work (%s)", branch, strings.Join(paths, ", "))
+}
+
+func remoteRefExists(ctx context.Context, env unit.Executor, ws, ref string) bool {
+	res, err := env.Exec(ctx, []string{"git", "-C", ws, "rev-parse", "--verify", ref}, ws)
+	return err == nil && res.ExitCode == 0
+}
+
+func mergeConflictPaths(ctx context.Context, env unit.Executor, ws string) []string {
+	res, err := env.Exec(ctx, []string{"git", "-C", ws, "diff", "--name-only", "--diff-filter=U"}, ws)
+	if err != nil || res.ExitCode != 0 {
+		return nil
+	}
+	var paths []string
+	for _, line := range strings.Split(res.Stdout, "\n") {
+		line = strings.TrimSpace(line)
+		if line != "" {
+			paths = append(paths, line)
+		}
+	}
+	return paths
 }
 
 func checkoutNewBranch(ctx context.Context, env unit.Executor, ws, branch string) error {

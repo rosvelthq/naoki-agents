@@ -405,6 +405,9 @@ func mapGet(r getenvironment.Response) map[string]any {
 		"expires_at": r.ExpiresAt,
 		"created_at": r.CreatedAt, "updated_at": r.UpdatedAt,
 	}
+	if r.Phase != "" {
+		out["phase"] = r.Phase
+	}
 	if r.LastError != "" {
 		out["last_error"] = r.LastError
 		out["error_summary"] = envshared.UserErrorSummary(r.LastError)
@@ -417,6 +420,9 @@ func mapListItem(it listenvironments.EnvironmentItem) map[string]any {
 		"id": it.ID, "ticket_id": it.TicketID, "project_id": it.ProjectID,
 		"status": it.Status, "url": it.URL, "endpoints": mapEndpointViews(it.Endpoints),
 		"expires_at": it.ExpiresAt, "created_at": it.CreatedAt,
+	}
+	if it.Phase != "" {
+		out["phase"] = it.Phase
 	}
 	if it.LastError != "" {
 		out["last_error"] = it.LastError

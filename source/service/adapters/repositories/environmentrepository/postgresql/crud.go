@@ -14,16 +14,15 @@ import (
 
 const (
 	environmentColumns = `id, organization_id, project_id, ticket_id, repository_id, branch,
-		image_digest, status, last_error, expires_at, created_by, created_at, updated_at`
+		image_digest, status, phase, last_error, expires_at, created_by, created_at, updated_at`
 
 	endpointColumns = `id, environment_id, container_name, host_port, container_port, container_ref, created_at, updated_at`
 )
 
 func (r *Repository) Insert(ctx context.Context, p environment.Environment) (*environment.Environment, error) {
-	var out environment.Environment
-	var ticketID, createdBy sql.NullString
-	var expiresAt sql.NullTime
-	err := r.pg.Conn(ctx).QueryRowContext(ctx,
+	// RETURNING reads the same columns as every other read, so it goes through
+	// the same scanner: nullable columns (phase, ticket_id, ...) are handled once.
+	row := r.pg.Conn(ctx).QueryRowContext(ctx,
 		`INSERT INTO orc_environments (
 			organization_id, project_id, ticket_id, repository_id, branch,
 			image_digest, status, last_error, expires_at, created_by
@@ -31,18 +30,10 @@ func (r *Repository) Insert(ctx context.Context, p environment.Environment) (*en
 		RETURNING `+environmentColumns,
 		r.org.ID(), p.ProjectID, nullIfEmpty(p.TicketID), p.RepositoryID, p.Branch,
 		p.ImageDigest, string(p.Status), p.LastError, p.ExpiresAt, nullIfEmpty(p.CreatedBy),
-	).Scan(
-		&out.ID, &out.OrganizationID, &out.ProjectID, &ticketID, &out.RepositoryID, &out.Branch,
-		&out.ImageDigest, &out.Status, &out.LastError, &expiresAt, &createdBy, &out.CreatedAt, &out.UpdatedAt,
 	)
+	out, err := scanEnvironment(row)
 	if err != nil {
 		return nil, fmt.Errorf("insert environment: %w", err)
-	}
-	out.TicketID = ticketID.String
-	out.CreatedBy = createdBy.String
-	if expiresAt.Valid {
-		t := expiresAt.Time
-		out.ExpiresAt = &t
 	}
 	return &out, nil
 }
@@ -112,6 +103,18 @@ func (r *Repository) Update(ctx context.Context, p environment.Environment) erro
 	)
 	if err != nil {
 		return fmt.Errorf("update environment: %w", err)
+	}
+	return nil
+}
+
+func (r *Repository) SetPhase(ctx context.Context, id string, phase environment.Phase) error {
+	_, err := r.pg.Conn(ctx).ExecContext(ctx,
+		`UPDATE orc_environments SET phase = NULLIF($3,''), updated_at = now()
+		 WHERE organization_id = $1 AND id = $2`,
+		r.org.ID(), id, string(phase),
+	)
+	if err != nil {
+		return fmt.Errorf("set environment phase: %w", err)
 	}
 	return nil
 }
@@ -223,14 +226,16 @@ func scanEnvironment(row scannable) (environment.Environment, error) {
 	var ticketID, createdBy sql.NullString
 	var expiresAt sql.NullTime
 	var status string
+	var phase sql.NullString
 	err := row.Scan(
 		&p.ID, &p.OrganizationID, &p.ProjectID, &ticketID, &p.RepositoryID, &p.Branch,
-		&p.ImageDigest, &status, &p.LastError, &expiresAt, &createdBy, &p.CreatedAt, &p.UpdatedAt,
+		&p.ImageDigest, &status, &phase, &p.LastError, &expiresAt, &createdBy, &p.CreatedAt, &p.UpdatedAt,
 	)
 	if err != nil {
 		return environment.Environment{}, fmt.Errorf("scan environment: %w", err)
 	}
 	p.Status = environment.Status(status)
+	p.Phase = environment.Phase(phase.String)
 	p.TicketID = ticketID.String
 	p.CreatedBy = createdBy.String
 	if expiresAt.Valid {
@@ -245,15 +250,17 @@ func scanEnvironmentRow(rows *sql.Rows) (environment.Environment, int, error) {
 	var ticketID, createdBy sql.NullString
 	var expiresAt sql.NullTime
 	var status string
+	var phase sql.NullString
 	var total int
 	err := rows.Scan(
 		&p.ID, &p.OrganizationID, &p.ProjectID, &ticketID, &p.RepositoryID, &p.Branch,
-		&p.ImageDigest, &status, &p.LastError, &expiresAt, &createdBy, &p.CreatedAt, &p.UpdatedAt, &total,
+		&p.ImageDigest, &status, &phase, &p.LastError, &expiresAt, &createdBy, &p.CreatedAt, &p.UpdatedAt, &total,
 	)
 	if err != nil {
 		return environment.Environment{}, 0, fmt.Errorf("scan environment row: %w", err)
 	}
 	p.Status = environment.Status(status)
+	p.Phase = environment.Phase(phase.String)
 	p.TicketID = ticketID.String
 	p.CreatedBy = createdBy.String
 	if expiresAt.Valid {

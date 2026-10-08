@@ -13,6 +13,7 @@ type EnvironmentRepository interface {
 	GetActiveByTicketID(ctx context.Context, ticketID string) (*environment.Environment, error)
 	List(ctx context.Context, filter EnvironmentListFilter) ([]environment.Environment, int, error)
 	Update(ctx context.Context, p environment.Environment) error
+	SetPhase(ctx context.Context, id string, phase environment.Phase) error
 
 	ReplaceEndpoints(ctx context.Context, environmentID string, endpoints []environment.Endpoint) error
 	ListEndpointsByEnvironmentID(ctx context.Context, environmentID string) ([]environment.Endpoint, error)

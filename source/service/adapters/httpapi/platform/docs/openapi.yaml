@@ -5245,6 +5245,20 @@ components:
         single active slot, so a replacement cannot boot until it reaches `STOPPED`.
       enum: [PENDING, BOOTING, RUNNING, REBOOTING, STOPPING, STOPPED, ERROR]
 
+    EnvironmentBootPhase:
+      type: string
+      description: >
+        What an in-flight boot is doing now. Present only while status is `BOOTING`;
+        omitted when empty.
+      enum:
+        - preparing
+        - provisioning
+        - cloning
+        - installing
+        - building
+        - starting
+        - waiting
+
     CreateEnvironmentRequest:
       type: object
       required: [ticket_id]
@@ -5301,6 +5315,8 @@ components:
           type: string
         status:
           $ref: "#/components/schemas/EnvironmentStatus"
+        phase:
+          $ref: "#/components/schemas/EnvironmentBootPhase"
         url:
           type: string
           format: uri

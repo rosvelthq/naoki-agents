@@ -47,13 +47,15 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, fmt.Errorf("environment %s is %s, expected BOOTING", row.ID, row.Status)
 	}
 
+	envshared.ReportBootPhase(ctx, u.environments, u.broadcast, row.TicketID, row.ID, domainenvironment.PhasePreparing)
+
 	workspaces, runMode, target, err := u.resolveWorkspaces(ctx, row.TicketID)
 	if err != nil {
 		u.markError(ctx, row, err)
 		return Response{}, err
 	}
 
-	endpoints, bootErr := u.bootEnvironment(ctx, row.ID, row.TicketID, workspaces, execlib.BranchName(row.TicketID), runMode, target)
+	endpoints, bootErr := u.bootEnvironment(ctx, row, workspaces, execlib.BranchName(row.TicketID), runMode, target)
 	if bootErr != nil {
 		u.markError(ctx, row, bootErr)
 		return Response{}, bootErr
@@ -62,6 +64,8 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		u.markError(ctx, row, err)
 		return Response{}, fmt.Errorf("persist endpoints: %w", err)
 	}
+
+	envshared.ClearBootPhase(ctx, u.environments, row.ID)
 
 	row.Status = domainenvironment.StatusRunning
 	row.LastError = ""
@@ -73,11 +77,14 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 }
 
 func (u *UseCase) markError(ctx context.Context, row *domainenvironment.Environment, err error) {
+	envshared.ClearBootPhase(ctx, u.environments, row.ID)
 	row.Status = domainenvironment.StatusError
 	row.LastError = err.Error()
 	_ = u.environments.Update(ctx, *row)
 	envshared.PublishEnvironmentChanged(ctx, u.broadcast, row.TicketID, row.ID, string(row.Status), row.LastError)
 }
+
+type bootPhaseReporter func(domainenvironment.Phase)
 
 // resolveWorkspaces mirrors resources/environments/create.resolveWorkspaces — keep both in sync.
 // A shared home is blocked until the legacy services/projects and services/workspace
@@ -191,7 +198,8 @@ func (u *UseCase) resolveOne(ctx context.Context, projectID string, link vcs.Rep
 	return ws, nil, nil
 }
 
-func (u *UseCase) bootEnvironment(ctx context.Context, environmentID, ticketID string, workspaces []proclib.Workspace, branchName string, runMode variable.RunMode, target variable.ValueTarget) ([]domainenvironment.Endpoint, error) {
+func (u *UseCase) bootEnvironment(ctx context.Context, row *domainenvironment.Environment, workspaces []proclib.Workspace, branchName string, runMode variable.RunMode, target variable.ValueTarget) ([]domainenvironment.Endpoint, error) {
+	environmentID := row.ID
 	resolved, err := phases.Resolve(workspaces, phases.ResolveOptions{
 		EnvironmentDomain: u.cfg.EnvironmentDomain,
 		PublicBaseURL:     u.cfg.PublicBaseURL,
@@ -216,7 +224,7 @@ func (u *UseCase) bootEnvironment(ctx context.Context, environmentID, ticketID s
 	plans := make([]servicePlan, 0, len(workspaces))
 	for _, ws := range workspaces {
 		key := envshared.ServiceName(envshared.Service{ShortName: ws.ShortName, Naoki: ws.Naoki})
-		u1, plan, err := u.unitSpecFor(environmentID, ticketID, ws, key, bindings[key], peerEnv, nki, branchName, decl)
+		u1, plan, err := u.unitSpecFor(environmentID, row.TicketID, ws, key, bindings[key], peerEnv, nki, branchName, decl)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", key, err)
 		}
@@ -228,6 +236,8 @@ func (u *UseCase) bootEnvironment(ctx context.Context, environmentID, ticketID s
 	if decl.Supports(ecosystem.CapLabels) {
 		spec.Labels = envshared.EnvironmentLabels(environmentID)
 	}
+
+	envshared.ReportBootPhase(ctx, u.environments, u.broadcast, row.TicketID, row.ID, domainenvironment.PhaseProvisioning)
 
 	provisioned, err := u.ecosystems.Provision(ctx, spec)
 	if err != nil {
@@ -259,7 +269,13 @@ func (u *UseCase) bootEnvironment(ctx context.Context, environmentID, ticketID s
 		wg.Add(1)
 		go func(idx int, plan servicePlan, booted ecosystem.ProvisionedUnit) {
 			defer wg.Done()
-			ports, err := u.setupService(ctx, environmentID, plan, booted, runMode)
+			var report bootPhaseReporter
+			if plan.key == entryKey {
+				report = func(phase domainenvironment.Phase) {
+					envshared.ReportBootPhase(ctx, u.environments, u.broadcast, row.TicketID, row.ID, phase)
+				}
+			}
+			ports, err := u.setupService(ctx, environmentID, plan, booted, runMode, report)
 			results[idx] = setupResult{key: plan.key, ref: booted.Ref, ports: ports, err: err}
 		}(i, plan, booted)
 	}
@@ -321,6 +337,8 @@ func (u *UseCase) bootEnvironment(ctx context.Context, environmentID, ticketID s
 		destroy()
 		return nil, fmt.Errorf("entry service %q is not in the provisioned ecosystem", entryKey)
 	}
+	envshared.ReportBootPhase(ctx, u.environments, u.broadcast, row.TicketID, row.ID, domainenvironment.PhaseWaiting)
+
 	if err := envshared.WaitEnvironmentReady(ctx, u.executorFor(entry.Ref), int(entryPort), healthPath, u.cfg.ReadinessTimeout); err != nil {
 		destroy()
 		return nil, err
@@ -453,7 +471,11 @@ func (u *UseCase) setupService(
 	plan servicePlan,
 	booted ecosystem.ProvisionedUnit,
 	runMode variable.RunMode,
+	report bootPhaseReporter,
 ) ([]envshared.PublishedPort, error) {
+	if report == nil {
+		report = func(domainenvironment.Phase) {}
+	}
 	ws := plan.ws
 	wsEnv := u.executorFor(booted.Ref)
 	wsPath := plan.workingDir
@@ -476,6 +498,7 @@ func (u *UseCase) setupService(
 	if err != nil {
 		return nil, fmt.Errorf("clone url: %w", err)
 	}
+	report(domainenvironment.PhaseCloning)
 	if err := execlib.BootstrapWorkspace(ctx, wsEnv, repoKey, ws.Branch, cloneURL, plan.meta.BranchHead, wsPath); err != nil {
 		return nil, err
 	}
@@ -490,10 +513,12 @@ func (u *UseCase) setupService(
 		EnvValues:    envshared.EnvValuesWithMeta(ws.Env.EnvValues, plan.meta),
 		SecretValues: ws.Env.SecretValues,
 	}
+	report(domainenvironment.PhaseInstalling)
 	if err := u.runBootScript(ctx, phase, ws, naokifile.SetupScriptName, values); err != nil {
 		return nil, err
 	}
 	if runMode == variable.RunModeBuildStart {
+		report(domainenvironment.PhaseBuilding)
 		if err := u.runBootScript(ctx, phase, ws, naokifile.BuildScriptName, values); err != nil {
 			return nil, err
 		}
@@ -511,6 +536,7 @@ func (u *UseCase) setupService(
 		}
 		return nil, errors.New("naokifile missing WORKFLOWS.SCRIPTS.RUN")
 	}
+	report(domainenvironment.PhaseStarting)
 	if err := phases.StartSupervisor(ctx, phase, run); err != nil {
 		return nil, err
 	}

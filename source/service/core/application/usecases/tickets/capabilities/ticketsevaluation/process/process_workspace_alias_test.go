@@ -48,7 +48,8 @@ func (f *aliasEnvRepo) GetActiveByTicketID(context.Context, string) (*domainenvi
 func (f *aliasEnvRepo) List(context.Context, output.EnvironmentListFilter) ([]domainenvironment.Environment, int, error) {
 	return nil, 0, nil
 }
-func (f *aliasEnvRepo) Update(context.Context, domainenvironment.Environment) error { return nil }
+func (f *aliasEnvRepo) Update(context.Context, domainenvironment.Environment) error     { return nil }
+func (f *aliasEnvRepo) SetPhase(context.Context, string, domainenvironment.Phase) error { return nil }
 func (f *aliasEnvRepo) ReplaceEndpoints(context.Context, string, []domainenvironment.Endpoint) error {
 	return nil
 }

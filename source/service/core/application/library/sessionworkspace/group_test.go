@@ -25,7 +25,8 @@ func (f *fakeEnvRepo) GetActiveByTicketID(context.Context, string) (*domainenvir
 func (f *fakeEnvRepo) List(context.Context, output.EnvironmentListFilter) ([]domainenvironment.Environment, int, error) {
 	return nil, 0, nil
 }
-func (f *fakeEnvRepo) Update(context.Context, domainenvironment.Environment) error { return nil }
+func (f *fakeEnvRepo) Update(context.Context, domainenvironment.Environment) error     { return nil }
+func (f *fakeEnvRepo) SetPhase(context.Context, string, domainenvironment.Phase) error { return nil }
 func (f *fakeEnvRepo) ReplaceEndpoints(context.Context, string, []domainenvironment.Endpoint) error {
 	return nil
 }

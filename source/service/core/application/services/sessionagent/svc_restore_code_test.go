@@ -34,6 +34,10 @@ func (f *restoreEnvs) ListEndpointsByEnvironmentID(context.Context, string) ([]d
 	return f.endpoints, nil
 }
 
+func (f *restoreEnvs) SetPhase(context.Context, string, domainenvironment.Phase) error {
+	return nil
+}
+
 // gitUnits answers git by command prefix and records which unit ran what.
 type gitUnits struct {
 	answers map[string]ecosystem.ExecResult

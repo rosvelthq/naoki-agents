@@ -12,6 +12,7 @@ type EnvironmentItem struct {
 	TicketID  string
 	ProjectID string
 	Status    string
+	Phase     string
 	URL       string
 	Endpoints []envshared.EndpointView
 	ExpiresAt *time.Time

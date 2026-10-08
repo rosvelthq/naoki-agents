@@ -21,6 +21,7 @@ type fakeEnvironmentRepository struct {
 	active           *domainenvironment.Environment
 	inserted         []domainenvironment.Environment
 	updated          []domainenvironment.Environment
+	phases           []domainenvironment.Phase
 	deletedEndpoints []string
 	insertErr        error
 	updateErr        error
@@ -64,6 +65,14 @@ func (f *fakeEnvironmentRepository) Update(_ context.Context, p domainenvironmen
 	f.updated = append(f.updated, p)
 	row := p
 	f.rows[p.ID] = &row
+	return nil
+}
+
+func (f *fakeEnvironmentRepository) SetPhase(_ context.Context, id string, phase domainenvironment.Phase) error {
+	f.phases = append(f.phases, phase)
+	if row, ok := f.rows[id]; ok {
+		row.Phase = phase
+	}
 	return nil
 }
 

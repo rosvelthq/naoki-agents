@@ -1451,6 +1451,8 @@ type MockEnvironmentRepository struct {
 	ListFn                         func(ctx context.Context, filter output.EnvironmentListFilter) ([]environment.Environment, int, error)
 	ListEndpointsByEnvironmentIDFn func(ctx context.Context, environmentID string) ([]environment.Endpoint, error)
 	UpdateFn                       func(ctx context.Context, env environment.Environment) error
+	SetPhaseFn                     func(ctx context.Context, id string, phase environment.Phase) error
+	PhasesRecorded                 []environment.Phase
 }
 
 func (m *MockEnvironmentRepository) Insert(context.Context, environment.Environment) (*environment.Environment, error) {
@@ -1477,6 +1479,13 @@ func (m *MockEnvironmentRepository) List(ctx context.Context, filter output.Envi
 func (m *MockEnvironmentRepository) Update(ctx context.Context, env environment.Environment) error {
 	if m.UpdateFn != nil {
 		return m.UpdateFn(ctx, env)
+	}
+	return nil
+}
+func (m *MockEnvironmentRepository) SetPhase(ctx context.Context, id string, phase environment.Phase) error {
+	m.PhasesRecorded = append(m.PhasesRecorded, phase)
+	if m.SetPhaseFn != nil {
+		return m.SetPhaseFn(ctx, id, phase)
 	}
 	return nil
 }

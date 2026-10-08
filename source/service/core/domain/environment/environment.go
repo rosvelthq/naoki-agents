@@ -19,6 +19,19 @@ const (
 
 const DefaultPort = 8080
 
+// Phase is the in-flight boot step exposed to clients while status is BOOTING.
+type Phase string
+
+const (
+	PhasePreparing    Phase = "preparing"
+	PhaseProvisioning Phase = "provisioning"
+	PhaseCloning      Phase = "cloning"
+	PhaseInstalling   Phase = "installing"
+	PhaseBuilding     Phase = "building"
+	PhaseStarting     Phase = "starting"
+	PhaseWaiting      Phase = "waiting"
+)
+
 // Environment is a ticket-scoped long-lived web environment.
 type Environment struct {
 	ID             string
@@ -29,11 +42,13 @@ type Environment struct {
 	Branch         string
 	ImageDigest    string
 	Status         Status
-	LastError      string
-	ExpiresAt      *time.Time
-	CreatedBy      string
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
+	// Phase is non-empty only while a boot is in flight (status BOOTING).
+	Phase     Phase
+	LastError string
+	ExpiresAt *time.Time
+	CreatedBy string
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }
 
 // Endpoint is a routable container/port tuple behind the environment proxy.

@@ -13,6 +13,7 @@ type Response struct {
 	TicketID  string
 	ProjectID string
 	Status    string
+	Phase     string
 	URL       string
 	Endpoints []envshared.EndpointView
 	LastError string

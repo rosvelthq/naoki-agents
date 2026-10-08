@@ -171,6 +171,8 @@ func (r *fakeEnvRepo) List(context.Context, output.EnvironmentListFilter) ([]dom
 	return nil, 0, nil
 }
 
+func (r *fakeEnvRepo) SetPhase(context.Context, string, domainenvironment.Phase) error { return nil }
+
 func (r *fakeEnvRepo) Update(_ context.Context, p domainenvironment.Environment) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()

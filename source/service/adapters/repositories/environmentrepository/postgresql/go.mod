@@ -8,6 +8,8 @@ require (
 	naokiagents/service/infrastructure/postgresql v0.0.0
 )
 
+require github.com/lib/pq v1.10.9
+
 replace (
 	naokiagents/service/core/application/services/currentorganization => ../../../../core/application/services/currentorganization
 	naokiagents/service/core/domain => ../../../../core/domain

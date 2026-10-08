@@ -17,21 +17,36 @@ type seqEnv struct {
 	mu    sync.Mutex
 	calls int
 	resps []unit.Result
+	cmds  [][]string
 }
 
 func (e *seqEnv) Key() string       { return "seq" }
 func (e *seqEnv) Ref() string       { return "seq" }
 func (e *seqEnv) Disconnect() error { return nil }
 
-func (e *seqEnv) Exec(_ context.Context, _ []string, _ string) (unit.Result, error) {
+func (e *seqEnv) Exec(_ context.Context, cmd []string, _ string) (unit.Result, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	i := e.calls
 	e.calls++
+	e.cmds = append(e.cmds, append([]string(nil), cmd...))
 	if i < len(e.resps) {
 		return e.resps[i], nil
 	}
 	return unit.Result{ExitCode: 0}, nil
+}
+
+func TestMaterializeRemoteBranch_UsesForceWithLease(t *testing.T) {
+	env := &seqEnv{resps: []unit.Result{
+		{ExitCode: 0, Stdout: "abc\trefs/heads/naoki/exec/t-1/1\n"},
+		{ExitCode: 0},
+	}}
+	if err := MaterializeRemoteBranch(context.Background(), env, "acme/repo", "naoki/exec/t-1/1", ""); err != nil {
+		t.Fatalf("MaterializeRemoteBranch: %v", err)
+	}
+	if got, want := strings.Join(env.cmds[1], " "), "git -C /workspace push --force-with-lease --set-upstream origin HEAD:naoki/exec/t-1/1"; got != want {
+		t.Fatalf("push = %q, want %q", got, want)
+	}
 }
 
 func TestBootstrapWorkspace_FreshBranch(t *testing.T) {

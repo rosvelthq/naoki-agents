@@ -2,6 +2,7 @@ package publishticket
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -39,14 +40,14 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	// PRs found already merged on the platform: a retry after a publish that
 	// merged but could not close the ticket finishes the job with them.
 	var alreadyMerged []int
-	for _, pr := range prs {
+	mergePR := func(pr execpayload.PullRequestRef) (string, error) {
 		owner, repoName, err := splitFullName(pr.RepoKey)
 		if err != nil {
-			return Response{}, err
+			return "", err
 		}
 		provider, err := u.vcs.ForInstallation(ctx, pr.InstallationID)
 		if err != nil {
-			return Response{}, fmt.Errorf("resolve vcs provider for %s#%d: %w", pr.RepoKey, pr.Number, err)
+			return "", fmt.Errorf("resolve vcs provider for %s#%d: %w", pr.RepoKey, pr.Number, err)
 		}
 
 		// Live state from the platform is the source of truth: skip PRs already
@@ -54,14 +55,17 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		// remote). No local state column to fall out of sync.
 		live, err := provider.GetPR(ctx, owner, repoName, pr.Number)
 		if err != nil {
-			return Response{}, fmt.Errorf("get PR %s#%d: %w", pr.RepoKey, pr.Number, err)
+			return "", fmt.Errorf("get PR %s#%d: %w", pr.RepoKey, pr.Number, err)
 		}
 		if live.State == vcs.PRStateMerged {
 			alreadyMerged = append(alreadyMerged, pr.Number)
-			continue
+			return "", nil
 		}
 		if live.State == vcs.PRStateClosed {
-			continue
+			return "", nil
+		}
+		if live.State == vcs.PRStateDraft {
+			return "", ErrPullRequestDraft
 		}
 		open++
 
@@ -70,17 +74,47 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 			if !cmd.SkipAutoSync && isMergeBlocked(err) {
 				jobID, qerr := u.enqueueSyncThenPublish(ctx, t)
 				if qerr != nil {
-					return Response{}, fmt.Errorf("%w (auto git-sync failed: %v)", mergeErr, qerr)
+					return "", fmt.Errorf("%w (auto git-sync failed: %v)", mergeErr, qerr)
 				}
-				return Response{
-					TicketID:   cmd.TicketID,
-					SyncQueued: true,
-					SyncJobID:  jobID,
-				}, nil
+				return jobID, nil
 			}
-			return Response{}, mergeErr
+			return "", mergeErr
 		}
 		merged = append(merged, pr.Number)
+		return "", nil
+	}
+
+	for _, pr := range prs {
+		jobID, err := mergePR(pr)
+		if err != nil {
+			return Response{}, err
+		}
+		if jobID != "" {
+			return Response{TicketID: cmd.TicketID, SyncQueued: true, SyncJobID: jobID}, nil
+		}
+	}
+
+	if open == 0 {
+		discovered, err := u.discoverOpenPRsByBranch(ctx, cmd.TicketID)
+		if err != nil {
+			return Response{}, err
+		}
+		known := make(map[string]bool, len(prs))
+		for _, pr := range prs {
+			known[pullRequestKey(pr)] = true
+		}
+		for _, pr := range discovered {
+			if known[pullRequestKey(pr)] {
+				continue
+			}
+			jobID, err := mergePR(pr)
+			if err != nil {
+				return Response{}, err
+			}
+			if jobID != "" {
+				return Response{TicketID: cmd.TicketID, SyncQueued: true, SyncJobID: jobID}, nil
+			}
+		}
 	}
 
 	if open == 0 {
@@ -88,7 +122,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		// (an earlier publish merged and then failed to close it). Close it
 		// now instead of failing every retry.
 		if len(alreadyMerged) == 0 || t.Status == ticket.StatusDone || t.Status.IsFinal() {
-			return Response{}, fmt.Errorf("ticket %s has no open pull request to publish", cmd.TicketID)
+			return Response{}, fmt.Errorf("ticket %s has %w", cmd.TicketID, ErrNoOpenPullRequest)
 		}
 		merged = alreadyMerged
 	}
@@ -157,12 +191,24 @@ func isMergeBlocked(err error) bool {
 	if err == nil {
 		return false
 	}
-	s := strings.ToLower(err.Error())
+	var notMerged *vcs.PullRequestNotMergedError
+	if errors.As(err, &notMerged) {
+		return isMergeBlockedMessage(notMerged.Message)
+	}
+	return isMergeBlockedMessage(err.Error())
+}
+
+func isMergeBlockedMessage(message string) bool {
+	s := strings.ToLower(message)
 	return strings.Contains(s, "merge conflict") ||
 		strings.Contains(s, "not mergeable") ||
 		strings.Contains(s, "405") ||
 		strings.Contains(s, "method not allowed") ||
 		strings.Contains(s, "pull request is not mergeable")
+}
+
+func pullRequestKey(pr execpayload.PullRequestRef) string {
+	return fmt.Sprintf("%s#%d", pr.RepoKey, pr.Number)
 }
 
 // enqueueSyncThenPublish queues GIT_SYNC_BASE with publish_after so the worker

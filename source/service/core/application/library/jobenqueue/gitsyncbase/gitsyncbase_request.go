@@ -39,6 +39,11 @@ func (JobRequest) Kind() job.Kind { return job.KindGitSyncBase }
 
 func (r JobRequest) IdempotencyKey() string {
 	defaultKey := fmt.Sprintf("git-sync-base:%s", r.TicketID)
+	// Publish-after has different work to do after sync, so it cannot share an
+	// active manual sync job even though the project lock serializes both jobs.
+	if r.PublishAfter {
+		defaultKey += ":publish"
+	}
 	return r.JobConfiguration.IdempotencyKeyOrDefaults(defaultKey)
 }
 

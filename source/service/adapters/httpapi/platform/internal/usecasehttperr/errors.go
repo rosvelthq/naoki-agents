@@ -10,6 +10,7 @@ import (
 	billingcommand "naokiagents/service/core/application/errors/billingcommand"
 	invitecommand "naokiagents/service/core/application/errors/invitecommand"
 	orgcommand "naokiagents/service/core/application/errors/orgcommand"
+	publishticket "naokiagents/service/core/application/usecases/tickets/capabilities/publishticket"
 	dominvite "naokiagents/service/core/domain/invite"
 	domorganization "naokiagents/service/core/domain/organization"
 	domticket "naokiagents/service/core/domain/ticket"
@@ -34,7 +35,9 @@ func WriteUseCaseError(w http.ResponseWriter, err error, logPrefix string) {
 	case errors.Is(err, billingcommand.ErrSubscriptionManagedInPortal),
 		errors.Is(err, billingcommand.ErrCustomerNotProvisioned),
 		errors.Is(err, domorganization.ErrAlreadyMember),
-		errors.Is(err, domorganization.ErrCatalogNameTaken):
+		errors.Is(err, domorganization.ErrCatalogNameTaken),
+		errors.Is(err, publishticket.ErrPullRequestDraft),
+		errors.Is(err, publishticket.ErrNoOpenPullRequest):
 		httputil.WriteError(w, http.StatusConflict, err.Error())
 	case errors.Is(err, output.ErrInfrastructure):
 		httputil.WriteError(w, http.StatusServiceUnavailable, "service unavailable")

@@ -103,9 +103,9 @@ func TestPersist_DirtyForcePush(t *testing.T) {
 		inspectKey:                             inspectOut("naoki/exec/1", "abc", true, false),
 		"git -C /workspace status --porcelain": {ExitCode: 0, Stdout: " M src/main.go\n"},
 		"git -C /workspace add -A":             {ExitCode: 0},
-		"git -C /workspace -c user.name=naoki[bot] -c user.email=naoki-bot@example.com commit -m": {ExitCode: 0},
-		"git -C /workspace push --force --set-upstream origin HEAD:naoki/exec/1":           {ExitCode: 0},
-		"git -C /workspace rev-parse HEAD":                                                 {ExitCode: 0, Stdout: "def\n"},
+		"git -C /workspace -c user.name=naoki[bot] -c user.email=naoki-bot@example.com commit -m":  {ExitCode: 0},
+		"git -C /workspace push --force-with-lease --set-upstream origin HEAD:naoki/exec/1": {ExitCode: 0},
+		"git -C /workspace rev-parse HEAD":                                                  {ExitCode: 0, Stdout: "def\n"},
 	}}
 	res, err := Persist(context.Background(), env, Options{
 		Message: DefaultEmergencyMessage,
@@ -117,18 +117,18 @@ func TestPersist_DirtyForcePush(t *testing.T) {
 	if !res.Dirty || !res.Committed || !res.Pushed || res.HeadSHA != "def" {
 		t.Fatalf("res = %+v", res)
 	}
-	var sawForce bool
+	var sawForceWithLease bool
 	for _, c := range env.calls {
 		joined := strings.Join(c, " ")
-		if strings.Contains(joined, "push --force") {
-			sawForce = true
+		if strings.Contains(joined, "push --force-with-lease") {
+			sawForceWithLease = true
 		}
-		if strings.Contains(joined, "push") && strings.Contains(joined, "--force-with-lease") {
-			t.Fatalf("must not use --force-with-lease: %s", joined)
+		if strings.Contains(joined, "push --force ") {
+			t.Fatalf("must not use blind force: %s", joined)
 		}
 	}
-	if !sawForce {
-		t.Fatal("expected force push")
+	if !sawForceWithLease {
+		t.Fatal("expected force-with-lease push")
 	}
 }
 
@@ -139,7 +139,7 @@ func TestPersist_RefreshesRemoteBeforePush(t *testing.T) {
 		"git -C /workspace add -A":             {ExitCode: 0},
 		"git -C /workspace -c user.name=naoki[bot] -c user.email=naoki-bot@example.com commit -m":        {ExitCode: 0},
 		"git -C /workspace remote set-url origin https://x-access-token:fresh@github.com/o/r.git": {ExitCode: 0},
-		"git -C /workspace push --force --set-upstream origin HEAD:naoki/exec/1":                  {ExitCode: 0},
+		"git -C /workspace push --force-with-lease --set-upstream origin HEAD:naoki/exec/1":       {ExitCode: 0},
 		"git -C /workspace rev-parse HEAD":                                                        {ExitCode: 0, Stdout: "def\n"},
 	}}
 	var refreshCalls int
@@ -178,9 +178,9 @@ func TestPersist_DirtyNotAheadStillPushes(t *testing.T) {
 		inspectKey:                             inspectOut("naoki/exec/1", "abc", true, false),
 		"git -C /workspace status --porcelain": {ExitCode: 0, Stdout: " M src/main.go\n"},
 		"git -C /workspace add -A":             {ExitCode: 0},
-		"git -C /workspace -c user.name=naoki[bot] -c user.email=naoki-bot@example.com commit -m": {ExitCode: 0},
-		"git -C /workspace push --force --set-upstream origin HEAD:naoki/exec/1":           {ExitCode: 0},
-		"git -C /workspace rev-parse HEAD":                                                 {ExitCode: 0, Stdout: "def\n"},
+		"git -C /workspace -c user.name=naoki[bot] -c user.email=naoki-bot@example.com commit -m":  {ExitCode: 0},
+		"git -C /workspace push --force-with-lease --set-upstream origin HEAD:naoki/exec/1": {ExitCode: 0},
+		"git -C /workspace rev-parse HEAD":                                                  {ExitCode: 0, Stdout: "def\n"},
 	}}
 	res, err := Persist(context.Background(), env, Options{Force: true, Message: "msg"})
 	if err != nil {
@@ -195,8 +195,8 @@ func TestPersist_DirtyNotAheadStillPushes(t *testing.T) {
 func TestPersist_CleanButAheadPushes(t *testing.T) {
 	env := &scriptedEnv{responses: map[string]unit.Result{
 		inspectKey: inspectOut("naoki/exec/1", "abc", false, true),
-		"git -C /workspace push --force --set-upstream origin HEAD:naoki/exec/1": {ExitCode: 0},
-		"git -C /workspace rev-parse HEAD":                                       {ExitCode: 0, Stdout: "abc\n"},
+		"git -C /workspace push --force-with-lease --set-upstream origin HEAD:naoki/exec/1": {ExitCode: 0},
+		"git -C /workspace rev-parse HEAD":                                                  {ExitCode: 0, Stdout: "abc\n"},
 	}}
 	res, err := Persist(context.Background(), env, Options{Force: true})
 	if err != nil {
@@ -214,7 +214,7 @@ func TestPersist_ProtectedMainCreatesEmergencyBranch(t *testing.T) {
 		"git -C /workspace checkout -B":        {ExitCode: 0},
 		"git -C /workspace add -A":             {ExitCode: 0},
 		"git -C /workspace -c user.name=naoki[bot] -c user.email=naoki-bot@example.com commit -m": {ExitCode: 0},
-		"git -C /workspace push --force --set-upstream origin HEAD:":                       {ExitCode: 0},
+		"git -C /workspace push --force-with-lease --set-upstream origin HEAD:":            {ExitCode: 0},
 		"git -C /workspace rev-parse HEAD":                                                 {ExitCode: 0, Stdout: "ghi\n"},
 	}}
 	res, err := Persist(context.Background(), env, Options{Force: true, Message: "msg"})

@@ -53,11 +53,18 @@ func (p *Provider) MergePR(ctx context.Context, owner, repo string, prNumber int
 	case vcs.MergeMethodRebase:
 		ghMethod = "rebase"
 	}
-	_, _, err := p.client.PullRequests.Merge(ctx, owner, repo, prNumber, "", &gh.PullRequestOptions{
+	result, _, err := p.client.PullRequests.Merge(ctx, owner, repo, prNumber, "", &gh.PullRequestOptions{
 		MergeMethod: ghMethod,
 	})
 	if err != nil {
 		return fmt.Errorf("merge PR #%d on %s/%s: %w", prNumber, owner, repo, err)
+	}
+	if result == nil || !result.GetMerged() {
+		message := ""
+		if result != nil {
+			message = result.GetMessage()
+		}
+		return &vcs.PullRequestNotMergedError{Message: message}
 	}
 	return nil
 }

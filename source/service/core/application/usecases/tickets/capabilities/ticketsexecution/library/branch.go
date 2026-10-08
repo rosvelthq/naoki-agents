@@ -87,7 +87,7 @@ func MaterializeRemoteBranch(ctx context.Context, env unit.Executor, repoKey, br
 			return fmt.Errorf("%s: seed commit: %w", repoKey, err)
 		}
 	}
-	push := []string{"git", "-C", ws, "push", "--force", "--set-upstream", "origin", "HEAD:" + branchName}
+	push := []string{"git", "-C", ws, "push", "--force-with-lease", "--set-upstream", "origin", "HEAD:" + branchName}
 	res, err := env.Exec(ctx, push, ws)
 	if err != nil {
 		return fmt.Errorf("%s: push %s: %w", repoKey, branchName, err)

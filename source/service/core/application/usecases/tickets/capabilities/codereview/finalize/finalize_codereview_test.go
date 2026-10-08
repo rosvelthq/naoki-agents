@@ -11,6 +11,7 @@ import (
 	"naokiagents/service/core/domain/codereview"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/tickettracker"
+	"naokiagents/service/core/domain/vcs"
 )
 
 type fakeTickets struct {
@@ -93,7 +94,7 @@ func TestExecute_MergeFailed_StaysInReview(t *testing.T) {
 	_, err := uc.Execute(context.Background(), Command{
 		JobID: "job-1", TicketID: "t-1", AttemptID: "att-1",
 		Verdict: codereview.VerdictApprove, MergeAttempted: true,
-		MergeErr: errors.New("branch protection"), RepoKey: "o/r", PRNumber: 1,
+		MergeErr: &vcs.PullRequestNotMergedError{Message: "branch protection"}, RepoKey: "o/r", PRNumber: 1,
 	})
 	if err != nil {
 		t.Fatalf("execute: %v", err)
@@ -234,7 +235,7 @@ func (f *fakeTickets) CreateMessage(_ context.Context, msg ticket.Message) (stri
 func (*fakeTickets) GetMessageByID(context.Context, string) (*ticket.Message, error) {
 	return nil, nil
 }
-func (*fakeTickets) UpdateMessageContent(context.Context, string, string) error { return nil }
+func (*fakeTickets) UpdateMessageContent(context.Context, string, string) error     { return nil }
 func (*fakeTickets) UpdateUserMessageContent(context.Context, string, string) error { return nil }
 func (*fakeTickets) DeleteUserMessage(context.Context, string) error                { return nil }
 func (*fakeTickets) PublishMessages(context.Context, []string, time.Time) error     { return nil }

@@ -10,6 +10,7 @@ import (
 	"naokiagents/service/adapters/httpapi/platform/internal/usecasehttperr"
 	backlogcommand "naokiagents/service/core/application/errors/backlogcommand"
 	orgcommand "naokiagents/service/core/application/errors/orgcommand"
+	publishticket "naokiagents/service/core/application/usecases/tickets/capabilities/publishticket"
 	"naokiagents/service/core/domain/billing"
 	dominvite "naokiagents/service/core/domain/invite"
 	"naokiagents/service/core/domain/organization"
@@ -71,6 +72,31 @@ func TestWriteUseCaseError_WrappedValidation(t *testing.T) {
 	usecasehttperr.WriteUseCaseError(rec, err, "test")
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusBadRequest)
+	}
+}
+
+func TestWriteUseCaseError_MapsPublishConflicts(t *testing.T) {
+	t.Parallel()
+
+	cases := []error{
+		publishticket.ErrPullRequestDraft,
+		fmt.Errorf("ticket t-1: %w", publishticket.ErrNoOpenPullRequest),
+	}
+	for _, err := range cases {
+		rec := httptest.NewRecorder()
+		usecasehttperr.WriteUseCaseError(rec, err, "test")
+		if rec.Code != http.StatusConflict {
+			t.Fatalf("status = %d, want %d", rec.Code, http.StatusConflict)
+		}
+		var body struct {
+			Error string `json:"error"`
+		}
+		if decodeErr := json.NewDecoder(rec.Body).Decode(&body); decodeErr != nil {
+			t.Fatal(decodeErr)
+		}
+		if body.Error != err.Error() {
+			t.Fatalf("error = %q, want %q", body.Error, err)
+		}
 	}
 }
 

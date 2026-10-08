@@ -51,6 +51,7 @@ func (f *fakeEvents) ListByTicket(_ context.Context, _ string, offset, _ int) ([
 type fakeProvider struct {
 	output.VCSProvider
 	state    vcs.PRState
+	states   map[int]vcs.PRState
 	merged   []int
 	mergeErr error
 	openPRs  []vcs.PullRequest // returned by ListOpenPullRequests (branch discovery)
@@ -58,6 +59,11 @@ type fakeProvider struct {
 
 func (p *fakeProvider) GetPR(_ context.Context, _, _ string, prNumber int) (*vcs.PullRequest, error) {
 	st := p.state
+	if p.states != nil {
+		if state, ok := p.states[prNumber]; ok {
+			st = state
+		}
+	}
 	if st == "" {
 		st = vcs.PRStateOpen
 	}
@@ -218,8 +224,26 @@ func TestExecute_NothingOpenNothingMergedErrors(t *testing.T) {
 		{RepoKey: "acme/repo", Number: 7, InstallationID: "inst-1"},
 	}, prov)
 
-	if _, err := uc.Execute(context.Background(), Command{TicketID: "t-1"}); err == nil {
-		t.Fatal("expected error when no open PR to publish")
+	if _, err := uc.Execute(context.Background(), Command{TicketID: "t-1"}); !errors.Is(err, ErrNoOpenPullRequest) {
+		t.Fatalf("err = %v, want ErrNoOpenPullRequest", err)
+	}
+	if len(move.moves) != 0 {
+		t.Fatalf("must not move, got %+v", move.moves)
+	}
+}
+
+func TestExecute_DraftPullRequestDoesNotMoveTicket(t *testing.T) {
+	prov := &fakeProvider{state: vcs.PRStateDraft}
+	move, uc := seed([]execpayload.PullRequestRef{
+		{RepoKey: "acme/repo", Number: 7, InstallationID: "inst-1"},
+	}, prov)
+
+	_, err := uc.Execute(context.Background(), Command{TicketID: "t-1"})
+	if !errors.Is(err, ErrPullRequestDraft) {
+		t.Fatalf("err = %v, want ErrPullRequestDraft", err)
+	}
+	if len(prov.merged) != 0 {
+		t.Fatalf("merged = %v, want none", prov.merged)
 	}
 	if len(move.moves) != 0 {
 		t.Fatalf("must not move, got %+v", move.moves)
@@ -241,8 +265,8 @@ func TestExecute_PublishClosesFromBacklog(t *testing.T) {
 	}
 }
 
-func TestExecute_MergeErrorPropagatesNoMove(t *testing.T) {
-	prov := &fakeProvider{state: vcs.PRStateOpen, mergeErr: errors.New("boom")}
+func TestExecute_NotMergedErrorPropagatesNoMove(t *testing.T) {
+	prov := &fakeProvider{state: vcs.PRStateOpen, mergeErr: &vcs.PullRequestNotMergedError{Message: "required status checks must pass"}}
 	move, uc := seed([]execpayload.PullRequestRef{
 		{RepoKey: "acme/repo", Number: 7, InstallationID: "inst-1"},
 	}, prov)
@@ -339,6 +363,40 @@ func TestExecute_DiscoversPRByBranchWhenNoEvents(t *testing.T) {
 	}
 	if !resp.MovedToDone {
 		t.Fatalf("expected move to DONE, got %+v", move.moves)
+	}
+}
+
+func TestExecute_DiscoversOpenPRWhenRecordedReferencesAreClosed(t *testing.T) {
+	branch := execbranch.Name("t-1")
+	prov := &fakeProvider{
+		states:  map[int]vcs.PRState{7: vcs.PRStateClosed, 42: vcs.PRStateOpen},
+		openPRs: []vcs.PullRequest{{Number: 42, HeadBranch: branch, State: vcs.PRStateOpen}},
+	}
+	move := &recordingMove{}
+	uc := NewUseCase(
+		&fakeTickets{t: &ticket.Ticket{ID: "t-1", TicketTrackerID: "trk-1"}},
+		&fakeEvents{prs: []execpayload.PullRequestRef{{RepoKey: "acme/repo", Number: 7, InstallationID: "inst-1"}}},
+		fakeRegistry{p: prov},
+		move,
+		&fakeTrackers{tracker: &tickettracker.TicketTracker{ProjectID: "proj-1"}},
+		&fakeLinks{rows: []vcs.RepositoryLinkWithRepo{
+			{Repository: vcs.Repository{FullName: "acme/repo", InstallationRID: "inst-1"}},
+		}},
+		&fakeInstallations{},
+	)
+
+	resp, err := uc.Execute(context.Background(), Command{TicketID: "t-1"})
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if len(prov.merged) != 1 || prov.merged[0] != 42 {
+		t.Fatalf("merged = %v, want [42]", prov.merged)
+	}
+	if len(resp.MergedPRs) != 1 || resp.MergedPRs[0] != 42 || !resp.MovedToDone {
+		t.Fatalf("response = %+v", resp)
+	}
+	if len(move.moves) != 1 {
+		t.Fatalf("moves = %+v", move.moves)
 	}
 }
 

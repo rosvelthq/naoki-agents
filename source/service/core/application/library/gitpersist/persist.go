@@ -26,8 +26,8 @@ const (
 type Options struct {
 	// Message is used when creating a commit for a dirty tree.
 	Message string
-	// Force uses git push --force (not --force-with-lease). Rejects lose work
-	// when the environment is about to disappear.
+	// Force uses git push --force-with-lease so persistence cannot overwrite
+	// work pushed after this workspace fetched its branch.
 	Force bool
 	// RefreshRemoteURL, when set, is called immediately before push to mint a
 	// fresh HTTPS clone URL (installation token). Tokens embedded at boot expire
@@ -295,8 +295,7 @@ func gitCommit(ctx context.Context, env unit.Executor, ws, message string) error
 func gitPush(ctx context.Context, env unit.Executor, ws, branch string, force bool) error {
 	args := []string{"git", "-C", ws, "push", "--set-upstream", "origin", "HEAD:" + branch}
 	if force {
-		// Insert --force after push.
-		args = []string{"git", "-C", ws, "push", "--force", "--set-upstream", "origin", "HEAD:" + branch}
+		args = []string{"git", "-C", ws, "push", "--force-with-lease", "--set-upstream", "origin", "HEAD:" + branch}
 	}
 	res, err := env.Exec(ctx, args, ws)
 	if err != nil {

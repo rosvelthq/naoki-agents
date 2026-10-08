@@ -99,6 +99,9 @@ const CURSOR_SVG =
 const KB_JITTER = 4;
 // Pointer travel (px) before a press on the toolbar becomes a drag.
 const DRAG_THRESHOLD = 4;
+// How often the hosts may be re-attached after a page removes them.
+const REMOUNT_BUDGET = 20;
+const REMOUNT_WINDOW_MS = 10000;
 // Speech bubble (circle r8 at 12.5,10.5) with its tail at the lower right.
 const BUBBLE_PATH = 'M4.5 10.5A8 8 0 1 1 19.56 14.26L21 20.5L16.5 17.43A8 8 0 0 1 4.5 10.5Z';
 // The same bubble left open at the lower left, where the comments toggle
@@ -193,6 +196,31 @@ function install(): void {
   docStyle.textContent = UI_CSS + DOC_CSS;
   docShadow.appendChild(docStyle);
   document.documentElement.appendChild(docHost);
+
+  // Frameworks that hydrate the whole document (Next.js App Router renders
+  // <html> itself) delete children of <html> they did not render, our hosts
+  // included. Put them back whenever that happens; a budget stops a page
+  // that keeps removing them from turning this into a loop.
+  let remounts = 0;
+  let remountWindowStart = Date.now();
+  function ensureHosts(): void {
+    if (host.isConnected && docHost.isConnected) return;
+    const now = Date.now();
+    if (now - remountWindowStart > REMOUNT_WINDOW_MS) {
+      remountWindowStart = now;
+      remounts = 0;
+    }
+    if (++remounts > REMOUNT_BUDGET) return;
+    const root = document.documentElement;
+    if (!host.isConnected) root.appendChild(host);
+    if (!docHost.isConnected) root.appendChild(docHost);
+    scheduleScroll();
+  }
+  if (typeof MutationObserver !== 'undefined') {
+    new MutationObserver(ensureHosts).observe(document.documentElement, { childList: true });
+  }
+  document.addEventListener('DOMContentLoaded', ensureHosts);
+  window.addEventListener('load', ensureHosts);
 
   function node<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, textValue?: string): HTMLElementTagNameMap[K] {
     const el = document.createElement(tag);

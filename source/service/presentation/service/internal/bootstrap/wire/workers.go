@@ -3,6 +3,7 @@ package wire
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"os"
 	"strings"
 	"time"
@@ -33,6 +34,9 @@ import (
 	applyseatsync "naokiagents/service/core/application/usecases/billing/capabilities/seatsync/apply"
 	destroyenvironment "naokiagents/service/core/application/usecases/orchestrator/resources/environments/destroy"
 	sendemail "naokiagents/service/core/application/usecases/outbound/sendemail"
+	createpinmsg "naokiagents/service/core/application/usecases/tickets/resources/commentpinmessages/create"
+	createpin "naokiagents/service/core/application/usecases/tickets/resources/commentpins/create"
+	updatepin "naokiagents/service/core/application/usecases/tickets/resources/commentpins/update"
 	"naokiagents/service/core/ports/input"
 	"naokiagents/service/core/ports/output"
 	"naokiagents/services/ecosystem"
@@ -172,6 +176,77 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state, work
 				SecureCookies:         cfg.Application.EnvironmentSecureCookies,
 				AllowedSessionOrigins: envshared.SessionCORSOriginsFromBaseURL(cfg.Application.BaseURL, sessionCORSExtraOrigins()...),
 				PreviewToolsOrigins:   toolsOrigins,
+				Accounts:              d.Repos.Account,
+				AvatarURLs: func(ctx context.Context, accountIDs []string) (map[string]string, error) {
+					if d.Repos.AccountAvatar == nil || d.Services.ObjectStorage == nil {
+						return map[string]string{}, nil
+					}
+					objectIDs, err := d.Repos.AccountAvatar.GetAccountAvatarObjectIDs(ctx, accountIDs)
+					if err != nil {
+						return nil, err
+					}
+					urls := make(map[string]string, len(objectIDs))
+					for accountID, objectID := range objectIDs {
+						url, err := d.Services.ObjectStorage.SignedURL(ctx, objectID)
+						if err == nil && url != "" {
+							urls[accountID] = url
+						}
+					}
+					return urls, nil
+				},
+				PreviewPins: environmenthandlers.PreviewPinOperations{
+					Repository: func(r *http.Request) (output.CommentPinRepository, error) {
+						scope, err := environmenthandlers.RequestScope(r)
+						if err != nil {
+							return nil, err
+						}
+						return di.Get[output.CommentPinRepository](scope)
+					},
+					Create: func(r *http.Request, cmd createpin.Command) (createpin.Response, error) {
+						scope, err := environmenthandlers.RequestScope(r)
+						if err != nil {
+							return createpin.Response{}, err
+						}
+						uc, err := di.Get[*createpin.UseCase](scope)
+						if err != nil {
+							return createpin.Response{}, err
+						}
+						return uc.Execute(r.Context(), cmd)
+					},
+					CreateMessage: func(r *http.Request, cmd createpinmsg.Command) (createpinmsg.Response, error) {
+						scope, err := environmenthandlers.RequestScope(r)
+						if err != nil {
+							return createpinmsg.Response{}, err
+						}
+						uc, err := di.Get[*createpinmsg.UseCase](scope)
+						if err != nil {
+							return createpinmsg.Response{}, err
+						}
+						return uc.Execute(r.Context(), cmd)
+					},
+					Update: func(r *http.Request, cmd updatepin.Command) (updatepin.Response, error) {
+						scope, err := environmenthandlers.RequestScope(r)
+						if err != nil {
+							return updatepin.Response{}, err
+						}
+						uc, err := di.Get[*updatepin.UseCase](scope)
+						if err != nil {
+							return updatepin.Response{}, err
+						}
+						return uc.Execute(r.Context(), cmd)
+					},
+					CanInProject: func(r *http.Request, accountID, projectID, resource, action string) error {
+						scope, err := environmenthandlers.RequestScope(r)
+						if err != nil {
+							return err
+						}
+						enforcer, err := di.Get[output.PermissionEnforcer](scope)
+						if err != nil {
+							return err
+						}
+						return enforcer.CanInProject(r.Context(), accountID, projectID, resource, action)
+					},
+				},
 			},
 			d.App.Container(),
 			d.Infra.EnvironmentRoutingReader,

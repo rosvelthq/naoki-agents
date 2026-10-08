@@ -44,6 +44,8 @@ func (h *Handler) CreateCommentPin(w http.ResponseWriter, r *http.Request) {
 		AccountID:    h.accountID(r),
 		TicketID:     r.PathValue("ticketId"),
 		Route:        req.Route,
+		Endpoint:     req.Endpoint,
+		Context:      req.Context,
 		Selector:     req.Selector,
 		Label:        req.Label,
 		AnchorX:      req.AnchorX,

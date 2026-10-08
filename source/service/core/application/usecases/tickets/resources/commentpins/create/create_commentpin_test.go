@@ -13,6 +13,7 @@ import (
 
 func TestExecute_CreatesPinWithFirstMessage(t *testing.T) {
 	var got commentpin.Pin
+	ctx := &commentpin.Context{Component: "Hero", Text: "Welcome"}
 	tickets := &testutil.MockTicketRepository{
 		CreateCommentPinFn: func(_ context.Context, p commentpin.Pin) (string, time.Time, error) {
 			got = p
@@ -25,6 +26,7 @@ func TestExecute_CreatesPinWithFirstMessage(t *testing.T) {
 		AccountID:    "acct-1",
 		TicketID:     "ticket-1",
 		Route:        "/",
+		Context:      ctx,
 		Selector:     "#hero > button",
 		Label:        "<button>",
 		FirstMessage: "looks off",
@@ -37,6 +39,9 @@ func TestExecute_CreatesPinWithFirstMessage(t *testing.T) {
 	}
 	if got.TicketID != "ticket-1" || got.Selector != "#hero > button" {
 		t.Fatalf("pin fields not passed through: %+v", got)
+	}
+	if got.Context == nil || got.Context.Component != "Hero" || got.Context.Text != "Welcome" {
+		t.Fatalf("context not passed through: %#v", got.Context)
 	}
 	if len(got.Messages) != 1 || got.Messages[0].Text != "looks off" {
 		t.Fatalf("first message not set: %+v", got.Messages)

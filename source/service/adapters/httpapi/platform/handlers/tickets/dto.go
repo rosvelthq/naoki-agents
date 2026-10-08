@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"time"
 
+	"naokiagents/service/core/domain/commentpin"
 	"naokiagents/service/core/domain/ticket"
 )
 
@@ -104,14 +105,16 @@ type CreateMessageRequest struct {
 }
 
 type CreateCommentPinRequest struct {
-	Route    string  `json:"route"`
-	Selector string  `json:"selector"`
-	Label    string  `json:"label"`
-	AnchorX  float64 `json:"anchorX"`
-	AnchorY  float64 `json:"anchorY"`
-	PageX    float64 `json:"pageX"`
-	PageY    float64 `json:"pageY"`
-	Message  string  `json:"message"`
+	Route    string              `json:"route"`
+	Endpoint *string             `json:"endpoint,omitempty"`
+	Context  *commentpin.Context `json:"context,omitempty"`
+	Selector string              `json:"selector"`
+	Label    string              `json:"label"`
+	AnchorX  float64             `json:"anchorX"`
+	AnchorY  float64             `json:"anchorY"`
+	PageX    float64             `json:"pageX"`
+	PageY    float64             `json:"pageY"`
+	Message  string              `json:"message"`
 }
 
 type CreateCommentPinMessageRequest struct {
@@ -133,6 +136,8 @@ type CommentPinDTO struct {
 	ID        string                 `json:"id"`
 	TicketID  string                 `json:"ticketId"`
 	Route     string                 `json:"route"`
+	Endpoint  *string                `json:"endpoint"`
+	Context   *commentpin.Context    `json:"context"`
 	Selector  string                 `json:"selector"`
 	Label     string                 `json:"label"`
 	AnchorX   float64                `json:"anchorX"`

@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"naokiagents/service/core/application/interfaces"
+	"naokiagents/service/core/domain/commentpin"
 )
 
 type MessageItem struct {
@@ -17,6 +18,8 @@ type PinItem struct {
 	ID        string
 	TicketID  string
 	Route     string
+	Endpoint  *string
+	Context   *commentpin.Context
 	Selector  string
 	Label     string
 	AnchorX   float64

@@ -18,6 +18,7 @@ func TestExecute_ReturnsPinsWithMessages(t *testing.T) {
 				TicketID: ticketID,
 				Route:    "/",
 				Selector: "#x",
+				Context:  &commentpin.Context{Component: "Card", Text: "hello"},
 				Messages: []commentpin.Message{{ID: "m-1", Text: "hi", CreatedAt: time.Now()}},
 			}}, 1, nil
 		},
@@ -33,6 +34,9 @@ func TestExecute_ReturnsPinsWithMessages(t *testing.T) {
 	}
 	if len(resp.Items[0].Messages) != 1 || resp.Items[0].Messages[0].Text != "hi" {
 		t.Fatalf("messages not mapped: %+v", resp.Items[0].Messages)
+	}
+	if resp.Items[0].Context == nil || resp.Items[0].Context.Component != "Card" {
+		t.Fatalf("context not mapped: %#v", resp.Items[0].Context)
 	}
 }
 

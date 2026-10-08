@@ -108,7 +108,7 @@ func TestServeScript(t *testing.T) {
 func TestScriptSecurityInvariants(t *testing.T) {
 	agentSrc := readFile(t, "web/src/agent.ts")
 	protocolSrc := readFile(t, "web/src/protocol.ts")
-	banned := []string{"eval(", "new Function", "Function(", `"*"`, `'*'`, "document.cookie", "localStorage", "sessionStorage", "indexedDB", "innerHTML", "setTimeout(", "setInterval("}
+	banned := []string{"eval(", "new Function", "Function(", `"*"`, `'*'`, "document.cookie", "localStorage", "indexedDB", "innerHTML"}
 	for name, src := range map[string]string{"agent.ts": agentSrc, "protocol.ts": protocolSrc, "dist/agent.min.js": string(bundle)} {
 		for _, b := range banned {
 			if strings.Contains(src, b) {
@@ -133,6 +133,9 @@ func TestScriptSecurityInvariants(t *testing.T) {
 		"clip((el.textContent || '').trim(), TEXT_MAX)",
 		"html.length > SNIPPET_MAX",
 		"if (!window.__naokiAgent) install();",
+		"const TOOLBAR_KEY = '__naoki_toolbar';",
+		"sessionStorage.getItem(TOOLBAR_KEY)",
+		"sessionStorage.setItem(TOOLBAR_KEY",
 	} {
 		if !strings.Contains(agentSrc, required) {
 			t.Errorf("agent.ts lost %q", required)

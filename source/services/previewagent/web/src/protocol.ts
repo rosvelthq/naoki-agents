@@ -1,14 +1,10 @@
 /*
- * The postMessage contract between the Naoki app (host) and the preview agent
- * (agent.ts, running inside the previewed page). This file is the single
- * source of the message types, the field caps and the protocol version; the
- * bundle header and the app's bridge both follow it.
+ * The postMessage contract between the Naoki app (host) and the preview agent.
  *
  * Envelope: { naoki: 1, type: string, id?: string, payload?: object }
- *   host -> agent: hello, picker.set, picker.unlock, picker.nav,
- *                  picker.confirm, pins.set, rect.get, scroll.to, routes.get
- *   agent -> host: ready, pick.hover, pick.click, pick.leave, pick.cancel,
- *                  scroll, navigated, reply
+ *   host -> agent: hello, pins.refresh, pin.focus, routes.get, scroll.to, reply
+ *   agent -> host: ready, pins.changed, pin.resolveAi, design.submit,
+ *                  navigated, reply
  */
 
 // PROTOCOL_VERSION is the envelope's `naoki` field. internal/bundle reads this
@@ -16,14 +12,19 @@
 export const PROTOCOL_VERSION = 1;
 
 // Field caps. The agent never sends full HTML.
-export const TEXT_MAX = 80; // pick.hover/pick.click text
-export const SNIPPET_MAX = 200; // pick.click outerSnippet, alt
-export const SNIPPET_TEXT_MAX = 60; // text sampled into the snippet
-export const ATTR_MAX = 2048; // pick.click src, href
-export const ID_MAX = 128; // envelope id
-export const ROUTES_MAX = 100; // routes.get result length
-export const ANCHORS_MAX = 500; // pins.set anchors kept
-export const NAME_MAX = 64; // pick.hover component, hint
+export const TEXT_MAX = 80;
+export const SNIPPET_MAX = 200;
+export const SNIPPET_TEXT_MAX = 60;
+export const ATTR_MAX = 2048;
+export const ID_MAX = 128;
+export const ROUTES_MAX = 100;
+export const NAME_MAX = 64;
+export const PINS_MAX = 500;
+export const SELECTOR_MAX = 2000;
+export const AUTHOR_MAX = 60;
+export const ACCOUNT_ID_MAX = 128;
+export const AVATAR_URL_MAX = 2048;
+export const PREVIEW_MAX = 140;
 
 // Electron transport: the app calls window.__naokiAgent.receive(msg) and reads
 // console lines CONSOLE_PREFIX + JSON.
@@ -36,51 +37,24 @@ export interface Envelope<T extends string = string, P = unknown> {
   payload?: P;
 }
 
-// ---- Host -> agent ----------------------------------------------------------
-
-export interface Anchor {
-  id: string;
-  selector: string;
-  pageX?: number;
-  pageY?: number;
-}
-
-// Keyboard walk from the highlighted element: parent / child / next and
-// previous sibling. The agent handles the same keys itself while the page has
-// focus; the host forwards them while the focus is in the app.
-export type NavDirection = 'parent' | 'child' | 'next' | 'prev';
+export type Capability = 'ai.resolve' | 'design';
 
 export interface HostPayloads {
-  hello: Record<string, never>;
-  'picker.set': { active?: boolean };
-  'picker.unlock': Record<string, never>;
-  'picker.nav': { dir?: NavDirection };
-  // Picks the highlighted element, as a click on it would.
-  'picker.confirm': Record<string, never>;
-  'pins.set': { anchors?: Anchor[] };
-  'rect.get': { selector?: string };
-  'scroll.to': { x?: number; y?: number };
+  hello: { capabilities?: Capability[] };
+  'pins.refresh': Record<string, never>;
+  'pin.focus': { id?: string };
   'routes.get': Record<string, never>;
+  'scroll.to': { x?: number; y?: number };
+  reply: { id?: string; ok?: boolean; result?: unknown; error?: string };
 }
 
 export type HostType = keyof HostPayloads;
-
-// ---- Agent -> host ----------------------------------------------------------
 
 export interface Viewport {
   width: number;
   height: number;
 }
 
-// Document coordinates: scroll-independent.
-export interface DocRect {
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-}
-
-// Viewport coordinates, as getBoundingClientRect reports them.
 export interface ClientRect {
   top: number;
   left: number;
@@ -91,6 +65,7 @@ export interface ClientRect {
 export interface ReadyPayload {
   version: string;
   route: string;
+  features: ['pencil'];
 }
 
 export interface HoverPayload {
@@ -103,19 +78,20 @@ export interface HoverPayload {
   scrollY: number;
   clientX?: number;
   clientY?: number;
-  // Set when the highlight came from the keyboard, not from the pointer.
   keyboard?: boolean;
-  // What the highlight tooltip names: the component that rendered the
-  // element when the page exposes it (React or Vue in development), else an
-  // #id or the first class.
   component?: string;
   hint?: string;
-  // Corner radii in CSS px, [top-left, top-right, bottom-right, bottom-left],
-  // so the highlight follows rounded elements. Omitted when all are zero.
   radius?: [number, number, number, number];
 }
 
 export type ElementType = 'text' | 'image' | 'icon' | 'link' | 'interactive' | 'media' | 'heading';
+
+export interface AncestorPayload {
+  tag: string;
+  id?: string;
+  cls?: string;
+  component?: string;
+}
 
 export interface ClickPayload extends HoverPayload {
   outerSnippet: string;
@@ -125,13 +101,7 @@ export interface ClickPayload extends HoverPayload {
   alt?: string;
   clickX: number;
   clickY: number;
-}
-
-export interface ScrollPayload {
-  scrollX: number;
-  scrollY: number;
-  viewport: Viewport;
-  pins: Record<string, DocRect>;
+  ancestors: AncestorPayload[];
 }
 
 export interface NavigatedPayload {
@@ -147,12 +117,9 @@ export interface ReplyPayload {
 
 export interface AgentPayloads {
   ready: ReadyPayload;
-  'pick.hover': HoverPayload;
-  'pick.click': ClickPayload;
-  'pick.leave': Record<string, never>;
-  // Escape pressed inside the page while picking: the host leaves the mode.
-  'pick.cancel': Record<string, never>;
-  scroll: ScrollPayload;
+  'pins.changed': Record<string, never>;
+  'pin.resolveAi': { id: string };
+  'design.submit': { element: ClickPayload; text: string };
   navigated: NavigatedPayload;
   reply: ReplyPayload;
 }

@@ -5048,6 +5048,12 @@ components:
         route:
           type: string
           description: Preview route (page) the pin is placed on.
+        endpoint:
+          type: string
+          nullable: true
+          description: Preview service key (<containerName>:<port>).
+        context:
+          $ref: "#/components/schemas/CommentPinContext"
         selector:
           type: string
           description: CSS selector of the anchored element.
@@ -5068,6 +5074,42 @@ components:
         message:
           type: string
           description: First message in the pin thread.
+
+    CommentPinContextAncestor:
+      type: object
+      additionalProperties: false
+      required: [tag]
+      properties:
+        tag:
+          type: string
+          maxLength: 32
+        id:
+          type: string
+          maxLength: 64
+        cls:
+          type: string
+          maxLength: 64
+        component:
+          type: string
+          maxLength: 64
+
+    CommentPinContext:
+      type: object
+      nullable: true
+      additionalProperties: false
+      properties:
+        component:
+          type: string
+          maxLength: 64
+        ancestors:
+          type: array
+          maxItems: 6
+          items:
+            $ref: "#/components/schemas/CommentPinContextAncestor"
+        text:
+          type: string
+          maxLength: 200
+      description: Picked-element context. The serialized JSON is limited to 4 KiB.
 
     CreateCommentPinMessageRequest:
       type: object
@@ -5100,7 +5142,7 @@ components:
 
     CommentPin:
       type: object
-      required: [id, ticketId, route, selector, resolved, createdAt, messages]
+      required: [id, ticketId, route, endpoint, context, selector, resolved, createdAt, messages]
       properties:
         id:
           type: string
@@ -5109,6 +5151,11 @@ components:
           format: uuid
         route:
           type: string
+        endpoint:
+          type: string
+          nullable: true
+        context:
+          $ref: "#/components/schemas/CommentPinContext"
         selector:
           type: string
         label:

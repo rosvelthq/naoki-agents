@@ -4,6 +4,7 @@ import "naokiagents/service/core/ports/output"
 
 type Repos struct {
 	Account             output.AccountRepository
+	AccountAvatar       output.AccountAvatarPointer
 	Organization        output.OrganizationRepository
 	OrgRole             output.OrgRoleRepository
 	OrgSubStatus        output.OrgSubStatusRepository

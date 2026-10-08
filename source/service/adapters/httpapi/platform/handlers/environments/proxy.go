@@ -43,6 +43,15 @@ type ProxyConfig struct {
 	// PreviewToolsOrigins are extra app origins (beyond AllowedSessionOrigins)
 	// the preview agent accepts postMessage from. Validated at bootstrap.
 	PreviewToolsOrigins []string
+	// Accounts resolves the names shown by the standalone preview pin thread.
+	// It is optional in focused proxy tests and falls back to account IDs there.
+	Accounts output.AccountRepository
+	// AvatarURLs resolves short-lived account avatar URLs by account ID. Empty
+	// entries are omitted from Author because avatars are optional.
+	AvatarURLs func(context.Context, []string) (map[string]string, error)
+	// PreviewPins is wired at the presentation boundary because pin repositories
+	// and use cases are request-scoped by organization.
+	PreviewPins PreviewPinOperations
 }
 
 // Proxy routes {routeID}.naoki.<domain> to containers on the environment network.
@@ -128,6 +137,16 @@ func (p *Proxy) Wrap(next http.Handler) http.Handler {
 		if r.URL.Path == previewagent.ScriptPath {
 			p.withEnvironmentAuth(w, r, row.ID, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				p.serveAgentScript(w, r, row)
+			}))
+			return
+		}
+		// Pin APIs belong to the preview origin, not the app behind it. Handle
+		// these before sibling-origin and upstream proxy paths so an application
+		// can never shadow them.
+		if isPreviewPinsPath(r.URL.Path) {
+			w.Header().Set("Cache-Control", "no-store")
+			p.withEnvironmentAuth(w, r, row.ID, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				p.servePreviewPins(w, r, row, endpoint)
 			}))
 			return
 		}

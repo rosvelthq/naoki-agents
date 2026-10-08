@@ -13,6 +13,12 @@ type Pin struct {
 	TicketID       string
 	// Route is the preview page the pin was placed on; pins only render on it.
 	Route string
+	// Endpoint identifies the preview service (<containerName>:<port>) that owns
+	// this pin. Nil preserves pins created before endpoint-aware previews.
+	Endpoint *string
+	// Context identifies the picked element for AI-assisted resolution. Nil
+	// preserves pins created before context-aware previews.
+	Context *Context
 	// Selector is the CSS selector of the anchored element.
 	Selector string
 	// Label is a short human tag for the anchored element (e.g. `<button>`).

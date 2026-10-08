@@ -23,6 +23,8 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 			ID:        p.ID,
 			TicketID:  p.TicketID,
 			Route:     p.Route,
+			Endpoint:  p.Endpoint,
+			Context:   p.Context,
 			Selector:  p.Selector,
 			Label:     p.Label,
 			AnchorX:   p.AnchorX,

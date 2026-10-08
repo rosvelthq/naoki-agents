@@ -3,6 +3,7 @@ package postgresql
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -28,11 +29,11 @@ func (r *Repository) CreateCommentPin(ctx context.Context, p commentpin.Pin) (st
 	var createdAt time.Time
 	err = tx.QueryRowContext(ctx,
 		`INSERT INTO tkt_comment_pins (
-			organization_id, ticket_id, route, selector, label,
+			organization_id, ticket_id, route, endpoint, context, selector, label,
 			anchor_x, anchor_y, page_x, page_y, resolved, created_by
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-		 RETURNING id, created_at`,
-		r.org.ID(), p.TicketID, p.Route, p.Selector, p.Label,
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+			 RETURNING id, created_at`,
+		r.org.ID(), p.TicketID, p.Route, nullableString(p.Endpoint), p.Context, p.Selector, p.Label,
 		p.AnchorX, p.AnchorY, p.PageX, p.PageY, p.Resolved, nullableString(p.CreatedBy),
 	).Scan(&id, &createdAt)
 	if err != nil {
@@ -58,7 +59,7 @@ func (r *Repository) CreateCommentPin(ctx context.Context, p commentpin.Pin) (st
 
 func (r *Repository) GetCommentPinByID(ctx context.Context, id string) (*commentpin.Pin, error) {
 	pin, err := scanCommentPin(r.pg.Conn(ctx).QueryRowContext(ctx,
-		`SELECT id, organization_id, ticket_id, route, selector, label,
+		`SELECT id, organization_id, ticket_id, route, endpoint, context, selector, label,
 		        anchor_x, anchor_y, page_x, page_y, resolved, created_by, created_at, updated_at
 		 FROM tkt_comment_pins
 		 WHERE organization_id = $1 AND id = $2`,
@@ -80,7 +81,7 @@ func (r *Repository) GetCommentPinByID(ctx context.Context, id string) (*comment
 
 func (r *Repository) ListCommentPins(ctx context.Context, ticketID string, offset, limit int) ([]commentpin.Pin, int, error) {
 	rows, err := r.pg.Conn(ctx).QueryContext(ctx,
-		`SELECT id, organization_id, ticket_id, route, selector, label,
+		`SELECT id, organization_id, ticket_id, route, endpoint, context, selector, label,
 		        anchor_x, anchor_y, page_x, page_y, resolved, created_by, created_at, updated_at,
 		        count(*) OVER() AS total
 		 FROM tkt_comment_pins
@@ -219,15 +220,19 @@ func scanCommentPin(row interface {
 	Scan(dest ...any) error
 }, total *int) (commentpin.Pin, error) {
 	var (
-		pin       commentpin.Pin
-		createdBy sql.NullString
-		updatedAt sql.NullTime
+		pin         commentpin.Pin
+		endpoint    sql.NullString
+		contextJSON []byte
+		createdBy   sql.NullString
+		updatedAt   sql.NullTime
 	)
 	dest := []any{
 		&pin.ID,
 		&pin.OrganizationID,
 		&pin.TicketID,
 		&pin.Route,
+		&endpoint,
+		&contextJSON,
 		&pin.Selector,
 		&pin.Label,
 		&pin.AnchorX,
@@ -247,6 +252,16 @@ func scanCommentPin(row interface {
 	}
 	if createdBy.Valid {
 		pin.CreatedBy = &createdBy.String
+	}
+	if endpoint.Valid {
+		pin.Endpoint = &endpoint.String
+	}
+	if len(contextJSON) > 0 {
+		var context commentpin.Context
+		if err := json.Unmarshal(contextJSON, &context); err != nil {
+			return commentpin.Pin{}, fmt.Errorf("scan comment pin context: %w", err)
+		}
+		pin.Context = &context
 	}
 	if updatedAt.Valid {
 		pin.UpdatedAt = updatedAt.Time

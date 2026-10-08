@@ -235,6 +235,7 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 	objectRepo := objectrepo.NewRepository(pg)
 	// Concrete repos that also satisfy the narrow object-pointer ports.
 	accountAvatarPtr := acctrepo.NewRepository(pg)
+	r.AccountAvatar = accountAvatarPtr
 	orgLogoPtr := orgrepo.NewRepository(pg)
 
 	var objectStore output.ObjectStore

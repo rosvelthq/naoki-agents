@@ -21,10 +21,15 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if cmd.FirstMessage == "" {
 		return Response{}, fmt.Errorf("%w", commentpin.ErrTextRequired)
 	}
+	if err := cmd.Context.Validate(); err != nil {
+		return Response{}, err
+	}
 
 	pin := commentpin.Pin{
 		TicketID: cmd.TicketID,
 		Route:    cmd.Route,
+		Endpoint: cmd.Endpoint,
+		Context:  cmd.Context,
 		Selector: cmd.Selector,
 		Label:    cmd.Label,
 		AnchorX:  cmd.AnchorX,

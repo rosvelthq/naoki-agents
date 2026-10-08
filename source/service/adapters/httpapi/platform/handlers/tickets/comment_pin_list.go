@@ -44,6 +44,8 @@ func (h *Handler) ListCommentPins(w http.ResponseWriter, r *http.Request) {
 			ID:        p.ID,
 			TicketID:  p.TicketID,
 			Route:     p.Route,
+			Endpoint:  p.Endpoint,
+			Context:   p.Context,
 			Selector:  p.Selector,
 			Label:     p.Label,
 			AnchorX:   p.AnchorX,

@@ -109,8 +109,11 @@ func WireVCS(cfg config.Config, d *dependencies.Dependencies, s *state) error {
 					Naokifile:       r.Naokifile,
 					VCSInstallation: r.VCSInstallation,
 					VCSRepository:   r.VCSRepository,
-					Template:        r.Template,
-					JobQueue:        s.jobQueueAll,
+					// Repository setups read the latest image build to tell
+					// building from verifying.
+					RepoImageBuild: r.RepoImageBuild,
+					Template:       r.Template,
+					JobQueue:       s.jobQueueAll,
 				},
 			},
 			VCSUserIdentity:       r.VCSUserIdentity,

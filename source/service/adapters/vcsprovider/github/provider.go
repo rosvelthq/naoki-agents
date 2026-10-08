@@ -57,7 +57,11 @@ func (p *Provider) CreateRepository(ctx context.Context, owner string, input vcs
 		var ghErr *gh.ErrorResponse
 		if errors.As(err, &ghErr) && ghErr.Response.StatusCode == http.StatusUnprocessableEntity {
 			for _, e := range ghErr.Errors {
-				if e.Field == "name" && e.Code == "already_exists" {
+				// GitHub reports a taken name either as already_exists or as a
+				// custom error whose message says so.
+				taken := e.Code == "already_exists" ||
+					(e.Code == "custom" && strings.Contains(strings.ToLower(e.Message), "already exists"))
+				if e.Field == "name" && taken {
 					return nil, vcs.ErrRepoNameConflict
 				}
 			}

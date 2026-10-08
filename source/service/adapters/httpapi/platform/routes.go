@@ -231,6 +231,8 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 			requirePrjPerm("project", "update")(integrationsH.LinkRepository))
 		orgProtected.HandleFunc("GET /v1/projects/{projectId}/repository-links",
 			requirePrjPerm("project", "read")(integrationsH.ListRepositoryLinks))
+		orgProtected.HandleFunc("GET /v1/projects/{projectId}/repository-setups",
+			requirePrjPerm("project", "read")(integrationsH.ListRepositorySetups))
 		orgProtected.HandleFunc("DELETE /v1/projects/{projectId}/repository-links/{linkId}",
 			requirePrjPerm("project", "update")(integrationsH.UnlinkRepository))
 		orgProtected.HandleFunc("GET /v1/projects/{projectId}/repository-links/{linkId}/branches",

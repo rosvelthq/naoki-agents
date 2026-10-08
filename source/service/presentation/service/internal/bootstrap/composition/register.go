@@ -471,6 +471,9 @@ func RegisterAll(app *App, deps RegisterDeps) error {
 	AddScoped(app, func(r di.Resolver) (output.VCSRepositoryLinkRepository, error) {
 		return linkrepo.NewRepository(deps.PG, org(r)), nil
 	})
+	AddScoped(app, func(r di.Resolver) (output.VCSLinkSetupRepository, error) {
+		return linkrepo.NewSetupRepository(deps.PG, org(r)), nil
+	})
 
 	AddScoped(app, func(r di.Resolver) (output.PermissionEnforcer, error) {
 		return permissionenforcer.New(

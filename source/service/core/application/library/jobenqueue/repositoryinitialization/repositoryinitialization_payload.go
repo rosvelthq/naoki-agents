@@ -8,4 +8,7 @@ type JobPayload struct {
 	Private        bool   `json:"private"`
 	ProjectID      string `json:"project_id"`
 	UserID         string `json:"user_id"`
+	// SetupID is the vcs_link_setups row this job advances; empty on jobs
+	// queued before setups existed.
+	SetupID string `json:"setup_id,omitempty"`
 }

@@ -229,7 +229,7 @@ func registerWorkerWorkspaceUseCases(app *App, deps WorkerRegisterDeps) {
 			evalEnq,
 			di.MustGet[output.TicketRepository](r),
 			di.MustGet[output.TicketTrackerRepository](r),
-		), nil
+		).WithSetups(di.MustGet[output.VCSLinkSetupRepository](r), deps.Broadcast), nil
 	})
 }
 

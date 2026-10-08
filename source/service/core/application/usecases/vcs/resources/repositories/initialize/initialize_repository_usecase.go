@@ -30,6 +30,8 @@ type UseCase struct {
 	dispatch              interfaces.JobDispatchService
 	hostedVCSProvider     vcs.ProviderKind
 	hostedVCSInstallation string
+	// Optional (WithSetups): the pending link the person sees from the click.
+	setups output.VCSLinkSetupRepository
 }
 
 func NewUseCase(
@@ -48,6 +50,13 @@ func NewUseCase(
 		hostedVCSProvider:     hostedVCSProvider,
 		hostedVCSInstallation: hostedVCSInstallation,
 	}
+}
+
+// WithSetups records each request as a vcs_link_setups row the job advances,
+// so the project shows the repository as pending from the click.
+func (u *UseCase) WithSetups(setups output.VCSLinkSetupRepository) *UseCase {
+	u.setups = setups
+	return u
 }
 
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)

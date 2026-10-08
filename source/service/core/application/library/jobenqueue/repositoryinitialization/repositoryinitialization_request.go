@@ -19,6 +19,7 @@ type JobRequest struct {
 	ProjectID      string
 	UserID         string
 	Name           string
+	SetupID        string
 }
 
 var (
@@ -59,5 +60,6 @@ func (r JobRequest) PayloadBytes() ([]byte, error) {
 		Private:        r.Private,
 		ProjectID:      r.ProjectID,
 		UserID:         r.UserID,
+		SetupID:        r.SetupID,
 	})
 }

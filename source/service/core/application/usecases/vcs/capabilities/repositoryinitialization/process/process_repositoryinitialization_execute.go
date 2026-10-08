@@ -24,6 +24,13 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if err != nil {
 		return Response{Status: job.LogStatusUnworkable, Note: "bad payload: " + err.Error()}, nil
 	}
+	track := u.trackSetup(p.ProjectID, p.SetupID)
+	resp, err := u.execute(ctx, cmd, p, track)
+	track.finish(ctx, resp, err)
+	return resp, err
+}
+
+func (u *UseCase) execute(ctx context.Context, cmd Command, p payload.Payload, track *setupTracker) (Response, error) {
 
 	tmpl, err := u.templates.GetByID(ctx, p.TemplateID)
 	if err != nil {
@@ -47,6 +54,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}
 	nf := parseResult.Naokifile
 
+	track.advance(ctx, vcs.LinkSetupPreparing, "")
 	buildCtx, buildCancel := context.WithTimeout(ctx, defaultBuildTimeout)
 	defer buildCancel()
 	buildOut, err := u.buildImage.Execute(buildCtx, buildimage.Command{Naokifile: nf})
@@ -74,6 +82,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	wsEnv := sess.Pod()
 	workdir := sess.ExecWorkingDir()
 
+	track.advance(ctx, vcs.LinkSetupInstalling, "")
 	if len(tmpl.Installation) > 0 {
 		install := make(naokifile.Script, len(tmpl.Installation))
 		for i, s := range tmpl.Installation {
@@ -148,6 +157,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		}, nil
 	}
 
+	track.advance(ctx, vcs.LinkSetupCreatingRepository, "")
 	owner := inst.AccountLogin
 	if inst.AccountType == vcs.AccountTypeUser {
 		owner = ""
@@ -262,12 +272,13 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, fmt.Errorf("upsert repository: %w", err)
 	}
 
-	if _, err := u.links.Create(txCtx, vcs.RepositoryLink{
+	linkID, err := u.links.Create(txCtx, vcs.RepositoryLink{
 		ProjectID:       p.ProjectID,
 		RepositoryID:    repo.ID,
 		DefaultBranch:   "main",
 		CreatedByUserID: p.UserID,
-	}); err != nil {
+	})
+	if err != nil {
 		return Response{}, fmt.Errorf("create link: %w", err)
 	}
 
@@ -282,6 +293,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if err := tx.Commit(); err != nil {
 		return Response{}, fmt.Errorf("commit tx: %w", err)
 	}
+	track.linkID = linkID
 
 	// Enqueue existing TODO+Naoki-assigned tickets now that the repo link exists.
 	if u.evalEnqueuer != nil && u.tickets != nil && u.trackers != nil {

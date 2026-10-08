@@ -35,6 +35,10 @@ type UseCase struct {
 	evalEnqueuer *ticketmove.EvalEnqueuer
 	tickets      output.TicketRepository
 	trackers     output.TicketTrackerRepository
+	// Optional (WithSetups): the setup row the person watches, and the
+	// broadcast that tells their app it moved.
+	setups    output.VCSLinkSetupRepository
+	broadcast interfaces.BroadcastService
 }
 
 func NewUseCase(

@@ -50,6 +50,8 @@ type InitializeRequest struct {
 // InitializeResponse is the HTTP body returned on successful enqueue.
 type InitializeResponse struct {
 	JobID string `json:"job_id"`
+	// SetupID is the pending repository the project shows until it is linked.
+	SetupID string `json:"setup_id,omitempty"`
 }
 
 // Initialize handles POST /v1/projects/{projectId}/repositories/initialize.
@@ -117,7 +119,8 @@ func (h *Handler) Initialize(w http.ResponseWriter, r *http.Request) {
 	}
 
 	httputil.WriteJSON(w, http.StatusAccepted, InitializeResponse{
-		JobID: resp.JobID,
+		JobID:   resp.JobID,
+		SetupID: resp.SetupID,
 	})
 }
 

@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"naokiagents/service/core/domain/project"
+	"naokiagents/service/infrastructure/postgresql"
 )
 
 func (r *Repository) Create(ctx context.Context, p project.Project) (string, error) {
@@ -16,6 +17,9 @@ func (r *Repository) Create(ctx context.Context, p project.Project) (string, err
 		p.Name, p.Description, r.org.ID(),
 	).Scan(&id)
 	if err != nil {
+		if postgresql.IsUniqueViolation(err) {
+			return "", project.ErrNameTaken
+		}
 		return "", fmt.Errorf("insert project: %w", err)
 	}
 	return id, nil

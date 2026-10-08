@@ -3,6 +3,7 @@ package usecasehttperr_test
 import (
 	"encoding/json"
 	"fmt"
+	domproject "naokiagents/service/core/domain/project"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -119,5 +120,15 @@ func TestWriteUseCaseError_BillingLimitBody(t *testing.T) {
 	}
 	if body.Feature != billing.FeatureProjects || body.Limit != 1 || body.Current != 1 {
 		t.Fatalf("body = %+v", body)
+	}
+}
+
+func TestWriteUseCaseError_DuplicateProjectNameIsAConflict(t *testing.T) {
+	t.Parallel()
+
+	rec := httptest.NewRecorder()
+	usecasehttperr.WriteUseCaseError(rec, fmt.Errorf("create project: %w", domproject.ErrNameTaken), "test")
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusConflict)
 	}
 }

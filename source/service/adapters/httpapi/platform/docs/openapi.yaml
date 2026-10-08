@@ -2609,6 +2609,37 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "404": { description: Project or link not found. }
 
+  /v1/projects/{projectId}/repository-setups:
+    get:
+      operationId: listRepositorySetups
+      summary: Repositories being created from templates, and where they stand
+      description: >
+        The project's latest repositories created from templates (at most 5),
+        newest first. `stage` covers the whole way: the creation job
+        (queued → preparing → installing → creating_repository), then the
+        link's evaluation and image build (evaluating → building_image →
+        verifying_image → ready), or failed with `error`. Changes are
+        announced on project:{projectId} as PROJECT_SETUP_CHANGED.
+      tags: [Integrations]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "200":
+          description: Setups, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListRepositorySetupsResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   /v1/projects/{projectId}/repositories/initialize:
     post:
       operationId: initializeRepository
@@ -6135,6 +6166,46 @@ components:
       properties:
         job_id:
           type: string
+        setup_id:
+          type: string
+          description: >
+            The pending repository the project shows until it is linked; follow
+            it on GET /v1/projects/{projectId}/repository-setups.
+    RepositorySetup:
+      type: object
+      required: [id, template_id, repository_name, stage, created_at, updated_at]
+      properties:
+        id:
+          type: string
+        template_id:
+          type: string
+        repository_name:
+          type: string
+        repo_full_name:
+          type: string
+          description: Set once the repository exists and is linked.
+        link_id:
+          type: string
+        stage:
+          type: string
+          enum: [queued, preparing, installing, creating_repository, evaluating, building_image, verifying_image, ready, failed]
+        error:
+          type: string
+          description: Why it failed; set only when stage is failed.
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    ListRepositorySetupsResponse:
+      type: object
+      required: [setups]
+      properties:
+        setups:
+          type: array
+          items:
+            $ref: "#/components/schemas/RepositorySetup"
 
     # ── Projects ────────────────────────────────────────────────────
     CreateProjectRequest:

@@ -1,6 +1,8 @@
 package composition
 
 import (
+	"fmt"
+
 	"naokiagents/service/core/application/interfaces"
 	listinstallations "naokiagents/service/core/application/usecases/vcs/resources/installations/list"
 	createlink "naokiagents/service/core/application/usecases/vcs/resources/links/create"
@@ -11,6 +13,7 @@ import (
 	updatebranch "naokiagents/service/core/application/usecases/vcs/resources/links/updatebranch"
 	initializerepo "naokiagents/service/core/application/usecases/vcs/resources/repositories/initialize"
 	listforinstallation "naokiagents/service/core/application/usecases/vcs/resources/repositories/listforinstallation"
+	listsetups "naokiagents/service/core/application/usecases/vcs/resources/setups/list"
 	"naokiagents/service/core/domain/vcs"
 	"naokiagents/service/core/ports/output"
 	"naokiagents/service/infrastructure/di"
@@ -101,6 +104,22 @@ func RegisterVCSOrgUseCases(app *App, deps VCSOrgRegisterDeps) {
 			deps.JobDispatch,
 			deps.HostedVCSProvider,
 			deps.HostedVCSInstallation,
+		).WithSetups(di.MustGet[output.VCSLinkSetupRepository](r)), nil
+	})
+
+	AddScoped(app, func(r di.Resolver) (*listsetups.UseCase, error) {
+		// Checked here so the boot smoke resolve fails, instead of the
+		// endpoint panicking once a setup reaches the image build.
+		if deps.Platform.Naokifile == nil || deps.Platform.RepoImageBuild == nil || deps.Platform.JobQueue == nil {
+			return nil, fmt.Errorf("repository setups: naokifile, image build and job queue repositories are required")
+		}
+		return listsetups.NewUseCase(
+			di.MustGet[output.ProjectRepository](r),
+			di.MustGet[output.VCSLinkSetupRepository](r),
+			di.MustGet[output.VCSRepositoryLinkRepository](r),
+			deps.Platform.Naokifile,
+			deps.Platform.RepoImageBuild,
+			deps.Platform.JobQueue,
 		), nil
 	})
 }

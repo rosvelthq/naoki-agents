@@ -67,6 +67,9 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		if live.State == vcs.PRStateDraft {
 			return "", ErrPullRequestDraft
 		}
+		if live.MergeableState == vcs.PRMergeableStateDirty {
+			return "", fmt.Errorf("pull request %s#%d: %w", pr.RepoKey, pr.Number, ErrPullRequestConflict)
+		}
 		open++
 
 		if err := provider.MergePR(ctx, owner, repoName, pr.Number, vcs.MergeMethodSquash); err != nil {

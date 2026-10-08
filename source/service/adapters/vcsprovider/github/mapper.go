@@ -31,13 +31,14 @@ func mapPullRequest(pr *gh.PullRequest) *vcs.PullRequest {
 		return nil
 	}
 	result := &vcs.PullRequest{
-		Number:    pr.GetNumber(),
-		Title:     pr.GetTitle(),
-		Body:      pr.GetBody(),
-		State:     mapPRState(pr),
-		HTMLURL:   pr.GetHTMLURL(),
-		CreatedAt: pr.GetCreatedAt().Time,
-		UpdatedAt: pr.GetUpdatedAt().Time,
+		Number:         pr.GetNumber(),
+		Title:          pr.GetTitle(),
+		Body:           pr.GetBody(),
+		State:          mapPRState(pr),
+		MergeableState: pr.GetMergeableState(),
+		HTMLURL:        pr.GetHTMLURL(),
+		CreatedAt:      pr.GetCreatedAt().Time,
+		UpdatedAt:      pr.GetUpdatedAt().Time,
 	}
 	if head := pr.GetHead(); head != nil {
 		result.HeadBranch = head.GetRef()

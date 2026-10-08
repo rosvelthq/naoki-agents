@@ -80,6 +80,7 @@ func TestWriteUseCaseError_MapsPublishConflicts(t *testing.T) {
 
 	cases := []error{
 		publishticket.ErrPullRequestDraft,
+		fmt.Errorf("pull request acme/repo#7: %w", publishticket.ErrPullRequestConflict),
 		fmt.Errorf("ticket t-1: %w", publishticket.ErrNoOpenPullRequest),
 	}
 	for _, err := range cases {

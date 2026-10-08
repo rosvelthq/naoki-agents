@@ -29,6 +29,7 @@ type UpdateOptions struct {
 // UpdateResult summarizes Update.
 type UpdateResult struct {
 	Code          Code
+	Behind        int
 	ConflictPaths []string
 	HeadSHA       string
 	Pushed        bool
@@ -50,16 +51,31 @@ func Update(ctx context.Context, env unit.Executor, opt UpdateOptions) (UpdateRe
 		ws = defaultWorkspace
 	}
 
+	// Refresh before fetching, not just before pushing: installation tokens
+	// expire, and a long-lived workspace's origin URL would fail the fetch.
+	if opt.RefreshRemoteURL != nil {
+		url, uerr := opt.RefreshRemoteURL(ctx)
+		if uerr != nil {
+			return UpdateResult{}, &Error{Code: CodeFetchFailed, Message: "refresh remote: " + uerr.Error()}
+		}
+		if strings.TrimSpace(url) != "" {
+			if err := setRemoteURL(ctx, env, ws, url); err != nil {
+				return UpdateResult{}, err
+			}
+		}
+	}
+
 	detect, err := DetectWorkspace(ctx, env, ws, base)
 	if err != nil {
 		return UpdateResult{}, err
 	}
 	if detect.UpToDate {
-		return UpdateResult{Code: CodeOK, HeadSHA: detect.HeadSHA, Message: "already up to date"}, nil
+		return UpdateResult{Code: CodeOK, Behind: detect.Behind, HeadSHA: detect.HeadSHA, Message: "already up to date"}, nil
 	}
 	if !opt.AllowInPlace {
 		return UpdateResult{
 			Code:    CodeBranchBehind,
+			Behind:  detect.Behind,
 			Message: CTAEnqueueJob,
 		}, behindError(detect.Behind, base, detect.Head)
 	}
@@ -80,6 +96,7 @@ func Update(ctx context.Context, env unit.Executor, opt UpdateOptions) (UpdateRe
 		}
 		return UpdateResult{
 			Code:          CodeMergeConflict,
+			Behind:        detect.Behind,
 			ConflictPaths: paths,
 			Message:       strings.TrimSpace(res.Stderr + "\n" + res.Stdout),
 		}, &Error{
@@ -106,18 +123,6 @@ func Update(ctx context.Context, env unit.Executor, opt UpdateOptions) (UpdateRe
 		return UpdateResult{}, fmt.Errorf("gitensure: refusing to push protected branch %q", pushBranch)
 	}
 
-	if opt.RefreshRemoteURL != nil {
-		url, uerr := opt.RefreshRemoteURL(ctx)
-		if uerr != nil {
-			return UpdateResult{}, &Error{Code: CodePushFailed, Message: "refresh remote: " + uerr.Error()}
-		}
-		if strings.TrimSpace(url) != "" {
-			if err := setRemoteURL(ctx, env, ws, url); err != nil {
-				return UpdateResult{}, err
-			}
-		}
-	}
-
 	// Never --force on this path (W3809 D7).
 	pushRes, err := env.Exec(ctx, []string{"git", "-C", ws, "push", "--set-upstream", "origin", "HEAD:" + pushBranch}, ws)
 	if err != nil {
@@ -128,7 +133,7 @@ func Update(ctx context.Context, env unit.Executor, opt UpdateOptions) (UpdateRe
 		if errText == "" {
 			errText = strings.TrimSpace(pushRes.Stdout)
 		}
-		return UpdateResult{Code: CodePushFailed, HeadSHA: head}, &Error{
+		return UpdateResult{Code: CodePushFailed, Behind: detect.Behind, HeadSHA: head}, &Error{
 			Code:    CodePushFailed,
 			Message: fmt.Sprintf("git push: exit %d: %s", pushRes.ExitCode, errText),
 		}
@@ -136,6 +141,7 @@ func Update(ctx context.Context, env unit.Executor, opt UpdateOptions) (UpdateRe
 
 	return UpdateResult{
 		Code:    CodeBranchUpdated,
+		Behind:  detect.Behind,
 		HeadSHA: head,
 		Pushed:  true,
 		Message: "merged " + mergeRef + " and pushed " + pushBranch,

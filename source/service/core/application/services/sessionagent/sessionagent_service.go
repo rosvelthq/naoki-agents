@@ -142,6 +142,7 @@ func (s *service) RunTurn(ctx context.Context, req interfaces.SessionAgentTurnRe
 	if err := s.waitIfBooting(ctx, req); err != nil {
 		return interfaces.SessionAgentTurnResult{}, err
 	}
+	s.syncBaseBeforeTurn(ctx, req)
 
 	tools, err := s.tools(ctx, toolsRequest{
 		AccountID: req.AccountID,

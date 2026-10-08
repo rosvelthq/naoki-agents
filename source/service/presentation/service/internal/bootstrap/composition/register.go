@@ -127,6 +127,7 @@ import (
 	answeragenticmessage "naokiagents/service/core/application/usecases/tickets/capabilities/agentic/answer"
 	sendagenticmessage "naokiagents/service/core/application/usecases/tickets/capabilities/agentic/send"
 	getboard "naokiagents/service/core/application/usecases/tickets/capabilities/board/get"
+	branchstatus "naokiagents/service/core/application/usecases/tickets/capabilities/branchstatus/get"
 	gitsyncenqueue "naokiagents/service/core/application/usecases/tickets/capabilities/gitsync/enqueue"
 	publishticket "naokiagents/service/core/application/usecases/tickets/capabilities/publishticket"
 	setrunmode "naokiagents/service/core/application/usecases/tickets/capabilities/runtimevars/setrunmode"
@@ -1272,6 +1273,16 @@ func registerTicketUseCases(app *App, deps RegisterDeps) {
 			)
 		}
 		return uc, nil
+	})
+	AddScoped(app, func(r di.Resolver) (*branchstatus.UseCase, error) {
+		return branchstatus.NewUseCase(
+			di.MustGet[output.TicketRepository](r),
+			di.MustGet[output.TicketEventRepository](r),
+			deps.VCSRegistry,
+			di.MustGet[output.TicketTrackerRepository](r),
+			di.MustGet[output.VCSRepositoryLinkRepository](r),
+			deps.Platform.VCSInstallation,
+		), nil
 	})
 	if deps.JobDispatch != nil {
 		AddScoped(app, func(r di.Resolver) (*gitsyncenqueue.UseCase, error) {

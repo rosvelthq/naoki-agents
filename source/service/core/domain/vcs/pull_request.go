@@ -12,6 +12,10 @@ const (
 	PRStateMerged PRState = "MERGED"
 )
 
+// PRMergeableStateDirty is GitHub's mergeable_state value for a pull request
+// that has conflicts with its base branch.
+const PRMergeableStateDirty = "dirty"
+
 // MergeMethod determines how a pull request is integrated into the base branch.
 type MergeMethod string
 
@@ -23,16 +27,20 @@ const (
 
 // PullRequest represents a pull/merge request on a VCS platform.
 type PullRequest struct {
-	Number     int
-	Title      string
-	Body       string
-	State      PRState
-	HeadBranch string
-	BaseBranch string
-	HTMLURL    string
-	Author     Identity
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
+	Number int
+	Title  string
+	Body   string
+	State  PRState
+	// MergeableState is the provider mergeability value (for example GitHub's
+	// clean, dirty, behind, blocked, unstable, unknown, draft, or has_hooks).
+	// It is empty when the provider did not report one.
+	MergeableState string
+	HeadBranch     string
+	BaseBranch     string
+	HTMLURL        string
+	Author         Identity
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
 }
 
 // CreatePRInput contains the fields required to open a new pull request.

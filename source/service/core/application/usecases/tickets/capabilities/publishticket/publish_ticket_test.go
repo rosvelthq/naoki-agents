@@ -50,11 +50,12 @@ func (f *fakeEvents) ListByTicket(_ context.Context, _ string, offset, _ int) ([
 
 type fakeProvider struct {
 	output.VCSProvider
-	state    vcs.PRState
-	states   map[int]vcs.PRState
-	merged   []int
-	mergeErr error
-	openPRs  []vcs.PullRequest // returned by ListOpenPullRequests (branch discovery)
+	state          vcs.PRState
+	mergeableState string
+	states         map[int]vcs.PRState
+	merged         []int
+	mergeErr       error
+	openPRs        []vcs.PullRequest // returned by ListOpenPullRequests (branch discovery)
 }
 
 func (p *fakeProvider) GetPR(_ context.Context, _, _ string, prNumber int) (*vcs.PullRequest, error) {
@@ -67,7 +68,7 @@ func (p *fakeProvider) GetPR(_ context.Context, _, _ string, prNumber int) (*vcs
 	if st == "" {
 		st = vcs.PRStateOpen
 	}
-	return &vcs.PullRequest{Number: prNumber, State: st}, nil
+	return &vcs.PullRequest{Number: prNumber, State: st, MergeableState: p.mergeableState}, nil
 }
 
 func (p *fakeProvider) ListOpenPullRequests(context.Context, string, string, output.ListOpenPROpts) ([]vcs.PullRequest, error) {
@@ -244,6 +245,29 @@ func TestExecute_DraftPullRequestDoesNotMoveTicket(t *testing.T) {
 	}
 	if len(prov.merged) != 0 {
 		t.Fatalf("merged = %v, want none", prov.merged)
+	}
+	if len(move.moves) != 0 {
+		t.Fatalf("must not move, got %+v", move.moves)
+	}
+}
+
+func TestExecute_ConflictedPullRequestDoesNotMergeOrEnqueueSync(t *testing.T) {
+	prov := &fakeProvider{state: vcs.PRStateOpen, mergeableState: vcs.PRMergeableStateDirty}
+	move, uc := seed([]execpayload.PullRequestRef{
+		{RepoKey: "acme/repo", Number: 7, InstallationID: "inst-1"},
+	}, prov)
+	dispatch := &fakeDispatch{}
+	uc = uc.WithDispatch(dispatch)
+
+	_, err := uc.Execute(context.Background(), Command{TicketID: "t-1"})
+	if !errors.Is(err, ErrPullRequestConflict) {
+		t.Fatalf("err = %v, want ErrPullRequestConflict", err)
+	}
+	if len(prov.merged) != 0 {
+		t.Fatalf("merged = %v, want none", prov.merged)
+	}
+	if dispatch.calls != 0 {
+		t.Fatalf("sync should not be enqueued, calls=%d", dispatch.calls)
 	}
 	if len(move.moves) != 0 {
 		t.Fatalf("must not move, got %+v", move.moves)

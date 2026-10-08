@@ -2917,6 +2917,36 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /v1/tickets/{ticketId}/branch-status:
+    get:
+      operationId: getTicketBranchStatus
+      summary: Live freshness of the ticket's open pull requests
+      description: >
+        For each open pull request of the ticket, how far its head is
+        ahead/behind the base branch and whether it conflicts with it
+        (GitHub mergeable_state "dirty"). Repositories without an open pull
+        request, or whose provider call fails, are omitted. Permission:
+        tickets/read.
+      tags: [Tickets]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/TicketId"
+      responses:
+        "200":
+          description: Branch status per repository.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TicketBranchStatus"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   # ── Labels ──────────────────────────────────────────────────────────
   # ── Members (people assignees) ──────────────────────────────────────
   /v1/tickets/{ticketId}/members:
@@ -6955,6 +6985,35 @@ components:
           type: string
           enum: [BACKLOG, TO_DO, IN_PROGRESS, IN_REVIEW, BLOCKED, DONE, DELIVERED, CANCELLED]
 
+    TicketBranchStatus:
+      type: object
+      required: [ticketId, repos]
+      properties:
+        ticketId:
+          type: string
+        repos:
+          type: array
+          items:
+            $ref: "#/components/schemas/TicketBranchRepoStatus"
+    TicketBranchRepoStatus:
+      type: object
+      required: [repoKey, baseBranch, headBranch, behind, ahead, conflict, pullRequestNumber]
+      properties:
+        repoKey:
+          type: string
+          description: owner/name
+        baseBranch:
+          type: string
+        headBranch:
+          type: string
+        behind:
+          type: integer
+        ahead:
+          type: integer
+        conflict:
+          type: boolean
+        pullRequestNumber:
+          type: integer
     EnqueueGitSyncResponse:
       type: object
       required: [ticket_id, job_id, job_kind]

@@ -68,6 +68,21 @@ type PublishTicketDTO struct {
 	SyncJobID   string `json:"syncJobId,omitempty"`
 }
 
+type BranchStatusDTO struct {
+	TicketID string                      `json:"ticketId"`
+	Repos    []BranchStatusRepositoryDTO `json:"repos"`
+}
+
+type BranchStatusRepositoryDTO struct {
+	RepoKey           string `json:"repoKey"`
+	BaseBranch        string `json:"baseBranch"`
+	HeadBranch        string `json:"headBranch"`
+	Behind            int    `json:"behind"`
+	Ahead             int    `json:"ahead"`
+	Conflict          bool   `json:"conflict"`
+	PullRequestNumber int    `json:"pullRequestNumber"`
+}
+
 type AddLabelRequest struct {
 	Label string `json:"label"`
 }

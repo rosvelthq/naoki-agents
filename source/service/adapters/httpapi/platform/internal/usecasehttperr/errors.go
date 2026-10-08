@@ -37,6 +37,7 @@ func WriteUseCaseError(w http.ResponseWriter, err error, logPrefix string) {
 		errors.Is(err, domorganization.ErrAlreadyMember),
 		errors.Is(err, domorganization.ErrCatalogNameTaken),
 		errors.Is(err, publishticket.ErrPullRequestDraft),
+		errors.Is(err, publishticket.ErrPullRequestConflict),
 		errors.Is(err, publishticket.ErrNoOpenPullRequest):
 		httputil.WriteError(w, http.StatusConflict, err.Error())
 	case errors.Is(err, output.ErrInfrastructure):

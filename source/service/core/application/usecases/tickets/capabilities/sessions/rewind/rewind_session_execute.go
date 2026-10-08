@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"naokiagents/service/core/application/interfaces"
-	"naokiagents/service/core/application/library/pendingask"
 	sessionlib "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/library"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/services/conversations"
@@ -79,7 +78,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	defer func() {
 		_ = u.sessionState.ReleaseSendLease(context.WithoutCancel(ctx), cmd.TicketID, leaseID)
 	}()
-	if err := u.checkIdle(ctx, org, chat, cmd.TicketID); err != nil {
+	if err := u.checkIdle(ctx, cmd.TicketID); err != nil {
 		return Response{}, err
 	}
 
@@ -154,22 +153,16 @@ func (u *UseCase) findTarget(ctx context.Context, org, chat string, cmd Command)
 	return target{position: *m.Position, text: view.Text}, nil
 }
 
-// checkIdle refuses while anything is waiting on the current conversation: a
-// queued message or an unanswered ask. A running turn holds the send lease,
-// which the caller already took.
-func (u *UseCase) checkIdle(ctx context.Context, org, chat, ticketID string) error {
+// checkIdle refuses while a message is queued on the session. An unanswered
+// ask does not block: the fork cuts before the message being undone, so the
+// question belongs to the part that is left behind (the old thread keeps it).
+// A running turn holds the send lease, which the caller already took.
+func (u *UseCase) checkIdle(ctx context.Context, ticketID string) error {
 	pending, err := u.sessionState.ListInboundPending(ctx, ticketID)
 	if err != nil {
 		return fmt.Errorf("list pending inbound: %w", err)
 	}
 	if len(pending) > 0 {
-		return ticket.ErrBusy
-	}
-	rows, err := u.conversations.Tail(ctx, conversations.Tail{OrganizationID: org, ThreadID: chat, MaxRows: u.maxMessages})
-	if err != nil {
-		return fmt.Errorf("list messages: %w", err)
-	}
-	if _, asking := pendingask.Find(rows, conversations.ThreadChat); asking {
 		return ticket.ErrBusy
 	}
 	return nil

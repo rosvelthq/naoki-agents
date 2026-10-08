@@ -456,16 +456,16 @@ func TestRewind_RefusesWhileBusy(t *testing.T) {
 			t.Fatalf("forks %v, releases %v: refuse and give the lease back", w.conv.order, w.released)
 		}
 	})
-	t.Run("pending ask", func(t *testing.T) {
+	t.Run("pending ask after the cut does not block", func(t *testing.T) {
 		w, m := setup(t)
 		u := w.conv.user(t, chatID, me, "three")
 		w.conv.assistant(t, chatID, u.ID, true)
 		w.conv.ended(t, chatID, u.ID, lastSHA)
-		if _, err := w.rewind(chatID, m.ID); !errors.Is(err, ticket.ErrBusy) {
-			t.Fatalf("err = %v", err)
+		if _, err := w.rewind(chatID, m.ID); err != nil {
+			t.Fatalf("err = %v: the ask belongs to the undone part", err)
 		}
-		if len(w.conv.order) != 0 || len(w.released) != 1 {
-			t.Fatalf("forks %v, releases %v", w.conv.order, w.released)
+		if len(w.conv.order) != 1 || len(w.released) != 1 {
+			t.Fatalf("forks %v, releases %v: one fork, lease given back", w.conv.order, w.released)
 		}
 	})
 	t.Run("session moved under the lease", func(t *testing.T) {

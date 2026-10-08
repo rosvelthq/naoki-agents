@@ -36,6 +36,9 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 
 	var merged []int
 	var open int
+	// PRs found already merged on the platform: a retry after a publish that
+	// merged but could not close the ticket finishes the job with them.
+	var alreadyMerged []int
 	for _, pr := range prs {
 		owner, repoName, err := splitFullName(pr.RepoKey)
 		if err != nil {
@@ -53,7 +56,11 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		if err != nil {
 			return Response{}, fmt.Errorf("get PR %s#%d: %w", pr.RepoKey, pr.Number, err)
 		}
-		if live.State == vcs.PRStateMerged || live.State == vcs.PRStateClosed {
+		if live.State == vcs.PRStateMerged {
+			alreadyMerged = append(alreadyMerged, pr.Number)
+			continue
+		}
+		if live.State == vcs.PRStateClosed {
 			continue
 		}
 		open++
@@ -77,7 +84,13 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}
 
 	if open == 0 {
-		return Response{}, fmt.Errorf("ticket %s has no open pull request to publish", cmd.TicketID)
+		// Reconcile: the code is already merged but the ticket is still open
+		// (an earlier publish merged and then failed to close it). Close it
+		// now instead of failing every retry.
+		if len(alreadyMerged) == 0 || t.Status == ticket.StatusDone || t.Status.IsFinal() {
+			return Response{}, fmt.Errorf("ticket %s has no open pull request to publish", cmd.TicketID)
+		}
+		merged = alreadyMerged
 	}
 
 	resp := Response{TicketID: cmd.TicketID, MergedPRs: merged}
@@ -111,6 +124,11 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		Agentic:   &automatic,
 		Actor:     ticket.Actor{Kind: ticket.ActorIdentity, Name: "publish"},
 		Reason:    "manual publish: merged pull request(s)",
+		// Publishing is a person's action and merging is what closes the
+		// ticket, wherever it sat: a ticket worked through a session can
+		// still be in BACKLOG. Final tickets (delivered, cancelled) keep the
+		// state machine's rules.
+		AllowAnyTransition: !t.Status.IsFinal(),
 	}); err != nil {
 		return resp, fmt.Errorf("ticket %s: move done after merge (reconcile manually): %w", cmd.TicketID, err)
 	}

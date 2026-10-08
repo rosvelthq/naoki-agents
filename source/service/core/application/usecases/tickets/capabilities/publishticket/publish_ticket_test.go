@@ -192,18 +192,52 @@ func TestExecute_MergesOpenPRsAndMovesDone(t *testing.T) {
 	}
 }
 
-func TestExecute_SkipsAlreadyMergedAndErrorsWhenNoneOpen(t *testing.T) {
+func TestExecute_AlreadyMergedClosesTheTicket(t *testing.T) {
+	// A publish merged and then failed to close the ticket: the retry finds
+	// nothing open and finishes the job instead of failing again.
 	prov := &fakeProvider{state: vcs.PRStateMerged}
-	_, uc := seed([]execpayload.PullRequestRef{
+	move, uc := seed([]execpayload.PullRequestRef{
 		{RepoKey: "acme/repo", Number: 7, InstallationID: "inst-1"},
 	}, prov)
 
-	_, err := uc.Execute(context.Background(), Command{TicketID: "t-1"})
-	if err == nil {
-		t.Fatal("expected error when no open PR to publish")
+	resp, err := uc.Execute(context.Background(), Command{TicketID: "t-1"})
+	if err != nil {
+		t.Fatalf("execute: %v", err)
 	}
 	if len(prov.merged) != 0 {
-		t.Fatalf("merged = %v, want none", prov.merged)
+		t.Fatalf("merged = %v, want none (already merged)", prov.merged)
+	}
+	if !resp.MovedToDone || len(move.moves) != 1 || move.moves[0].Status != ticket.StatusDone {
+		t.Fatalf("expected the ticket closed, got %+v", move.moves)
+	}
+}
+
+func TestExecute_NothingOpenNothingMergedErrors(t *testing.T) {
+	prov := &fakeProvider{state: vcs.PRStateClosed}
+	move, uc := seed([]execpayload.PullRequestRef{
+		{RepoKey: "acme/repo", Number: 7, InstallationID: "inst-1"},
+	}, prov)
+
+	if _, err := uc.Execute(context.Background(), Command{TicketID: "t-1"}); err == nil {
+		t.Fatal("expected error when no open PR to publish")
+	}
+	if len(move.moves) != 0 {
+		t.Fatalf("must not move, got %+v", move.moves)
+	}
+}
+
+func TestExecute_PublishClosesFromBacklog(t *testing.T) {
+	prov := &fakeProvider{state: vcs.PRStateOpen}
+	move, uc := seed([]execpayload.PullRequestRef{
+		{RepoKey: "acme/repo", Number: 7, InstallationID: "inst-1"},
+	}, prov)
+	uc.tickets.(*fakeTickets).t.Status = ticket.StatusBacklog
+
+	if _, err := uc.Execute(context.Background(), Command{TicketID: "t-1"}); err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if len(move.moves) != 1 || !move.moves[0].AllowAnyTransition {
+		t.Fatalf("publish must close the ticket from BACKLOG, got %+v", move.moves)
 	}
 }
 

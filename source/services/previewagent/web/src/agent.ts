@@ -528,6 +528,9 @@ function install(): void {
       card.addEventListener('mouseleave', closeCard);
       button.addEventListener('click', function (e: MouseEvent) {
         e.preventDefault();
+        // The thread replaces the preview card.
+        window.clearTimeout(openTimer);
+        card.classList.remove('open');
         e.stopPropagation();
         const r = button.getBoundingClientRect();
         const x = r.left + r.width / 2;
@@ -2039,7 +2042,7 @@ function install(): void {
       status.textContent = 'Enviando…';
       try {
         const result = await requestHost('design.submit', { element: selected, text: textValue });
-        status.textContent = typeof result === 'string' && result ? result : 'Enviado';
+        status.textContent = typeof result === 'string' && result ? result : 'Agregado al chat';
         input.disabled = true;
       } catch (e) {
         status.textContent = '';

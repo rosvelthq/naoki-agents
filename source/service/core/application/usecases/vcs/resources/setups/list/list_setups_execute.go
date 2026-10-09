@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/naokifile"
@@ -61,16 +62,23 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 			UpdatedAt:      s.UpdatedAt,
 		}
 		switch s.Stage {
-		case vcs.LinkSetupLinked:
+		case vcs.LinkSetupLinked, vcs.LinkSetupReady:
 			l, ok := linked[s.LinkID]
 			if !ok {
 				// The link was removed since: nothing left to report.
 				continue
 			}
 			view.RepoFullName = l.Repository.FullName
+			if s.Stage == vcs.LinkSetupReady {
+				view.Stage = StageReady
+				break
+			}
 			view.Stage, view.Error, err = u.afterLink(ctx, l.Repository.ID, workspaces[l.Repository.ID].Status, workspaces[l.Repository.ID].LastError)
 			if err != nil {
 				return Response{}, err
+			}
+			if view.Stage == StageReady {
+				u.latchReady(ctx, s.ID)
 			}
 		case vcs.LinkSetupFailed:
 		default:
@@ -115,7 +123,18 @@ func (u *UseCase) afterLink(ctx context.Context, repoID string, status naokifile
 	case repoimagebuild.SmokeStatusFailed:
 		return StageFailed, smokeError(build), nil
 	}
-	return StageEvaluating, "", nil
+	// The image passed its check and the NAOKIFILE is being evaluated again: a
+	// push re-evaluating a repository that was already ready.
+	return StageReady, "", nil
+}
+
+// latchReady records that the setup reached ready, so the re-evaluations and
+// rebuilds every later push triggers never show the setup again. Best effort:
+// an unrecorded latch only means the next read derives it again.
+func (u *UseCase) latchReady(ctx context.Context, setupID string) {
+	if err := u.setups.Advance(ctx, setupID, vcs.LinkSetupReady, "", ""); err != nil {
+		slog.Warn("link setup ready not recorded", "setup", setupID, "err", err)
+	}
 }
 
 func smokeError(b *repoimagebuild.Build) string {

@@ -20,11 +20,19 @@ func (setupProjects) GetByID(context.Context, string) (*project.Project, error) 
 
 type setupRows struct {
 	output.VCSLinkSetupRepository
-	rows []vcs.LinkSetup
+	rows    []vcs.LinkSetup
+	latched *[]vcs.LinkSetupStage
 }
 
 func (s setupRows) ListByProject(context.Context, string, int) ([]vcs.LinkSetup, error) {
 	return s.rows, nil
+}
+
+func (s setupRows) Advance(_ context.Context, _ string, stage vcs.LinkSetupStage, _, _ string) error {
+	if s.latched != nil {
+		*s.latched = append(*s.latched, stage)
+	}
+	return nil
 }
 
 type setupLinks struct {
@@ -119,6 +127,7 @@ func TestExecute_AfterTheLinkTheImageBuildDecides(t *testing.T) {
 		{"check failed", evaluating, &repoimagebuild.Build{Status: repoimagebuild.StatusSucceeded, SmokeStatus: repoimagebuild.SmokeStatusFailed, SmokeFailedIn: "SETUP", SmokeExitCode: 1}, StageFailed},
 		{"build failed", evaluating, &repoimagebuild.Build{Status: repoimagebuild.StatusFailed, Error: "npm ci failed"}, StageFailed},
 		{"runnable", setupNaokifiles{status: naokifile.WorkspaceStatusRunnable}, nil, StageReady},
+		{"checked image, evaluating again", evaluating, &repoimagebuild.Build{Status: repoimagebuild.StatusSucceeded, SmokeStatus: repoimagebuild.SmokeStatusPassed}, StageReady},
 		{"evaluation failed", setupNaokifiles{status: naokifile.WorkspaceStatusFailed, err: "no RUN script"}, nil, StageFailed},
 	}
 	for _, tc := range cases {
@@ -141,5 +150,38 @@ func TestExecute_RemovedLinkIsNotReported(t *testing.T) {
 	got := run(t, vcs.LinkSetup{ID: "s", Stage: vcs.LinkSetupLinked, LinkID: "gone"}, setupNaokifiles{}, nil, job.StatusFinished)
 	if len(got) != 0 {
 		t.Fatalf("got %+v, want nothing", got)
+	}
+}
+
+func TestExecute_ReadyLatchesOnFirstSight(t *testing.T) {
+	var latched []vcs.LinkSetupStage
+	rows := setupRows{rows: []vcs.LinkSetup{{ID: "s", Stage: vcs.LinkSetupLinked, LinkID: "link-1"}}, latched: &latched}
+	uc := NewUseCase(setupProjects{}, rows, setupLinks{rows: linkedRepo}, setupNaokifiles{status: naokifile.WorkspaceStatusRunnable}, setupBuilds{}, setupJobs{})
+	if _, err := uc.Execute(context.Background(), Command{ProjectID: "prj-1"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(latched) != 1 || latched[0] != vcs.LinkSetupReady {
+		t.Fatalf("latched = %v, want [ready]", latched)
+	}
+}
+
+// A publish pushes to the repository, which re-evaluates the NAOKIFILE and
+// rebuilds the image. A setup that already reached ready must not come back.
+func TestExecute_ReadySetupIgnoresLaterRebuilds(t *testing.T) {
+	ready := vcs.LinkSetup{ID: "s", Stage: vcs.LinkSetupReady, LinkID: "link-1"}
+	for _, tc := range []struct {
+		name  string
+		ws    setupNaokifiles
+		build *repoimagebuild.Build
+	}{
+		{"rebuilding", setupNaokifiles{status: naokifile.WorkspaceStatusEvaluating}, &repoimagebuild.Build{Status: repoimagebuild.StatusBuilding}},
+		{"later evaluation failed", setupNaokifiles{status: naokifile.WorkspaceStatusFailed, err: "no RUN script"}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := run(t, ready, tc.ws, tc.build, job.StatusFinished)
+			if got[0].Stage != StageReady || got[0].Error != "" {
+				t.Fatalf("got %+v, want ready", got[0])
+			}
+		})
 	}
 }

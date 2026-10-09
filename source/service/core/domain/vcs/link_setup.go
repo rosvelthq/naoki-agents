@@ -13,6 +13,10 @@ const (
 	LinkSetupInstalling         LinkSetupStage = "installing"
 	LinkSetupCreatingRepository LinkSetupStage = "creating_repository"
 	LinkSetupLinked             LinkSetupStage = "linked"
+	// LinkSetupReady latches the first time the linked repository is seen
+	// runnable: later pushes re-evaluate the NAOKIFILE and rebuild the image,
+	// and that is the project's life, not its setup.
+	LinkSetupReady LinkSetupStage = "ready"
 	LinkSetupFailed             LinkSetupStage = "failed"
 )
 
@@ -35,5 +39,5 @@ type LinkSetup struct {
 
 // Terminal reports whether the job no longer moves this setup.
 func (s LinkSetup) Terminal() bool {
-	return s.Stage == LinkSetupLinked || s.Stage == LinkSetupFailed
+	return s.Stage == LinkSetupLinked || s.Stage == LinkSetupReady || s.Stage == LinkSetupFailed
 }

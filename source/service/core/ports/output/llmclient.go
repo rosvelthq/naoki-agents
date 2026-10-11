@@ -75,6 +75,16 @@ type LLMSendOptions struct {
 	// both id and name — before argument tokens finish. Lets UIs show the tool
 	// chip while large write/edit payloads are still generating.
 	OnToolCallStarted func(id, name string)
+	// ReasoningLevel overrides the model's catalogue default for this call:
+	// LOW | MEDIUM | HIGH, the canonical dial each adapter maps to its own
+	// wire format. Empty keeps the model default, which is the right choice
+	// whenever the caller has nothing to say.
+	//
+	// It exists because the cost of thinking is per call, not per model: the
+	// same model reading one file to change a colour and planning a refactor
+	// should not pay the same. Adapters whose model advertises no reasoning
+	// levels ignore it rather than inventing one.
+	ReasoningLevel string
 }
 
 // LLMCompleteResult is the successful response to Complete.

@@ -90,7 +90,8 @@ func (c *Client) Complete(ctx context.Context, messages []output.LLMMessage, opt
 	req := generateRequest{
 		Contents:          contents,
 		SystemInstruction: sysInstr,
-		GenerationConfig:  c.generationConfig(model, opts.Temperature, opts.MaxTokens),
+		// Complete has no per-call dial; the model default stands.
+		GenerationConfig: c.generationConfig(model, opts.Temperature, opts.MaxTokens, ""),
 	}
 
 	body, err := json.Marshal(req)
@@ -119,7 +120,7 @@ func (c *Client) SendMessage(
 		Contents:          contents,
 		SystemInstruction: sysInstr,
 		Tools:             toAPITools(tools),
-		GenerationConfig:  c.generationConfig(model, opts.Temperature, opts.MaxTokens),
+		GenerationConfig:  c.generationConfig(model, opts.Temperature, opts.MaxTokens, opts.ReasoningLevel),
 	}
 
 	body, err := json.Marshal(req)
@@ -141,9 +142,10 @@ func (c *Client) SendMessage(
 	return result, nil
 }
 
-func (c *Client) generationConfig(model string, temperature float64, maxTokens int) *generationCfg {
+func (c *Client) generationConfig(model string, temperature float64, maxTokens int, reasoning string) *generationCfg {
 	caps := c.caps.Resolve(model)
-	if temperature == 0 && maxTokens == 0 && caps.ThinkingLevel == "" {
+	thinking := caps.resolveThinkingLevel(reasoning)
+	if temperature == 0 && maxTokens == 0 && thinking == "" {
 		return nil
 	}
 	cfg := &generationCfg{}
@@ -155,8 +157,8 @@ func (c *Client) generationConfig(model string, temperature float64, maxTokens i
 		m := maxTokens
 		cfg.MaxOutputTokens = &m
 	}
-	if caps.ThinkingLevel != "" {
-		cfg.ThinkingConfig = &thinkingConfig{ThinkingLevel: caps.ThinkingLevel}
+	if thinking != "" {
+		cfg.ThinkingConfig = &thinkingConfig{ThinkingLevel: thinking}
 	}
 	return cfg
 }

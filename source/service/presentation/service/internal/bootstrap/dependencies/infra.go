@@ -53,8 +53,14 @@ type InfraDeps struct {
 	EnvironmentProxy   interface {
 		Wrap(http.Handler) http.Handler
 	}
-	StorageReaper      *storagereaper.Reaper
-	LLMUsageReaper     *llmusagereaper.Reaper
+	StorageReaper  *storagereaper.Reaper
+	LLMUsageReaper *llmusagereaper.Reaper
+	// LLMExchangeTracer and LLMExchangeReaper are nil unless the deployment
+	// turned exchange tracing on. They travel together on purpose: a store
+	// without its sweep is not the ephemeral store the port promises.
+	LLMExchangeTracer  output.LLMExchangeRecorder
+	LLMExchangeReader  output.LLMExchangeReader
+	LLMExchangeReaper  interface{ Run(context.Context) }
 	JobQueue           output.JobQueue
 	LLMRegistry        *llmregistry.Registry
 	LLMPricing         output.LLMPricingCatalog

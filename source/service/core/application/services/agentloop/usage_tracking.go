@@ -75,84 +75,81 @@ func (t *usageTrackedLoop) Run(ctx context.Context, in RunInput) (RunResult, err
 	if orig == nil {
 		orig = &RunEvents{}
 	}
-	in.Events = &RunEvents{
-		OnConversationAppend: orig.OnConversationAppend,
-		OnContentDelta:       orig.OnContentDelta,
-		OnToolCallAnnounced:  orig.OnToolCallAnnounced,
-		OnToolCall:           orig.OnToolCall,
-		OnToolResult:         orig.OnToolResult,
-		PullInboundMessages:  orig.PullInboundMessages,
-		OnTurn: func(c context.Context, ev TurnEvent) {
-			messageModel := attr.Model
-			msg := llmusage.Message{
-				OrganizationID: attr.OrganizationID,
-				Iteration:      ev.Iteration,
-				Model:          attr.Model,
-				CurrencyCode:   attr.CurrencyCode,
-				PricingStatus:  llmusage.PricingStatusUnpriced,
-				PricingError:   llmusage.PricingErrorCatalogMiss,
+	// Copied whole, then OnTurn overridden. Enumerating the forwarded fields is
+	// how this decorator silently dropped OnLLMExchange the day that callback
+	// was added: a field not listed here never reaches the engine, and nothing
+	// fails — the feature behind it just does not happen.
+	cloned := *orig
+	cloned.OnTurn = func(c context.Context, ev TurnEvent) {
+		messageModel := attr.Model
+		msg := llmusage.Message{
+			OrganizationID: attr.OrganizationID,
+			Iteration:      ev.Iteration,
+			Model:          attr.Model,
+			CurrencyCode:   attr.CurrencyCode,
+			PricingStatus:  llmusage.PricingStatusUnpriced,
+			PricingError:   llmusage.PricingErrorCatalogMiss,
+		}
+		if ev.Err != nil {
+			msg.Error = llmusage.MessageErrorFailed
+		}
+		if ev.Response != nil {
+			u := ev.Response.Usage
+			if u.Model != "" {
+				messageModel = u.Model
+				msg.Model = u.Model
 			}
-			if ev.Err != nil {
-				msg.Error = llmusage.MessageErrorFailed
-			}
-			if ev.Response != nil {
-				u := ev.Response.Usage
-				if u.Model != "" {
-					messageModel = u.Model
-					msg.Model = u.Model
-				}
-				msg.PromptTokens = u.PromptTokens
-				msg.CompletionTokens = u.CompletionTokens
-				msg.TotalTokens = u.TotalTokens
-				msg.CacheReadTokens = u.CacheReadTokens
-				msg.CacheCreationTokens = u.CacheCreationTokens
-				if t.pricing != nil {
-					quote, pricingErr := t.pricing.QuoteLLMUsage(appvars.PriceInput{
-						Model: messageModel, At: time.Now().UTC(),
-						PromptTokens: u.PromptTokens, CompletionTokens: u.CompletionTokens,
-						CacheReadTokens: u.CacheReadTokens, CacheCreationTokens: u.CacheCreationTokens,
-					})
-					if pricingErr == nil {
-						pricedAt := quote.PricedAt
-						msg.ModelPricingID = quote.ModelPricingID
-						msg.ConversionID = quote.ConversionID
-						msg.USDCreditID = quote.USDCreditID
-						msg.CostScaled = quote.CostScaled
-						msg.CostScaleFactor = quote.CostScaleFactor
-						msg.CreditsScaled = quote.CreditsScaled
-						msg.CreditsScaleFactor = quote.CreditsScaleFactor
-						msg.CurrencyCode = quote.CurrencyCode
-						msg.PricedAt = &pricedAt
-						msg.PricingStatus = llmusage.PricingStatusPriced
-						msg.PricingError = ""
-						attr.CurrencyCode = quote.CurrencyCode
-						pricedMessages++
-					} else if errors.Is(pricingErr, appvars.ErrCatalogAmbiguous) {
-						msg.PricingError = llmusage.PricingErrorAmbiguous
-					}
-				}
-				msg.FinishReason = string(ev.Response.FinishReason)
-				promptTokens += u.PromptTokens
-				completionTokens += u.CompletionTokens
-				cacheRead += u.CacheReadTokens
-				cacheCreate += u.CacheCreationTokens
-				costParts = append(costParts, llmusage.Money{Scaled: msg.CostScaled, Factor: msg.CostScaleFactor})
-				creditParts = append(creditParts, llmusage.Money{Scaled: msg.CreditsScaled, Factor: msg.CreditsScaleFactor})
-			}
-			msg.TurnID = turnID
-			msgs = append(msgs, msg)
-			if turnID != "" {
-				if recErr := t.repo.RecordMessage(meterCtx, msg); recErr != nil {
-					t.logger.Log(domainlog.NewError("agentloop: llm usage record message failed",
-						domainlog.Fields("turn_id", turnID, "iteration", msg.Iteration, "err", recErr.Error())))
+			msg.PromptTokens = u.PromptTokens
+			msg.CompletionTokens = u.CompletionTokens
+			msg.TotalTokens = u.TotalTokens
+			msg.CacheReadTokens = u.CacheReadTokens
+			msg.CacheCreationTokens = u.CacheCreationTokens
+			if t.pricing != nil {
+				quote, pricingErr := t.pricing.QuoteLLMUsage(appvars.PriceInput{
+					Model: messageModel, At: time.Now().UTC(),
+					PromptTokens: u.PromptTokens, CompletionTokens: u.CompletionTokens,
+					CacheReadTokens: u.CacheReadTokens, CacheCreationTokens: u.CacheCreationTokens,
+				})
+				if pricingErr == nil {
+					pricedAt := quote.PricedAt
+					msg.ModelPricingID = quote.ModelPricingID
+					msg.ConversionID = quote.ConversionID
+					msg.USDCreditID = quote.USDCreditID
+					msg.CostScaled = quote.CostScaled
+					msg.CostScaleFactor = quote.CostScaleFactor
+					msg.CreditsScaled = quote.CreditsScaled
+					msg.CreditsScaleFactor = quote.CreditsScaleFactor
+					msg.CurrencyCode = quote.CurrencyCode
+					msg.PricedAt = &pricedAt
+					msg.PricingStatus = llmusage.PricingStatusPriced
+					msg.PricingError = ""
+					attr.CurrencyCode = quote.CurrencyCode
+					pricedMessages++
+				} else if errors.Is(pricingErr, appvars.ErrCatalogAmbiguous) {
+					msg.PricingError = llmusage.PricingErrorAmbiguous
 				}
 			}
-			if orig.OnTurn != nil {
-				orig.OnTurn(c, ev)
+			msg.FinishReason = string(ev.Response.FinishReason)
+			promptTokens += u.PromptTokens
+			completionTokens += u.CompletionTokens
+			cacheRead += u.CacheReadTokens
+			cacheCreate += u.CacheCreationTokens
+			costParts = append(costParts, llmusage.Money{Scaled: msg.CostScaled, Factor: msg.CostScaleFactor})
+			creditParts = append(creditParts, llmusage.Money{Scaled: msg.CreditsScaled, Factor: msg.CreditsScaleFactor})
+		}
+		msg.TurnID = turnID
+		msgs = append(msgs, msg)
+		if turnID != "" {
+			if recErr := t.repo.RecordMessage(meterCtx, msg); recErr != nil {
+				t.logger.Log(domainlog.NewError("agentloop: llm usage record message failed",
+					domainlog.Fields("turn_id", turnID, "iteration", msg.Iteration, "err", recErr.Error())))
 			}
-		},
-		OnFinished: orig.OnFinished,
+		}
+		if orig.OnTurn != nil {
+			orig.OnTurn(c, ev)
+		}
 	}
+	in.Events = &cloned
 
 	result, runErr := t.inner.Run(ctx, in)
 	attr.Model = resolvedModel(attr.Model, result.Model)

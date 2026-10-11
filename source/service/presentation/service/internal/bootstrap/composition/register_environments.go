@@ -161,7 +161,7 @@ func registerEnvironmentUseCases(app *App, deps RegisterDeps, org func(di.Resolv
 				MaxTokens:     maxTok,
 				MaxIterations: maxIter,
 				MaxWallClock:  wall,
-			}, deps.Logger, di.MustGet[output.LLMUsageRepository](r), deps.PricingCatalog)
+			}, deps.Logger, di.MustGet[output.LLMUsageRepository](r), deps.PricingCatalog, deps.LLMExchangeTracer)
 			uc = uc.WithResolve(loop, deps.LLMRegistry.StrictRoutingClient(), "", maxIter, maxTok, wall)
 		}
 		return uc, nil

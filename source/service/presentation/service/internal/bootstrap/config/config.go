@@ -21,6 +21,7 @@ type Config struct {
 	SupabaseIntegrations SupabaseIntegrationsConfig
 	Billing              BillingConfig
 	Appvars              AppvarsConfig
+	Tracing              TracingConfig
 }
 
 // LoadBoot reads only the database locator needed to fetch the appvars
@@ -71,6 +72,10 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	tracing, err := loadTracing()
+	if err != nil {
+		return Config{}, err
+	}
 	return Config{
 		Application:          app,
 		Auth:                 loadAuth(),
@@ -90,5 +95,6 @@ func Load() (Config, error) {
 		SupabaseIntegrations: loadSupabaseIntegrations(),
 		Billing:              billing,
 		Appvars:              loadAppvars(),
+		Tracing:              tracing,
 	}, nil
 }

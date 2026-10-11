@@ -61,6 +61,7 @@ import (
 	getconversation "naokiagents/service/core/application/usecases/chat/resources/conversations/get"
 	listconversations "naokiagents/service/core/application/usecases/chat/resources/conversations/list"
 	updateconversation "naokiagents/service/core/application/usecases/chat/resources/conversations/update"
+	listexchanges "naokiagents/service/core/application/usecases/chat/resources/exchanges/list"
 	getchatmessage "naokiagents/service/core/application/usecases/chat/resources/messages/get"
 	listchatmessages "naokiagents/service/core/application/usecases/chat/resources/messages/list"
 	acceptinvite "naokiagents/service/core/application/usecases/organizations/capabilities/invites/accept"
@@ -194,6 +195,13 @@ import (
 	"naokiagents/services/ecosystem"
 )
 
+// conversationCompactionBytes is the point where the loop starts eliding the
+// bodies of old tool results. Without it the whole conversation is resent on
+// every iteration and each turn is slower than the last; compaction keeps the
+// 8 most recent results and anything pinned, so nothing the agent still needs
+// is lost. Matches the ticket-execution worker.
+const conversationCompactionBytes = 200_000
+
 // PlatformRepos holds platform-scoped singleton repositories shared across org scopes.
 type PlatformRepos struct {
 	Account             output.AccountRepository
@@ -278,6 +286,13 @@ type RegisterDeps struct {
 	LLMRegistry    *llmregistry.Registry
 	PricingCatalog output.LLMPricingCatalog
 	Parser         yamlparser.Parser
+
+	// LLMExchangeTracer is the exchange trace store, nil unless the deployment
+	// turned tracing on. Nil is the whole gate: see newTrackedAgentLoop.
+	LLMExchangeTracer output.LLMExchangeRecorder
+	// LLMExchangeReader is available with the trace store and gates the operator
+	// read surface when tracing is enabled.
+	LLMExchangeReader output.LLMExchangeReader
 
 	JobsEnabled bool
 
@@ -1328,6 +1343,11 @@ func registerChatUseCases(app *App, deps RegisterDeps) {
 	AddScoped(app, func(r di.Resolver) (*getchatmessage.UseCase, error) {
 		return getchatmessage.NewUseCase(di.MustGet[output.ChatRepository](r)), nil
 	})
+	if deps.LLMExchangeReader != nil {
+		AddScoped(app, func(di.Resolver) (*listexchanges.UseCase, error) {
+			return listexchanges.NewUseCase(deps.LLMExchangeReader), nil
+		})
+	}
 
 	AddScoped(app, func(r di.Resolver) (interfaces.AssistantPlanService, error) {
 		return assistantplan.NewService(
@@ -1353,9 +1373,10 @@ func registerChatUseCases(app *App, deps RegisterDeps) {
 		return sendchatmessage.NewUseCase(
 			di.MustGet[output.ChatRepository](r),
 			newTrackedAgentLoop(agentloophatsu.Config{
-				MaxIterations: deps.Chat.MaxIterations,
-				MaxWallClock:  wallClock,
-			}, deps.Logger, di.MustGet[output.LLMUsageRepository](r), deps.PricingCatalog),
+				MaxIterations:            deps.Chat.MaxIterations,
+				MaxWallClock:             wallClock,
+				CompactionThresholdBytes: conversationCompactionBytes,
+			}, deps.Logger, di.MustGet[output.LLMUsageRepository](r), deps.PricingCatalog, deps.LLMExchangeTracer),
 			deps.LLMRegistry.StrictRoutingClient(),
 			di.MustGet[interfaces.AssistantReadsService](r),
 			di.MustGet[interfaces.AssistantWritesService](r),
@@ -1402,9 +1423,10 @@ func registerSessionUseCases(app *App, deps RegisterDeps) {
 		persistAgent := persistagent.NewService(persistagent.Deps{
 			LLM: deps.LLMRegistry.StrictRoutingClient(),
 			Loop: newTrackedAgentLoop(agentloophatsu.Config{
-				MaxIterations: 20,
-				MaxWallClock:  persistTimeout,
-			}, deps.Logger, usage, deps.PricingCatalog),
+				MaxIterations:            20,
+				MaxWallClock:             persistTimeout,
+				CompactionThresholdBytes: conversationCompactionBytes,
+			}, deps.Logger, usage, deps.PricingCatalog, deps.LLMExchangeTracer),
 			// Optional PERSIST_AGENT_MODEL → turn model → SESSIONS DEFAULT_MODEL.
 			Model:        deps.Sessions.PersistAgentModel,
 			DefaultModel: deps.Sessions.DefaultModel,
@@ -1438,9 +1460,10 @@ func registerSessionUseCases(app *App, deps RegisterDeps) {
 			Provider:      deps.Ecosystem,
 			LLM:           deps.LLMRegistry.StrictRoutingClient(),
 			Loop: newTrackedAgentLoop(agentloophatsu.Config{
-				MaxIterations: deps.Sessions.MaxIterations,
-				MaxWallClock:  wallClock,
-			}, deps.Logger, usage, deps.PricingCatalog),
+				MaxIterations:            deps.Sessions.MaxIterations,
+				MaxWallClock:             wallClock,
+				CompactionThresholdBytes: conversationCompactionBytes,
+			}, deps.Logger, usage, deps.PricingCatalog, deps.LLMExchangeTracer),
 			NaokifileParser: deps.Parser,
 			NaokifileBuild:  naokifileBuild,
 			WebSearch:       deps.WebSearch,
@@ -1654,9 +1677,10 @@ func registerAgenticUseCases(app *App, deps RegisterDeps) {
 			Envs:        agenticEnvs,
 			Provider:    deps.Ecosystem,
 			Loop: newTrackedAgentLoop(agentloophatsu.Config{
-				MaxIterations: deps.Agentic.MaxIterations,
-				MaxWallClock:  wallClock,
-			}, deps.Logger, di.MustGet[output.LLMUsageRepository](r), deps.PricingCatalog),
+				MaxIterations:            deps.Agentic.MaxIterations,
+				MaxWallClock:             wallClock,
+				CompactionThresholdBytes: conversationCompactionBytes,
+			}, deps.Logger, di.MustGet[output.LLMUsageRepository](r), deps.PricingCatalog, deps.LLMExchangeTracer),
 		}), nil
 	})
 

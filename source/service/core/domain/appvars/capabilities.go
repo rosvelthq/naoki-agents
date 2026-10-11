@@ -101,6 +101,16 @@ func validateSamplingRange(name string, r *SamplingRange) error {
 }
 
 // ReasoningDefault returns the catalog default dial, or "" when absent.
+// ReasoningLevels are the levels the model admits, as declared by the
+// catalogue. Empty means the catalogue says nothing, which callers read as
+// "unknown", not as "none".
+func (c ModelCapabilities) ReasoningLevels() []string {
+	if c.Reasoning == nil {
+		return nil
+	}
+	return c.Reasoning.Levels
+}
+
 func (c ModelCapabilities) ReasoningDefault() string {
 	if c.Reasoning == nil {
 		return ""

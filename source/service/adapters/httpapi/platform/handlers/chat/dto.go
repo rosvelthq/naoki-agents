@@ -48,3 +48,30 @@ type messageDTO struct {
 type listMessagesResponse struct {
 	Messages []messageDTO `json:"messages"`
 }
+
+type exchangeDTO struct {
+	ThreadID         string    `json:"threadId"`
+	TurnID           string    `json:"turnId"`
+	Iteration        int       `json:"iteration"`
+	RequestedModel   string    `json:"requestedModel"`
+	ServedModel      string    `json:"servedModel"`
+	ReasoningLevel   string    `json:"reasoningLevel"`
+	SystemPrompt     string    `json:"systemPrompt"`
+	ToolNames        []string  `json:"toolNames"`
+	MessageCount     int       `json:"messageCount"`
+	RequestBytes     int       `json:"requestBytes"`
+	Content          string    `json:"content"`
+	ReasoningContent string    `json:"reasoningContent"`
+	FinishReason     string    `json:"finishReason"`
+	ToolCallNames    []string  `json:"toolCallNames"`
+	PromptTokens     int       `json:"promptTokens"`
+	CompletionTokens int       `json:"completionTokens"`
+	TotalTokens      int       `json:"totalTokens"`
+	LLMElapsedMS     int64     `json:"llmElapsedMs"`
+	Error            string    `json:"error"`
+	StartedAt        time.Time `json:"startedAt"`
+}
+
+type listExchangesResponse struct {
+	Exchanges []exchangeDTO `json:"exchanges"`
+}

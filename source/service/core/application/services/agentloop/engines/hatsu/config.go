@@ -16,6 +16,12 @@ type Config struct {
 	StallThreshold      int
 	NoProgressThreshold int
 
+	// ReasoningLevel is the per-surface dial handed to the provider on every
+	// send: LOW | MEDIUM | HIGH, empty keeps the model's catalogue default.
+	// It lives here because the right amount of thinking is a property of the
+	// work a surface does, not of the model it happens to use.
+	ReasoningLevel string
+
 	CompactionThresholdBytes int
 	KeepRecentToolResults    int
 	ReusablePrefix           bool

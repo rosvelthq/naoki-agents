@@ -176,8 +176,11 @@ func geminiCapsFromCatalog(pricing output.LLMPricingCatalog) geminillm.Capabilit
 		if _, err := pricing.ModelLimits(model, time.Now().UTC()); err != nil {
 			return geminillm.DefaultCapabilities.Resolve(model)
 		}
-		if level := pricing.ModelCapabilities(model, time.Now().UTC()).ReasoningDefault(); level != "" {
-			return geminillm.ModelCapabilities{ThinkingLevel: level}
+		caps := pricing.ModelCapabilities(model, time.Now().UTC())
+		if level := caps.ReasoningDefault(); level != "" {
+			// Levels travel too so a per-call override can be checked against
+			// what the model admits instead of being sent on faith.
+			return geminillm.ModelCapabilities{ThinkingLevel: level, Levels: caps.ReasoningLevels()}
 		}
 		return geminillm.ModelCapabilities{}
 	})

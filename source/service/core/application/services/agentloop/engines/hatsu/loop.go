@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"naokiagents/service/core/application/services/agentloop"
 	domainlog "naokiagents/service/core/domain/log"
@@ -89,7 +90,9 @@ func (s *loopState) runLoop(ctx context.Context) (agentloop.RunResult, error) {
 		// the UI paints speak → execute (not tools, then a late bubble).
 		s.flushUnstreamedContent(ctx, resp.Content)
 
+		toolsStarted := time.Now()
 		results := s.executeBatch(ctx, resp.ToolCalls)
+		s.toolsElapsed = time.Since(toolsStarted)
 		for i, tc := range resp.ToolCalls {
 			if tc.Name == updatePlanToolName {
 				s.latestUpdatePlanCallID = results[i].callID
@@ -164,6 +167,7 @@ func (s *loopState) callLLM(ctx context.Context) (output.LLMSendResponse, error)
 		Model:          s.cfg.Model,
 		Temperature:    s.cfg.Temperature,
 		ReusablePrefix: s.cfg.ReusablePrefix,
+		ReasoningLevel: s.cfg.ReasoningLevel,
 	}
 	s.streamedContent.Reset()
 	if s.events != nil && s.events.OnContentDelta != nil {
@@ -179,7 +183,18 @@ func (s *loopState) callLLM(ctx context.Context) (output.LLMSendResponse, error)
 			onAnnounced(ctx, id, name)
 		}
 	}
-	return s.llm.SendMessage(ctx, s.messages, toolSchemas(s.tools), opts)
+	started := time.Now()
+	resp, err := s.llm.SendMessage(ctx, s.messages, toolSchemas(s.tools), opts)
+	s.llmElapsed = time.Since(started)
+	// Emitted here, not at emitTurn, because this is the only place that still
+	// holds the request: by the time the turn is reported the conversation has
+	// already grown by the answer.
+	if err != nil {
+		s.emitExchange(ctx, started, nil, err)
+	} else {
+		s.emitExchange(ctx, started, &resp, nil)
+	}
+	return resp, err
 }
 
 // flushUnstreamedContent emits assistant text that arrived only in the final

@@ -38,13 +38,29 @@ type RunEvents struct {
 	// PullInboundMessages returns user messages to inject before the next LLM
 	// call (session steering). Called once per iteration after cancel/budget checks.
 	PullInboundMessages func(ctx context.Context) ([]output.LLMMessage, error)
+	// OnLLMExchange reports one provider call for traceability: what was asked
+	// and what came back, including the parts the thread never shows.
+	//
+	// It is separate from OnTurn, and the loop only assembles the payload when
+	// something is listening, because an exchange carries the system prompt —
+	// paying to build that on every iteration of every run, so it can be
+	// discarded, is not a cost a trace should impose on runs that are not
+	// being traced.
+	OnLLMExchange func(ctx context.Context, ex output.LLMExchange)
 }
 
 // TurnEvent is one LLM SendMessage attempt (success or failure).
+//
+// LLMElapsed and ToolsElapsed split the iteration's wall clock so a slow run
+// can be attributed instead of guessed: everything the loop spends is one of
+// the two, plus the negligible bookkeeping between them. ToolsElapsed is zero
+// on a turn that produced no tool calls.
 type TurnEvent struct {
-	Iteration int
-	Response  *output.LLMSendResponse // nil when Err != nil
-	Err       error
+	Iteration    int
+	Response     *output.LLMSendResponse // nil when Err != nil
+	Err          error
+	LLMElapsed   time.Duration
+	ToolsElapsed time.Duration
 }
 
 type ToolCallEvent struct {
@@ -122,15 +138,15 @@ type RunResult struct {
 	// CostScaled / Currency are this turn after FX (product canonical = USD).
 	// CostUSD is the same catalog-derived amount represented for ticket-execution records.
 	// Client SSE exposes credits only; cost fields stay server-side.
-	CostScaled int64
-	Currency   string
+	CostScaled         int64
+	Currency           string
 	CreditsScaled      int64
 	CreditsScaleFactor int64
 	// Plate* are cumulative totals for Usage.PlateKind/PlateID after this turn
 	// (filled by [TrackUsage] when metering is enabled).
-	UsageTurnID          string
-	PlateTokensUsed      int
-	PlateCostScaled      int64
-	PlateCurrency        string
-	PlateCreditsScaled   int64
+	UsageTurnID        string
+	PlateTokensUsed    int
+	PlateCostScaled    int64
+	PlateCurrency      string
+	PlateCreditsScaled int64
 }

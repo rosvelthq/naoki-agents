@@ -93,6 +93,11 @@ type loopState struct {
 	// we can flush final Content that never arrived as deltas before tools run.
 	streamedContent strings.Builder
 
+	// llmElapsed / toolsElapsed hold the current iteration's split so emitTurn
+	// can report where its wall clock went. Reset by iterate().
+	llmElapsed   time.Duration
+	toolsElapsed time.Duration
+
 	// latestUpdatePlanCallID pins the most recent update_plan tool result so
 	// compaction never elides the agent's active checklist.
 	latestUpdatePlanCallID string
@@ -116,7 +121,10 @@ func (s *loopState) injectInbound(ctx context.Context) error {
 	return nil
 }
 
-func (s *loopState) iterate() { s.iterations++ }
+func (s *loopState) iterate() {
+	s.iterations++
+	s.llmElapsed, s.toolsElapsed = 0, 0
+}
 
 func (s *loopState) budgetGuard() (string, bool) {
 	if s.cfg.MaxIterations > 0 && s.iterations >= s.cfg.MaxIterations {

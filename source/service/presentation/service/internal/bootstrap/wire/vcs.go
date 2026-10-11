@@ -101,10 +101,12 @@ func WireVCS(cfg config.Config, d *dependencies.Dependencies, s *state) error {
 		hostedProv, _ := vcs.ParseProviderKind(cfg.HostedVCS.Provider)
 		composition.RegisterVCSOrgUseCases(d.App, composition.VCSOrgRegisterDeps{
 			RegisterDeps: composition.RegisterDeps{
-				TxMgr:          s.txMgr,
-				JobDispatch:    d.Services.JobDispatch,
-				Broadcast:      d.Services.Broadcast,
-				PricingCatalog: d.Infra.LLMPricing,
+				TxMgr:             s.txMgr,
+				JobDispatch:       d.Services.JobDispatch,
+				Broadcast:         d.Services.Broadcast,
+				PricingCatalog:    d.Infra.LLMPricing,
+				LLMExchangeTracer: d.Infra.LLMExchangeTracer,
+				LLMExchangeReader: d.Infra.LLMExchangeReader,
 				Platform: composition.PlatformRepos{
 					Naokifile:       r.Naokifile,
 					VCSInstallation: r.VCSInstallation,

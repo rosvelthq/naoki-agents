@@ -25,6 +25,7 @@ import (
 	billingsubrepo "naokiagents/service/adapters/repositories/billingsubscriptionrepository/postgresql"
 	bucketrepo "naokiagents/service/adapters/repositories/bucketrepository/postgresql"
 	environmentrepo "naokiagents/service/adapters/repositories/environmentrepository/postgresql"
+	llmexchangerepo "naokiagents/service/adapters/repositories/llmexchangerepository/postgresql"
 	llmusagerepo "naokiagents/service/adapters/repositories/llmusagerepository/postgresql"
 	mcpserverrepo "naokiagents/service/adapters/repositories/mcpserverrepository/postgresql"
 	naokifilevirtualsrepo "naokiagents/service/adapters/repositories/naokifilerepository/postgresql"
@@ -51,6 +52,7 @@ import (
 	ghvcs "naokiagents/service/adapters/vcsprovider/github"
 	webfetch "naokiagents/service/adapters/webfetch/readability"
 	websearch "naokiagents/service/adapters/websearch/tavily"
+	llmexchangereaper "naokiagents/service/adapters/workers/llmexchangereaper"
 	llmusagereaper "naokiagents/service/adapters/workers/llmusagereaper"
 	storagereaper "naokiagents/service/adapters/workers/storagereaper"
 	"naokiagents/service/core/application/interfaces"
@@ -88,6 +90,7 @@ import (
 	renameintegration "naokiagents/service/core/application/usecases/projects/resources/integrationresources/rename"
 	unlinkintegration "naokiagents/service/core/application/usecases/projects/resources/integrationresources/unlink"
 	listprojectroles "naokiagents/service/core/application/usecases/projects/resources/roles/list"
+	domainlog "naokiagents/service/core/domain/log"
 	"naokiagents/service/core/ports/output"
 	"naokiagents/service/infrastructure/postgresql"
 	"naokiagents/service/presentation/service/internal/bootstrap/composition"
@@ -169,6 +172,20 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 	}
 	pg := postgresql.New(db)
 	d.Infra.LLMUsageReaper = llmusagereaper.NewReaper(llmusagerepo.NewRepository(pg), llmusagereaper.Config{}, logger)
+
+	// LLM exchange traces: off unless the deployment asked for them. The store
+	// and its retention sweep are built together — a trace store whose expired
+	// rows are never deleted is not ephemeral, it only reads that way.
+	if cfg.Tracing.LLMExchanges {
+		exchanges := llmexchangerepo.NewRepository(pg, cfg.Tracing.LLMExchangeRetention)
+		d.Infra.LLMExchangeTracer = exchanges
+		d.Infra.LLMExchangeReader = exchanges
+		d.Infra.LLMExchangeReaper = llmexchangereaper.NewReaper(exchanges,
+			llmexchangereaper.Config{Interval: cfg.Tracing.LLMExchangeSweepInterval}, logger)
+		logger.Log(domainlog.NewInfo("llm exchange tracing enabled",
+			domainlog.Fields("retention", cfg.Tracing.LLMExchangeRetention,
+				"sweep_interval", cfg.Tracing.LLMExchangeSweepInterval)))
+	}
 	d.Infra.EnvironmentRoutingReader = environmentrepo.NewRoutingReader(pg)
 	txMgr := pgtx.NewTxManager(pg)
 
@@ -397,6 +414,8 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 		AccountAvatarPointer:           accountAvatarPtr,
 		LLMRegistry:                    d.Infra.LLMRegistry,
 		PricingCatalog:                 d.Infra.LLMPricing,
+		LLMExchangeTracer:              d.Infra.LLMExchangeTracer,
+		LLMExchangeReader:              d.Infra.LLMExchangeReader,
 		Parser:                         parser,
 		JobsEnabled:                    cfg.Jobs.Enabled,
 		ProjectSecretKey:               cfg.Secrets.ProjectKey,

@@ -551,3 +551,83 @@ func TestTrackUsage_FinalizeFailureDoesNotFailLoop(t *testing.T) {
 		t.Fatalf("crash-durable live row missing after finalize fail: %+v", repo.live)
 	}
 }
+
+// TrackUsage forwards RunEvents by copying the struct, not by listing the
+// fields it knows about. The difference is invisible until someone adds a
+// callback: an enumerating decorator keeps compiling and quietly drops it.
+// OnLLMExchange is the one that already happened; this pins it, and pins the
+// property the composition root relies on to nest the two decorators either
+// way round.
+func TestTrackUsageForwardsEveryEvent(t *testing.T) {
+	t.Parallel()
+
+	calls := map[string]int{}
+	events := &agentloop.RunEvents{
+		OnConversationAppend: func(context.Context, output.LLMMessage) error {
+			calls["append"]++
+			return nil
+		},
+		OnContentDelta:      func(context.Context, string) { calls["delta"]++ },
+		OnToolCallAnnounced: func(context.Context, string, string) { calls["announced"]++ },
+		OnToolCall:          func(context.Context, agentloop.ToolCallEvent) { calls["call"]++ },
+		OnToolResult:        func(context.Context, agentloop.ToolResultEvent) { calls["result"]++ },
+		OnLLMExchange:       func(context.Context, output.LLMExchange) { calls["exchange"]++ },
+		OnFinished:          func(context.Context, agentloop.RunResult) { calls["finished"]++ },
+		PullInboundMessages: func(context.Context) ([]output.LLMMessage, error) {
+			calls["pull"]++
+			return nil, nil
+		},
+		OnTurn: func(context.Context, agentloop.TurnEvent) { calls["turn"]++ },
+	}
+
+	loop := agentloop.TrackUsage(everyEventLoop{}, &fakeUsageRepo{}, nil, nil)
+	if _, err := loop.Run(context.Background(), agentloop.RunInput{Events: events}); err != nil {
+		t.Fatalf("run: %v", err)
+	}
+
+	for _, name := range []string{
+		"append", "delta", "announced", "call", "result", "exchange", "finished", "pull", "turn",
+	} {
+		if calls[name] == 0 {
+			t.Errorf("%s was not forwarded through TrackUsage", name)
+		}
+	}
+}
+
+// everyEventLoop fires every callback once so a dropped field shows up.
+type everyEventLoop struct{}
+
+func (everyEventLoop) Run(ctx context.Context, in agentloop.RunInput) (agentloop.RunResult, error) {
+	e := in.Events
+	if e == nil {
+		return agentloop.RunResult{}, nil
+	}
+	if e.OnConversationAppend != nil {
+		_ = e.OnConversationAppend(ctx, output.LLMMessage{})
+	}
+	if e.OnContentDelta != nil {
+		e.OnContentDelta(ctx, "d")
+	}
+	if e.OnToolCallAnnounced != nil {
+		e.OnToolCallAnnounced(ctx, "id", "name")
+	}
+	if e.OnToolCall != nil {
+		e.OnToolCall(ctx, agentloop.ToolCallEvent{})
+	}
+	if e.OnToolResult != nil {
+		e.OnToolResult(ctx, agentloop.ToolResultEvent{})
+	}
+	if e.OnLLMExchange != nil {
+		e.OnLLMExchange(ctx, output.LLMExchange{Iteration: 1})
+	}
+	if e.PullInboundMessages != nil {
+		_, _ = e.PullInboundMessages(ctx)
+	}
+	if e.OnTurn != nil {
+		e.OnTurn(ctx, agentloop.TurnEvent{Iteration: 1})
+	}
+	if e.OnFinished != nil {
+		e.OnFinished(ctx, agentloop.RunResult{})
+	}
+	return agentloop.RunResult{}, nil
+}

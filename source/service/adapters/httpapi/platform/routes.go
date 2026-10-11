@@ -450,6 +450,8 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 				requirePerm("chat", "use")(chatH.ListMessages))
 			orgProtected.HandleFunc("GET "+prefix+"/{id}/messages/{mid}",
 				requirePerm("chat", "use")(chatH.GetMessage))
+			orgProtected.HandleFunc("GET "+prefix+"/{id}/exchanges",
+				requirePerm("llm_trace", "read")(chatH.ListExchanges))
 			orgProtected.HandleFunc("POST "+prefix+"/{id}/messages",
 				requirePerm("chat", "use")(chatH.SendMessage))
 		}

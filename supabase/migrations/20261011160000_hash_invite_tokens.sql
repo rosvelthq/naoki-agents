@@ -6,7 +6,7 @@
 ALTER TABLE invite_tokens ADD COLUMN "token_hash" TEXT NULL;
 
 UPDATE invite_tokens
-SET "token_hash" = encode(digest("token", 'sha256'), 'hex')
+SET "token_hash" = encode(extensions.digest("token", 'sha256'), 'hex')
 WHERE "token" IS NOT NULL;
 
 ALTER TABLE invite_tokens ADD CONSTRAINT invite_tokens_token_hash_key UNIQUE ("token_hash");

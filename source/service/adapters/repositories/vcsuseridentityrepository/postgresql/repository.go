@@ -15,12 +15,19 @@ import (
 
 var _ output.VCSUserIdentityRepository = (*Repository)(nil)
 
+// errNoKey refuses to store or read tokens without the vault key rather than
+// fall back to plaintext.
+var errNoKey = errors.New("vcs user identity: INTERNAL__SECRETS__PROJECT__KEY is not configured")
+
 type Repository struct {
 	pg *postgresql.Client
+	// key is the pgp_sym_encrypt symmetric key for access tokens (the same
+	// INTERNAL__SECRETS__PROJECT__KEY that guards the project vault).
+	key string
 }
 
-func NewRepository(pg *postgresql.Client) *Repository {
-	return &Repository{pg: pg}
+func NewRepository(pg *postgresql.Client, key string) *Repository {
+	return &Repository{pg: pg, key: key}
 }
 
 // Upsert inserts or refreshes the identity keyed by (account_id, provider).
@@ -29,6 +36,9 @@ func NewRepository(pg *postgresql.Client) *Repository {
 func (r *Repository) Upsert(ctx context.Context, ident vcs.UserIdentity) (string, error) {
 	if ident.AccountID == "" || ident.Provider == "" || ident.AccessToken == "" {
 		return "", errors.New("account_id, provider and access_token are required")
+	}
+	if r.key == "" {
+		return "", errNoKey
 	}
 	var expires sql.NullTime
 	if ident.TokenExpiresAt != nil {
@@ -39,18 +49,19 @@ func (r *Repository) Upsert(ctx context.Context, ident vcs.UserIdentity) (string
 	var id string
 	err := r.pg.Conn(ctx).QueryRowContext(ctx,
 		`INSERT INTO vcs_identities
-		    (account_id, provider, account_rid, login, access_token, scopes, token_expires_at, created_at, updated_at)
-		 VALUES ($1, $2, $3, $4, $5, $6, $7, now(), now())
+		    (account_id, provider, account_rid, login, access_token_cipher, scopes, token_expires_at, created_at, updated_at)
+		 VALUES ($1, $2, $3, $4, pgp_sym_encrypt($5, $8), $6, $7, now(), now())
 		 ON CONFLICT (account_id, provider) DO UPDATE SET
 		    account_rid      = EXCLUDED.account_rid,
 		    login            = EXCLUDED.login,
-		    access_token     = EXCLUDED.access_token,
+		    access_token     = NULL,
+		    access_token_cipher = EXCLUDED.access_token_cipher,
 		    scopes           = EXCLUDED.scopes,
 		    token_expires_at = EXCLUDED.token_expires_at,
 		    updated_at       = now()
 		 RETURNING id`,
 		ident.AccountID, string(ident.Provider), ident.AccountRID, ident.Login,
-		ident.AccessToken, scopes, expires,
+		ident.AccessToken, scopes, expires, r.key,
 	).Scan(&id)
 	if err != nil {
 		return "", fmt.Errorf("upsert vcs user identity: %w", err)
@@ -59,6 +70,9 @@ func (r *Repository) Upsert(ctx context.Context, ident vcs.UserIdentity) (string
 }
 
 func (r *Repository) GetByAccount(ctx context.Context, accountID string, provider vcs.ProviderKind) (*vcs.UserIdentity, error) {
+	if r.key == "" {
+		return nil, errNoKey
+	}
 	var (
 		ident     vcs.UserIdentity
 		prov      string
@@ -68,9 +82,11 @@ func (r *Repository) GetByAccount(ctx context.Context, accountID string, provide
 		updatedAt time.Time
 	)
 	err := r.pg.Conn(ctx).QueryRowContext(ctx,
-		`SELECT id, account_id, provider, account_rid, login, access_token, scopes, token_expires_at, created_at, updated_at
+		`SELECT id, account_id, provider, account_rid, login,
+		        COALESCE(pgp_sym_decrypt(access_token_cipher, $3), access_token),
+		        scopes, token_expires_at, created_at, updated_at
 		 FROM vcs_identities WHERE account_id = $1 AND provider = $2`,
-		accountID, string(provider),
+		accountID, string(provider), r.key,
 	).Scan(
 		&ident.ID, &ident.AccountID, &prov, &ident.AccountRID, &ident.Login,
 		&ident.AccessToken, &scopes, &expires, &createdAt, &updatedAt,
@@ -92,6 +108,23 @@ func (r *Repository) GetByAccount(ctx context.Context, accountID string, provide
 		ident.Scopes = strings.Split(scopes, ",")
 	}
 	return &ident, nil
+}
+
+// EncryptPlaintextTokens moves tokens written before encryption into
+// ciphertext. Idempotent; returns how many rows it rewrote.
+func (r *Repository) EncryptPlaintextTokens(ctx context.Context) (int64, error) {
+	if r.key == "" {
+		return 0, errNoKey
+	}
+	res, err := r.pg.Conn(ctx).ExecContext(ctx,
+		`UPDATE vcs_identities
+		 SET access_token_cipher = pgp_sym_encrypt(access_token, $1), access_token = NULL
+		 WHERE access_token IS NOT NULL`, r.key,
+	)
+	if err != nil {
+		return 0, fmt.Errorf("encrypt plaintext vcs tokens: %w", err)
+	}
+	return res.RowsAffected()
 }
 
 func (r *Repository) Delete(ctx context.Context, id string) error {

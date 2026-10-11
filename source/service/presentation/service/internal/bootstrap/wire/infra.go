@@ -189,7 +189,15 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 	d.Services.Broadcast = broadcastsvc.New(d.Infra.BroadcastPublisher)
 	r.VCSInstallation = installrepo.NewRepository(pg)
 	r.VCSLinkLookup = linkrepo.NewPlatformLookup(pg)
-	r.VCSUserIdentity = identityrepo.NewRepository(pg)
+	identities := identityrepo.NewRepository(pg, cfg.Secrets.ProjectKey)
+	r.VCSUserIdentity = identities
+	if cfg.Secrets.ProjectKey != "" {
+		if n, err := identities.EncryptPlaintextTokens(context.Background()); err != nil {
+			fmt.Fprintf(os.Stderr, "encrypt plaintext vcs tokens on boot: %v\n", err)
+		} else if n > 0 {
+			fmt.Printf("encrypted %d plaintext vcs access token(s) on boot\n", n)
+		}
+	}
 	r.VCSRepository = reporepo.NewRepository(pg)
 	r.RepoImageBuild = repoimgrepo.NewRepository(pg)
 	r.Naokifile = naokifilevirtualsrepo.NewRepository(pg)

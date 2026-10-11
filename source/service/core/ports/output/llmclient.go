@@ -4,6 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+)
+
+const (
+	CredentialSourcePlatform = "platform"
+	CredentialSourceOrg      = "org"
 )
 
 // LLMClient is the output port for language-model providers. Single-turn
@@ -136,12 +142,26 @@ type LLMTokenUsage struct {
 	TotalTokens         int
 	CacheReadTokens     int
 	CacheCreationTokens int
+	CredentialSource    string
 }
+
+type ErrBYOKCredentialFailed struct {
+	Provider string
+	Label    string
+	Err      error
+}
+
+func (e *ErrBYOKCredentialFailed) Error() string {
+	return "organization " + e.Provider + " credential \"" + e.Label + "\" was rejected"
+}
+
+func (e *ErrBYOKCredentialFailed) Unwrap() error { return e.Err }
 
 // Sentinel errors for SendMessage implementations and strict model routing.
 var (
 	ErrLLMTransient             = errors.New("llm: transient provider error")
 	ErrLLMPermanent             = errors.New("llm: permanent provider error")
+	ErrLLMUnauthorized          = fmt.Errorf("%w: credential rejected", ErrLLMPermanent)
 	ErrLLMContextTooLong        = errors.New("llm: context too long")
 	ErrLLMRefusal               = errors.New("llm: refused by provider")
 	ErrLLMUnknownProvider       = errors.New("llm: unknown model provider")

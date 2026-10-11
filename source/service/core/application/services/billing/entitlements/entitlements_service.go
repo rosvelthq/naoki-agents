@@ -21,6 +21,7 @@ type Service struct {
 	tickets         output.TicketRepository
 	threads         output.ThreadRepository
 	mcp             output.MCPServerRepository
+	credentials     output.LLMOrgCredentialRepository
 }
 
 type disabledService struct{}
@@ -40,6 +41,7 @@ func NewService(
 	tickets output.TicketRepository,
 	threads output.ThreadRepository,
 	mcp output.MCPServerRepository,
+	credentials output.LLMOrgCredentialRepository,
 ) interfaces.EntitlementsService {
 	if !enabled {
 		return &disabledService{}
@@ -74,6 +76,9 @@ func NewService(
 	if mcp == nil {
 		panic("entitlements: mcp server repository is required")
 	}
+	if credentials == nil {
+		panic("entitlements: LLM credential repository is required")
+	}
 	return &Service{
 		enabled:         true,
 		defaultPlanCode: defaultPlanCode,
@@ -86,12 +91,13 @@ func NewService(
 		tickets:         tickets,
 		threads:         threads,
 		mcp:             mcp,
+		credentials:     credentials,
 	}
 }
 
 func (s *disabledService) Snapshot(context.Context, string) (interfaces.EntitlementsSnapshot, error) {
 	unlimited := billing.Unlimited()
-	values := make(map[billing.Feature]interfaces.EntitlementValue, 6)
+	values := make(map[billing.Feature]interfaces.EntitlementValue, len(billing.AllFeatures()))
 	for _, f := range billing.AllFeatures() {
 		values[f] = interfaces.EntitlementValue{Limit: unlimited}
 	}
@@ -103,7 +109,7 @@ func (s *disabledService) Snapshot(context.Context, string) (interfaces.Entitlem
 			Name:        "Disabled",
 			Limits: billing.Limits{
 				Seats: unlimited, Projects: unlimited, Repositories: unlimited,
-				Tickets: unlimited, ThreadsPerTicket: unlimited, MCPServers: unlimited,
+				Tickets: unlimited, ThreadsPerTicket: unlimited, MCPServers: unlimited, CustomLLMKeys: unlimited,
 			},
 			Active: true,
 		},
@@ -156,6 +162,8 @@ func (s *Service) count(ctx context.Context, organizationID string, feature bill
 		return s.threads.CountNonSystemByTicket(ctx, organizationID, subjectID)
 	case billing.FeatureMCPServers:
 		return s.mcp.CountByOrganization(ctx, organizationID)
+	case billing.FeatureCustomLLMKeys:
+		return s.credentials.CountByOrganization(ctx, organizationID)
 	default:
 		return 0, fmt.Errorf("%w: unknown feature %q", billing.ErrInvalidEntitlement, feature)
 	}

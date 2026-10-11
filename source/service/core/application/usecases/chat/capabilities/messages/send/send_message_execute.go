@@ -38,7 +38,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if strings.TrimSpace(cmd.Content) == "" && len(cmd.AttachmentIDs) == 0 {
 		return Response{}, fmt.Errorf("%w: content required", chat.ErrInvalid)
 	}
-	if err := checkWithinQuota(ctx, u.entitlements); err != nil {
+	if err := checkWithinQuota(ctx, u.entitlements, u.llm, model); err != nil {
 		return Response{}, err
 	}
 	conv, err := u.chats.GetConversation(ctx, cmd.ConversationID)
@@ -471,13 +471,22 @@ func newLeaseID() (string, error) {
 	return hex.EncodeToString(b[:]), nil
 }
 
-func checkWithinQuota(ctx context.Context, entitlements interfaces.EntitlementsService) error {
+func checkWithinQuota(ctx context.Context, entitlements interfaces.EntitlementsService, llm output.LLMClient, model string) error {
 	if entitlements == nil {
 		return nil
 	}
 	orgID := input.OrganizationIDFromContext(ctx)
 	if orgID == "" {
 		return nil
+	}
+	if router, ok := llm.(output.OrgLLMCredentialRouter); ok {
+		usesOrg, err := router.UsesOrgCredential(ctx, model)
+		if err != nil {
+			return err
+		}
+		if usesOrg {
+			return nil
+		}
 	}
 	return entitlements.CheckWithinQuota(ctx, orgID)
 }

@@ -12,6 +12,7 @@ import (
 	orgcommand "naokiagents/service/core/application/errors/orgcommand"
 	publishticket "naokiagents/service/core/application/usecases/tickets/capabilities/publishticket"
 	dominvite "naokiagents/service/core/domain/invite"
+	"naokiagents/service/core/domain/llmcredential"
 	domorganization "naokiagents/service/core/domain/organization"
 	domproject "naokiagents/service/core/domain/project"
 	domticket "naokiagents/service/core/domain/ticket"
@@ -29,6 +30,15 @@ func WriteUseCaseError(w http.ResponseWriter, err error, logPrefix string) {
 	}
 
 	switch {
+	case errors.Is(err, llmcredential.ErrEncryptionNotConfigured),
+		errors.Is(err, llmcredential.ErrVerificationUnavailable):
+		httputil.WriteError(w, http.StatusServiceUnavailable, err.Error())
+	case errors.Is(err, llmcredential.ErrInvalid):
+		httputil.WriteError(w, http.StatusBadRequest, err.Error())
+	case errors.Is(err, llmcredential.ErrNotFound):
+		httputil.WriteError(w, http.StatusNotFound, err.Error())
+	case isBYOKCredentialError(err):
+		httputil.WriteError(w, http.StatusBadGateway, err.Error())
 	case errors.Is(err, billingcommand.ErrInvalidPlanSelection),
 		errors.Is(err, billingcommand.ErrInvalidBillingURL),
 		errors.Is(err, billingcommand.ErrOrganizationIDRequired):
@@ -50,6 +60,11 @@ func WriteUseCaseError(w http.ResponseWriter, err error, logPrefix string) {
 		log.Printf("%s: %v", logPrefix, err)
 		httputil.WriteError(w, http.StatusInternalServerError, "internal server error")
 	}
+}
+
+func isBYOKCredentialError(err error) bool {
+	var target *output.ErrBYOKCredentialFailed
+	return errors.As(err, &target)
 }
 
 func writeInviteTokenError(w http.ResponseWriter, err error) bool {

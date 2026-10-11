@@ -29,7 +29,7 @@ func TestCheckWithinQuota_RejectsOverCap(t *testing.T) {
 }
 
 func TestCheckWithinQuota_DisabledAllows(t *testing.T) {
-	svc := entitlements.NewService(false, "", nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	svc := entitlements.NewService(false, "", nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	if err := svc.CheckWithinQuota(context.Background(), "org-1"); err != nil {
 		t.Fatal(err)
 	}

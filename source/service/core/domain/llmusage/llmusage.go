@@ -17,13 +17,13 @@ const (
 
 // Turn kinds identify what triggered one agentloop.Run (product turn).
 const (
-	TurnKindChat             = "chat"
-	TurnKindSession          = "session"
-	TurnKindAgentic          = "agentic"
-	TurnKindPersistAgent     = "persist_agent"
-	TurnKindTicketExecution  = "ticket_execution"
-	TurnKindTicketEvaluation = "ticket_evaluation"
-	TurnKindCodeReview       = "code_review"
+	TurnKindChat                = "chat"
+	TurnKindSession             = "session"
+	TurnKindAgentic             = "agentic"
+	TurnKindPersistAgent        = "persist_agent"
+	TurnKindTicketExecution     = "ticket_execution"
+	TurnKindTicketEvaluation    = "ticket_evaluation"
+	TurnKindCodeReview          = "code_review"
 	TurnKindNaokifile           = "naokifile"
 	TurnKindTicketDecomposition = "ticket_decomposition"
 	TurnKindBacklogGeneration   = "backlog_generation"
@@ -38,6 +38,11 @@ const MessageErrorFailed = "failed"
 // CurrencyUSD is the ISO 4217 default for provider quotes today.
 // Metering never assumes an unnamed currency: every row carries currency_code.
 const CurrencyUSD = "USD"
+
+const (
+	CredentialSourcePlatform = "platform"
+	CredentialSourceOrg      = "org"
+)
 
 const (
 	PricingStatusPriced     = "priced"
@@ -55,14 +60,15 @@ const DefaultCreditsScaleFactor = DefaultScaleFactor
 
 // Attribution scopes one agent-loop turn for metering.
 type Attribution struct {
-	OrganizationID string
-	ProjectID      string
-	AccountID      string
-	TurnKind       string
-	PlateKind      string
-	PlateID        string
-	JobID          string
-	Model          string
+	OrganizationID   string
+	ProjectID        string
+	AccountID        string
+	TurnKind         string
+	PlateKind        string
+	PlateID          string
+	JobID            string
+	Model            string
+	CredentialSource string
 	// CurrencyCode is ISO 4217 (e.g. "USD"). Empty → CurrencyUSD after normalize.
 	CurrencyCode string
 }
@@ -78,6 +84,7 @@ type Turn struct {
 	PlateID             string
 	JobID               string
 	Model               string
+	CredentialSource    string
 	StopReason          string
 	IterationCount      int
 	PromptTokens        int
@@ -86,15 +93,15 @@ type Turn struct {
 	CacheReadTokens     int
 	CacheCreationTokens int
 	// CostScaled is fixed-point spend in currency_code major units (see CostScaleFactor).
-	CostScaled        int64
-	CostScaleFactor   int64
-	CreditsScaled     int64
+	CostScaled         int64
+	CostScaleFactor    int64
+	CreditsScaled      int64
 	CreditsScaleFactor int64
-	CurrencyCode      string
-	StartedAt    time.Time
-	CompletedAt  *time.Time
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	CurrencyCode       string
+	StartedAt          time.Time
+	CompletedAt        *time.Time
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
 }
 
 // Message is one LLM SendMessage attempt inside a turn.
@@ -104,16 +111,17 @@ type Message struct {
 	OrganizationID      string
 	Iteration           int
 	Model               string
+	CredentialSource    string
 	PromptTokens        int
 	CompletionTokens    int
 	TotalTokens         int
 	CacheReadTokens     int
 	CacheCreationTokens int
 	CostScaled          int64
-	CostScaleFactor       int64
-	CreditsScaled         int64
-	CreditsScaleFactor    int64
-	CurrencyCode          string
+	CostScaleFactor     int64
+	CreditsScaled       int64
+	CreditsScaleFactor  int64
+	CurrencyCode        string
 	ModelPricingID      string
 	ConversionID        string
 	USDCreditID         string
@@ -162,17 +170,17 @@ type PlateTotals struct {
 // PeriodTotals is completed-turn spend for one tenant+currency in a half-open
 // window [From, To). Billing/invoicing reads this, not plate lifetime rollups.
 type PeriodTotals struct {
-	OrganizationID   string
-	CurrencyCode     string
-	TurnCount        int64
-	PromptTokens     int64
-	CompletionTokens int64
-	TotalTokens      int64
-	CostScaled       int64
-	CostScaleFactor  int64
-	CreditsScaled    int64
+	OrganizationID     string
+	CurrencyCode       string
+	TurnCount          int64
+	PromptTokens       int64
+	CompletionTokens   int64
+	TotalTokens        int64
+	CostScaled         int64
+	CostScaleFactor    int64
+	CreditsScaled      int64
 	CreditsScaleFactor int64
-	UnpricedMessages int64
+	UnpricedMessages   int64
 }
 
 // NormalizeAttribution fills defaults so every turn is measurable.
@@ -184,6 +192,9 @@ func NormalizeAttribution(a Attribution) Attribution {
 		a.PlateKind = PlateUnknown
 	}
 	a.CurrencyCode = NormalizeCurrencyCode(a.CurrencyCode)
+	if a.CredentialSource != CredentialSourceOrg {
+		a.CredentialSource = CredentialSourcePlatform
+	}
 	return a
 }
 

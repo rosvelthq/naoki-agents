@@ -23,11 +23,13 @@ import (
 
 // Registry holds one [output.LLMClient] per connection / provider name.
 type Registry struct {
-	mu       sync.RWMutex
-	byName   map[string]output.LLMClient
-	declared map[string]struct{}
-	mock     output.LLMClient
-	pricing  output.LLMPricingCatalog
+	mu        sync.RWMutex
+	byName    map[string]output.LLMClient
+	declared  map[string]struct{}
+	providers map[string]string
+	mock      output.LLMClient
+	pricing   output.LLMPricingCatalog
+	byok      *byokState
 }
 
 // NewFromEnv registers all providers / connections available from env.
@@ -47,6 +49,7 @@ func NewFromEnv(pricing ...output.LLMPricingCatalog) *Registry {
 func (r *Registry) ReloadFromEnv() {
 	next := make(map[string]output.LLMClient)
 	declared := map[string]struct{}{}
+	providers := map[string]string{}
 	for name := range knownProviders {
 		declared[name] = struct{}{}
 		declared[CanonicalConnectionID(name)] = struct{}{}
@@ -68,6 +71,7 @@ func (r *Registry) ReloadFromEnv() {
 			continue
 		}
 		next[id] = catalogLimitsClient{LLMClient: client, pricing: r.pricing}
+		providers[id] = byokProvider(adapter, id)
 	}
 
 	// Legacy vendor boot (process env / EXTERNALS:LLMS:{VENDOR}:*) when not
@@ -124,6 +128,7 @@ func (r *Registry) ReloadFromEnv() {
 	r.mu.Lock()
 	r.byName = next
 	r.declared = declared
+	r.providers = providers
 	r.mu.Unlock()
 }
 
@@ -325,6 +330,9 @@ func (r *Registry) ClientForModel(model string) output.LLMClient {
 func (r *Registry) Client(provider string) output.LLMClient {
 	c, ok := r.ClientIfConfigured(provider)
 	if ok {
+		if r.byok != nil && r.providerForRoute(provider).IsValid() {
+			return fixedRouteBYOKClient{registry: r, route: provider, platform: c}
+		}
 		return c
 	}
 	name := strings.TrimSpace(provider)
@@ -392,27 +400,35 @@ type strictRoutingClient struct {
 
 func (c strictRoutingClient) PreflightModel(model string) error {
 	_, err := c.clientForModel(model)
+	if errors.Is(err, output.ErrLLMProviderNotConfigured) && c.registry.canBYOKModel(model) {
+		return nil
+	}
 	return err
 }
 
 func (c strictRoutingClient) Complete(ctx context.Context, messages []output.LLMMessage, opts output.LLMCompleteOptions) (output.LLMCompleteResult, error) {
-	client, err := c.clientForModel(opts.Model)
+	client, credential, err := c.clientForContext(ctx, opts.Model)
 	if err != nil {
 		return output.LLMCompleteResult{}, err
 	}
 	opts.Model = APIModelID(opts.Model)
-	return client.Complete(ctx, messages, opts)
+	result, err := client.Complete(ctx, messages, opts)
+	if credential != nil {
+		result.Usage.CredentialSource = output.CredentialSourceOrg
+		err = c.registry.handleBYOKError(ctx, credential, err)
+	}
+	return result, err
 }
 
 func (c strictRoutingClient) SendMessage(ctx context.Context, msgs []output.LLMMessage, tools []output.ToolSchema, opts output.LLMSendOptions) (output.LLMSendResponse, error) {
-	client, err := c.clientForModel(opts.Model)
+	client, credential, err := c.clientForContext(ctx, opts.Model)
 	if err != nil {
 		return output.LLMSendResponse{}, err
 	}
 	opts.Model = APIModelID(opts.Model)
 	onDelta := opts.OnContentDelta
 	onToolStart := opts.OnToolCallStarted
-	return client.SendMessage(ctx, msgs, tools, output.LLMSendOptions{
+	result, err := client.SendMessage(ctx, msgs, tools, output.LLMSendOptions{
 		Model:             opts.Model,
 		Temperature:       opts.Temperature,
 		MaxTokens:         opts.MaxTokens,
@@ -420,6 +436,11 @@ func (c strictRoutingClient) SendMessage(ctx context.Context, msgs []output.LLMM
 		OnContentDelta:    onDelta,
 		OnToolCallStarted: onToolStart,
 	})
+	if credential != nil {
+		result.Usage.CredentialSource = output.CredentialSourceOrg
+		err = c.registry.handleBYOKError(ctx, credential, err)
+	}
+	return result, err
 }
 
 func (c strictRoutingClient) ModelLimits(model string) output.ModelLimits {
@@ -443,4 +464,16 @@ func (c strictRoutingClient) clientForModel(model string) (output.LLMClient, err
 		return nil, fmt.Errorf("%w: %s", output.ErrLLMUnknownProvider, provider)
 	}
 	return nil, fmt.Errorf("%w: %s", output.ErrLLMProviderNotConfigured, provider)
+}
+
+func (c strictRoutingClient) clientForContext(ctx context.Context, model string) (output.LLMClient, *byokCredential, error) {
+	client, credential, found, err := c.registry.byokClient(ctx, model)
+	if err != nil {
+		return nil, credential, err
+	}
+	if found {
+		return client, credential, nil
+	}
+	client, err = c.clientForModel(model)
+	return client, nil, err
 }

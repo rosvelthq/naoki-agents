@@ -12,6 +12,7 @@ import (
 	environmentspkg "naokiagents/service/adapters/httpapi/platform/handlers/environments"
 	integrationspkg "naokiagents/service/adapters/httpapi/platform/handlers/integrations"
 	internalopspkg "naokiagents/service/adapters/httpapi/platform/handlers/internalops"
+	llmcredentialspkg "naokiagents/service/adapters/httpapi/platform/handlers/llmcredentials"
 	memoryorgpkg "naokiagents/service/adapters/httpapi/platform/handlers/memoryorg"
 	memoryprofilepkg "naokiagents/service/adapters/httpapi/platform/handlers/memoryprofile"
 	orgspkg "naokiagents/service/adapters/httpapi/platform/handlers/organizations"
@@ -34,6 +35,10 @@ import (
 	signup "naokiagents/service/core/application/usecases/identity/capabilities/authentication/signup"
 	sendotp "naokiagents/service/core/application/usecases/identity/capabilities/otp/send"
 	verifyotp "naokiagents/service/core/application/usecases/identity/capabilities/otp/verify"
+	createllmcredential "naokiagents/service/core/application/usecases/organizations/resources/llmcredentials/create"
+	deletellmcredential "naokiagents/service/core/application/usecases/organizations/resources/llmcredentials/delete"
+	listllmcredentials "naokiagents/service/core/application/usecases/organizations/resources/llmcredentials/list"
+	verifyllmcredential "naokiagents/service/core/application/usecases/organizations/resources/llmcredentials/verify"
 	createorganization "naokiagents/service/core/application/usecases/organizations/resources/organizations/create"
 	listorganizations "naokiagents/service/core/application/usecases/organizations/resources/organizations/list"
 	listorganizationroles "naokiagents/service/core/application/usecases/organizations/resources/roles/list"
@@ -81,6 +86,11 @@ type InternalOperationsHandler = internalopspkg.Handler
 type InternalReloadFunc = internalopspkg.ReloadFunc
 type MemoryProfileHandler = memoryprofilepkg.Handler
 type MemoryOrgHandler = memoryorgpkg.Handler
+type LLMCredentialsHandler = llmcredentialspkg.Handler
+
+func NewLLMCredentialsHandler(create *createllmcredential.UseCase, list *listllmcredentials.UseCase, delete *deletellmcredential.UseCase, verify *verifyllmcredential.UseCase) *LLMCredentialsHandler {
+	return llmcredentialspkg.NewHandler(create, list, delete, verify)
+}
 
 // NewMemoryProfileHandler serves /v1/me/memory (account tier).
 func NewMemoryProfileHandler(svc interfaces.UserMemoryService) *MemoryProfileHandler {

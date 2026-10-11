@@ -217,6 +217,7 @@ type PlatformRepos struct {
 	BillingSubscription output.BillingSubscriptionRepository
 	BillingOverride     output.BillingEntitlementOverrideRepository
 	BillingEvent        output.BillingWebhookEventRepository
+	LLMOrgCredential    output.LLMOrgCredentialRepository
 	Thread              output.ThreadRepository
 }
 
@@ -294,6 +295,10 @@ type RegisterDeps struct {
 
 	ProjectSecretKey   string
 	ProjectSecretKeyID string
+
+	// OrgKeys seals secrets with each organization's own data key; nil when
+	// neither KMS nor a local master key is configured.
+	OrgKeys interfaces.OrgKeysService
 
 	Chat     ChatConfig
 	Sessions SessionsConfig
@@ -628,6 +633,7 @@ func registerBillingUseCases(app *App, deps RegisterDeps) {
 			di.MustGet[output.TicketRepository](r),
 			deps.Platform.Thread,
 			di.MustGet[output.MCPServerRepository](r),
+			deps.Platform.LLMOrgCredential,
 		), nil
 	})
 	AddScoped(app, func(r di.Resolver) (*getentitlement.UseCase, error) {

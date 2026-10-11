@@ -140,6 +140,7 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state, work
 			JobsEnabled:                cfg.Jobs.Enabled,
 			JobsAgentic:                cfg.Jobs.Agentic,
 			ProjectSecretKey:           cfg.Secrets.ProjectKey,
+			OrgKeys:                    d.Infra.OrgKeys,
 			MCPProvider:                d.Infra.MCP,
 			MCPEnabled:                 cfg.MCP.Enabled,
 			SupabaseIntegrationService: d.Services.SupabaseIntegration,

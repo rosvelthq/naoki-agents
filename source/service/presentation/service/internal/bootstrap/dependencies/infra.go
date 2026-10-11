@@ -69,6 +69,8 @@ type InfraDeps struct {
 	JobQueue           output.JobQueue
 	LLMRegistry        *llmregistry.Registry
 	LLMPricing         output.LLMPricingCatalog
+	// OrgKeys is nil when no KMS key or local master key is configured.
+	OrgKeys interfaces.OrgKeysService
 	WebSearch          output.WebSearchProvider
 	WebFetch           output.WebFetchProvider
 	MCP                output.MCPProvider

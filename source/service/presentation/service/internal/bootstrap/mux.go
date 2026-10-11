@@ -154,6 +154,9 @@ func ConfigureHTTPMux(mux *http.ServeMux, d *dependencies.Dependencies) {
 	if d.Config.Billing.Enabled {
 		billingHandler = platform.NewBillingHandler(uc.ListBillingPlans, uc.CheckoutWebhook, uc.SubscriptionWebhook, d.Config.Billing.StripeWebhookSecret)
 	}
+	llmCredentialsHandler := platform.NewLLMCredentialsHandler(
+		uc.CreateLLMCredential, uc.ListLLMCredentials, uc.DeleteLLMCredential, uc.VerifyLLMCredential,
+	)
 	var internalHandler *platform.InternalOperationsHandler
 	if d.Services.AppvarsReload != nil && d.Infra.LLMRegistry != nil {
 		internalHandler = platform.NewInternalOperationsHandler(
@@ -174,7 +177,7 @@ func ConfigureHTTPMux(mux *http.ServeMux, d *dependencies.Dependencies) {
 	platform.RegisterRoutes(mux, d.App.Container(), d.Repos.Organization, backlogHandler, authHandler, platform.AuthRoutes{
 		SignupEnabled:        d.Config.Auth.SignupEnabled,
 		PasswordLoginEnabled: d.Config.Auth.PasswordLoginEnabled,
-	}, projectsHandler, projectRuntimeHandler, ticketsHandler, environmentsHandler, webhooksHandler, integrationsHandler, supabaseIntegrationsHandler, repositoriesHandler, orgsHandler, prjMembersHandler, rolesHandler, catalogHandler, chatHandler, sessionsHandler, agenticHandler, avatarsHandler, orgStorageHandler, billingHandler, authMw, requirePerm, requirePrjPerm, internalHandler, memoryProfileHandler, memoryOrgHandler)
+	}, projectsHandler, projectRuntimeHandler, ticketsHandler, environmentsHandler, webhooksHandler, integrationsHandler, supabaseIntegrationsHandler, repositoriesHandler, orgsHandler, prjMembersHandler, rolesHandler, catalogHandler, chatHandler, sessionsHandler, agenticHandler, avatarsHandler, orgStorageHandler, billingHandler, authMw, requirePerm, requirePrjPerm, internalHandler, memoryProfileHandler, memoryOrgHandler, llmCredentialsHandler)
 	platform.RegisterV2Routes(mux, d.App.Container(), d.Repos.Organization, threadsV2Handler, authMw)
 }
 

@@ -286,7 +286,9 @@ func mapToSentinel(err error) error {
 		return errf(output.ErrLLMContextTooLong, "%s", re.Error())
 	case retry.ClassTransient, retry.ClassRateLimit, retry.ClassServerError, retry.ClassTimeout:
 		return errf(output.ErrLLMTransient, "%s", re.Error())
-	case retry.ClassUnauthorized, retry.ClassBadRequest, retry.ClassNotFound, retry.ClassPermanent:
+	case retry.ClassUnauthorized:
+		return errf(output.ErrLLMUnauthorized, "%s", re.Error())
+	case retry.ClassBadRequest, retry.ClassNotFound, retry.ClassPermanent:
 		return errf(output.ErrLLMPermanent, "%s", re.Error())
 	default:
 		return errf(output.ErrLLMPermanent, "%s", re.Error())

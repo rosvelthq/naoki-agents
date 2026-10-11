@@ -16,12 +16,12 @@ func (r *Repository) GetMessageForPricing(ctx context.Context, messageID string)
 	err := r.pg.DB.QueryRowContext(ctx, `
 		SELECT id, turn_id, COALESCE(organization_id::text, ''), iteration,
 			COALESCE(model, ''), prompt_tokens, completion_tokens, total_tokens,
-			cache_read_tokens, cache_creation_tokens, created_at
+			cache_read_tokens, cache_creation_tokens, credential_source, created_at
 		FROM orc_llm_usage_messages
 		WHERE id = $1::uuid`, messageID).Scan(
 		&message.ID, &message.TurnID, &message.OrganizationID, &message.Iteration,
 		&message.Model, &message.PromptTokens, &message.CompletionTokens, &message.TotalTokens,
-		&message.CacheReadTokens, &message.CacheCreationTokens, &message.CreatedAt,
+		&message.CacheReadTokens, &message.CacheCreationTokens, &message.CredentialSource, &message.CreatedAt,
 	)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {

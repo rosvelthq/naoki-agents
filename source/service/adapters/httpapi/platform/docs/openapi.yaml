@@ -42,6 +42,8 @@ tags:
     description: Authentication (OTP login, token refresh, logout)
   - name: Organizations
     description: Organization CRUD and settings
+  - name: LLM Credentials
+    description: Organization-owned provider API keys
   - name: Organization Members
     description: Organization membership and invites
   - name: Roles
@@ -421,6 +423,95 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+
+  /v1/llm-credentials:
+    get:
+      operationId: listLLMCredentials
+      summary: List organization LLM credentials
+      tags: [LLM Credentials]
+      security: [{bearerAuth: []}]
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+      responses:
+        "200":
+          description: Masked credentials. Secret material is never returned.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LLMCredentialList"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "503":
+          description: Organization secret encryption is not configured.
+    post:
+      operationId: createLLMCredential
+      summary: Create or replace a provider credential
+      tags: [LLM Credentials]
+      security: [{bearerAuth: []}]
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LLMCredentialCreate"
+      responses:
+        "201":
+          description: Stored masked credential.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LLMCredential"
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "402": { $ref: "#/components/responses/PlanLimitReached" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "503":
+          description: Organization secret encryption is not configured.
+
+  /v1/llm-credentials/{id}:
+    delete:
+      operationId: deleteLLMCredential
+      summary: Delete an organization LLM credential
+      tags: [LLM Credentials]
+      security: [{bearerAuth: []}]
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "204": {description: Credential deleted.}
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": {description: Organization secret encryption is not configured.}
+
+  /v1/llm-credentials/{id}/verify:
+    post:
+      operationId: verifyLLMCredential
+      summary: Verify an organization LLM credential
+      tags: [LLM Credentials]
+      security: [{bearerAuth: []}]
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        "200":
+          description: Credential with active or failing status.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LLMCredential"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "503": {description: Organization secret encryption is not configured.}
 
   # ── Auth ────────────────────────────────────────────────────────────
   # Optional when INTERNAL__AUTH__SIGNUP_ENABLED=true (default false).
@@ -7995,13 +8086,47 @@ components:
           example: plan_limit_reached
         feature:
           type: string
-          enum: [seats, projects, repositories, tickets, threads_per_ticket, mcp_servers]
+          enum: [seats, projects, repositories, tickets, threads_per_ticket, mcp_servers, custom_llm_keys]
         limit:
           type: integer
           format: int64
         current:
           type: integer
           format: int64
+
+    LLMCredentialCreate:
+      type: object
+      required: [provider, label, api_key]
+      additionalProperties: false
+      properties:
+        provider:
+          type: string
+          enum: [openai, anthropic, gemini]
+        label: {type: string}
+        api_key: {type: string, writeOnly: true}
+        base_url: {type: string, format: uri, description: Not supported yet; requests that set it are rejected with 400.}
+    LLMCredential:
+      type: object
+      required: [id, provider, label, last4, status, created_at, updated_at]
+      properties:
+        id: {type: string, format: uuid}
+        provider: {type: string, enum: [openai, anthropic, gemini]}
+        label: {type: string}
+        last4: {type: string}
+        base_url: {type: string, format: uri}
+        status: {type: string, enum: [unverified, active, failing]}
+        verified_at: {type: string, format: date-time}
+        last_error: {type: string}
+        created_at: {type: string, format: date-time}
+        updated_at: {type: string, format: date-time}
+    LLMCredentialList:
+      type: object
+      required: [credentials]
+      properties:
+        credentials:
+          type: array
+          items:
+            $ref: "#/components/schemas/LLMCredential"
 
     # ── Shared ──────────────────────────────────────────────────────
     ErrorResponse:

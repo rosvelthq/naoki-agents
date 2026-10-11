@@ -62,7 +62,7 @@ func TestRegisterRoutes_supabaseOAuthStartReachesOrganizationMiddleware(t *testi
 		projectspkg.NewHandler(), nil, ticketspkg.NewHandler(), nil, nil, nil,
 		supabaseH, nil, platform.NewOrganizationsHandler(nil, fakeOrgRepo{}),
 		platform.NewProjectMembersHandler(), platform.NewRolesHandler(nil, nil),
-		nil, nil, nil, nil, nil, nil, nil, middleware.Auth(authProvider), noopPerm, noopPerm, nil, nil, nil,
+		nil, nil, nil, nil, nil, nil, nil, middleware.Auth(authProvider), noopPerm, noopPerm, nil, nil, nil, nil,
 	)
 
 	req := httptest.NewRequest(http.MethodPost, "/v1/integrations/supabase/oauth/start", nil)
@@ -317,7 +317,7 @@ func newTestMuxWithProjectPerm(t *testing.T, prjPerm func(resource, action strin
 	mux := http.NewServeMux()
 	platform.RegisterRoutes(mux, app.Container(), fakeOrgRepo{}, nil, authH, platform.AuthRoutes{}, projectsH, nil, ticketsH, nil, nil, integrationsH, nil, nil, orgsH, prjMembersH, rolesH, nil, nil, nil, nil, nil, nil, nil,
 		middleware.Auth(authProvider),
-		noopPerm, prjPerm, internalH, nil, nil,
+		noopPerm, prjPerm, internalH, nil, nil, nil,
 	)
 	return mux
 }
@@ -648,7 +648,7 @@ func newTestMuxWithChat(t *testing.T) http.Handler {
 	mux := http.NewServeMux()
 	platform.RegisterRoutes(mux, app.Container(), fakeOrgRepo{}, nil, authH, platform.AuthRoutes{}, projectsH, nil, ticketsH, nil, nil, nil, nil, nil, orgsH, prjMembersH, rolesH, nil, chatH, nil, nil, nil, nil, nil,
 		middleware.Auth(authProvider),
-		noopPerm, noopPerm, nil, nil, nil,
+		noopPerm, noopPerm, nil, nil, nil, nil,
 	)
 	return mux
 }
@@ -740,7 +740,7 @@ func newTestMuxWithRepositories(t *testing.T) http.Handler {
 	mux := http.NewServeMux()
 	platform.RegisterRoutes(mux, app.Container(), fakeOrgRepo{}, nil, authH, platform.AuthRoutes{}, projectsH, nil, ticketsH, nil, nil, nil, nil, repositoriesH, orgsH, prjMembersH, rolesH, nil, nil, nil, nil, nil, nil, nil,
 		middleware.Auth(authProvider),
-		noopPerm, noopPerm, nil, nil, nil,
+		noopPerm, noopPerm, nil, nil, nil, nil,
 	)
 	return mux
 }
@@ -928,7 +928,7 @@ func newTestMuxWithBilling(t *testing.T) http.Handler {
 	mux := http.NewServeMux()
 	platform.RegisterRoutes(mux, app.Container(), fakeOrgRepo{}, nil, authH, platform.AuthRoutes{}, projectsH, nil, ticketsH, nil, nil, nil, nil, nil, orgsH, prjMembersH, rolesH, nil, nil, nil, nil, nil, nil, billingH,
 		middleware.Auth(authProvider),
-		noopPerm, noopPerm, nil, nil, nil,
+		noopPerm, noopPerm, nil, nil, nil, nil,
 	)
 	return mux
 }

@@ -173,6 +173,30 @@ func (s stubLoop) Run(ctx context.Context, in agentloop.RunInput) (agentloop.Run
 	return s.result, s.err
 }
 
+func TestTrackUsage_BYOKRecordsOrgSourceAndZeroCredits(t *testing.T) {
+	repo := &fakeUsageRepo{}
+	inner := stubLoop{
+		result: agentloop.RunResult{StopReason: agentloop.StopDone, IterationCount: 1, TokensUsed: 15},
+		onTurn: &agentloop.TurnEvent{Iteration: 1, Response: &output.LLMSendResponse{Usage: output.LLMTokenUsage{
+			Model: "openai/gpt-4o", PromptTokens: 10, CompletionTokens: 5, TotalTokens: 15,
+			CredentialSource: output.CredentialSourceOrg,
+		}}},
+	}
+	result, err := agentloop.TrackUsage(inner, repo, priced(20_000), output.Discard).Run(context.Background(), agentloop.RunInput{
+		Options: agentloop.RunOptions{Model: "openai/gpt-4o"},
+		Usage:   llmusage.Attribution{OrganizationID: "org-1"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(repo.msgs) != 1 || repo.msgs[0].CredentialSource != llmusage.CredentialSourceOrg || repo.msgs[0].CreditsScaled != 0 {
+		t.Fatalf("messages=%+v", repo.msgs)
+	}
+	if result.CreditsScaled != 0 {
+		t.Fatalf("credits=%d", result.CreditsScaled)
+	}
+}
+
 func TestTrackUsage_BuffersThenFinalizesOnce(t *testing.T) {
 	repo := &fakeUsageRepo{totals: llmusage.PlateTotals{TotalTokens: 25, CostScaled: 30_000, CreditsScaled: 300_000, CurrencyCode: llmusage.CurrencyUSD}}
 	inner := stubLoop{result: agentloop.RunResult{

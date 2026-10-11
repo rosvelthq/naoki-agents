@@ -19,6 +19,8 @@ require (
 	naokiagents/service/adapters/imagesmoker/runtime v0.0.0
 	naokiagents/service/adapters/installstatesigner/hmac v0.0.0
 	naokiagents/service/adapters/jobqueue/jobmachine v0.0.0
+	naokiagents/service/adapters/keywrapper/awskms v0.0.0
+	naokiagents/service/adapters/keywrapper/local v0.0.0
 	naokiagents/service/adapters/llmclient/anthropic v0.0.0
 	naokiagents/service/adapters/llmclient/deepseek v0.0.0
 	naokiagents/service/adapters/llmclient/gemini v0.0.0
@@ -44,6 +46,7 @@ require (
 	naokiagents/service/adapters/repositories/chatrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/environmentrepository/postgresql v0.0.0-00010101000000-000000000000
 	naokiagents/service/adapters/repositories/invitetokenrepository/postgresql v0.0.0
+	naokiagents/service/adapters/repositories/llmorgcredentialrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/llmusagerepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/mcpconnectionstore/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/mcpserverrepository/postgresql v0.0.0
@@ -52,6 +55,7 @@ require (
 	naokiagents/service/adapters/repositories/naokifilerepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/objectrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/organizationrepository/postgresql v0.0.0
+	naokiagents/service/adapters/repositories/orgdatakeyrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/orgrolerepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/orgsubstatusrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/prjrolerepository/postgresql v0.0.0
@@ -104,6 +108,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/ecr v1.43.1 // indirect
 	github.com/aws/aws-sdk-go-v2/service/internal/accept-encoding v1.12.3 // indirect
 	github.com/aws/aws-sdk-go-v2/service/internal/presigned-url v1.12.15 // indirect
+	github.com/aws/aws-sdk-go-v2/service/kms v1.38.1 // indirect
 	github.com/aws/aws-sdk-go-v2/service/sso v1.25.1 // indirect
 	github.com/aws/aws-sdk-go-v2/service/ssooidc v1.29.1 // indirect
 	github.com/aws/aws-sdk-go-v2/service/sts v1.33.17 // indirect
@@ -188,6 +193,8 @@ replace (
 	naokiagents/service/adapters/imagesmoker/runtime => ../../adapters/imagesmoker/runtime
 	naokiagents/service/adapters/installstatesigner/hmac => ../../adapters/installstatesigner/hmac
 	naokiagents/service/adapters/jobqueue/jobmachine => ../../adapters/jobqueue/jobmachine
+	naokiagents/service/adapters/keywrapper/awskms => ../../adapters/keywrapper/awskms
+	naokiagents/service/adapters/keywrapper/local => ../../adapters/keywrapper/local
 	naokiagents/service/adapters/llmclient/anthropic => ../../adapters/llmclient/anthropic
 	naokiagents/service/adapters/llmclient/deepseek => ../../adapters/llmclient/deepseek
 	naokiagents/service/adapters/llmclient/gemini => ../../adapters/llmclient/gemini
@@ -216,6 +223,7 @@ replace (
 	naokiagents/service/adapters/repositories/conversationsbridge => ../../adapters/repositories/conversationsbridge
 	naokiagents/service/adapters/repositories/environmentrepository/postgresql => ../../adapters/repositories/environmentrepository/postgresql
 	naokiagents/service/adapters/repositories/invitetokenrepository/postgresql => ../../adapters/repositories/invitetokenrepository/postgresql
+	naokiagents/service/adapters/repositories/llmorgcredentialrepository/postgresql => ../../adapters/repositories/llmorgcredentialrepository/postgresql
 	naokiagents/service/adapters/repositories/llmusagerepository/postgresql => ../../adapters/repositories/llmusagerepository/postgresql
 	naokiagents/service/adapters/repositories/mcpconnectionstore/postgresql => ../../adapters/repositories/mcpconnectionstore/postgresql
 	naokiagents/service/adapters/repositories/mcpserverrepository/postgresql => ../../adapters/repositories/mcpserverrepository/postgresql
@@ -224,6 +232,7 @@ replace (
 	naokiagents/service/adapters/repositories/naokifilerepository/postgresql => ../../adapters/repositories/naokifilerepository/postgresql
 	naokiagents/service/adapters/repositories/objectrepository/postgresql => ../../adapters/repositories/objectrepository/postgresql
 	naokiagents/service/adapters/repositories/organizationrepository/postgresql => ../../adapters/repositories/organizationrepository/postgresql
+	naokiagents/service/adapters/repositories/orgdatakeyrepository/postgresql => ../../adapters/repositories/orgdatakeyrepository/postgresql
 	naokiagents/service/adapters/repositories/orgrolerepository/postgresql => ../../adapters/repositories/orgrolerepository/postgresql
 	naokiagents/service/adapters/repositories/orgsubstatusrepository/postgresql => ../../adapters/repositories/orgsubstatusrepository/postgresql
 	naokiagents/service/adapters/repositories/prjrolerepository/postgresql => ../../adapters/repositories/prjrolerepository/postgresql

@@ -8,6 +8,7 @@ import (
 	"naokiagents/service/core/domain/appvars"
 	"naokiagents/service/core/domain/llmusage"
 	domainlog "naokiagents/service/core/domain/log"
+	"naokiagents/service/core/ports/input"
 	"naokiagents/service/core/ports/output"
 )
 
@@ -52,6 +53,7 @@ func (t *usageTrackedLoop) Run(ctx context.Context, in RunInput) (RunResult, err
 	if attr.Model == "" {
 		attr.Model = in.Options.Model
 	}
+	ctx = input.WithContextOrganizationID(ctx, attr.OrganizationID)
 
 	meterCtx := context.WithoutCancel(ctx)
 
@@ -85,13 +87,24 @@ func (t *usageTrackedLoop) Run(ctx context.Context, in RunInput) (RunResult, err
 		ShouldStop:           orig.ShouldStop,
 		OnTurn: func(c context.Context, ev TurnEvent) {
 			messageModel := attr.Model
+			credentialSource := llmusage.CredentialSourcePlatform
+			var byokErr *output.ErrBYOKCredentialFailed
+			if ev.Response != nil && ev.Response.Usage.CredentialSource == output.CredentialSourceOrg {
+				credentialSource = llmusage.CredentialSourceOrg
+			} else if errors.As(ev.Err, &byokErr) {
+				credentialSource = llmusage.CredentialSourceOrg
+			}
+			if credentialSource == llmusage.CredentialSourceOrg {
+				attr.CredentialSource = credentialSource
+			}
 			msg := llmusage.Message{
-				OrganizationID: attr.OrganizationID,
-				Iteration:      ev.Iteration,
-				Model:          attr.Model,
-				CurrencyCode:   attr.CurrencyCode,
-				PricingStatus:  llmusage.PricingStatusUnpriced,
-				PricingError:   llmusage.PricingErrorCatalogMiss,
+				OrganizationID:   attr.OrganizationID,
+				Iteration:        ev.Iteration,
+				Model:            attr.Model,
+				CurrencyCode:     attr.CurrencyCode,
+				PricingStatus:    llmusage.PricingStatusUnpriced,
+				PricingError:     llmusage.PricingErrorCatalogMiss,
+				CredentialSource: credentialSource,
 			}
 			if ev.Err != nil {
 				msg.Error = llmusage.MessageErrorFailed
@@ -126,6 +139,9 @@ func (t *usageTrackedLoop) Run(ctx context.Context, in RunInput) (RunResult, err
 						msg.PricedAt = &pricedAt
 						msg.PricingStatus = llmusage.PricingStatusPriced
 						msg.PricingError = ""
+						if credentialSource == llmusage.CredentialSourceOrg {
+							msg.CreditsScaled = 0
+						}
 						attr.CurrencyCode = quote.CurrencyCode
 						pricedMessages++
 					} else if errors.Is(pricingErr, appvars.ErrCatalogAmbiguous) {

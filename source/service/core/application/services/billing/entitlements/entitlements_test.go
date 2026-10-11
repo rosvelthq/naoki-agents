@@ -10,7 +10,7 @@ import (
 )
 
 func TestNewService_DisabledSkipsRepos(t *testing.T) {
-	svc := entitlements.NewService(false, "", nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	svc := entitlements.NewService(false, "", nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	if err := svc.Check(context.Background(), interfaces.EntitlementCheck{
 		OrganizationID: "org-1", Feature: billing.FeatureProjects, Requested: 1,
 	}); err != nil {
@@ -31,5 +31,5 @@ func TestNewService_PanicsWithoutPlanCodeWhenEnabled(t *testing.T) {
 			t.Fatal("expected panic")
 		}
 	}()
-	entitlements.NewService(true, "", nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	entitlements.NewService(true, "", nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 }

@@ -31,16 +31,17 @@ const turnColumns = `
 	model, stop_reason, iteration_count, prompt_tokens, completion_tokens, total_tokens,
 	cache_read_tokens, cache_creation_tokens, cost_scaled, cost_scale_factor,
 	credits_scaled, credits_scale_factor, currency_code,
+	credential_source,
 	started_at, completed_at, created_at, updated_at`
 
 const insertTurnSQL = `
 		INSERT INTO orc_llm_usage_turns (
 			organization_id, project_id, account_id, turn_kind, plate_kind, plate_id, job_id,
-			model, currency_code
+			model, currency_code, credential_source
 		) VALUES (
 			NULLIF($1, '')::uuid, NULLIF($2, '')::uuid, NULLIF($3, '')::uuid,
 			$4, $5, NULLIF($6, ''), NULLIF($7, '')::uuid,
-			NULLIF($8, ''), $9
+			NULLIF($8, ''), $9, $10
 		)
 		RETURNING ` + turnColumns
 
@@ -51,11 +52,11 @@ const insertMessageSQL = `
 			prompt_tokens, completion_tokens, total_tokens,
 			cache_read_tokens, cache_creation_tokens,
 			cost_scaled, cost_scale_factor, credits_scaled, credits_scale_factor, currency_code,
-			finish_reason, error, pricing_status, pricing_error
+			finish_reason, error, credential_source, pricing_status, pricing_error
 		) VALUES (
 			$1, NULLIF($2, '')::uuid, $3, NULLIF($4, ''),
 			$5, $6, $7, $8, $9, $10, $20, $21, $22, $11,
-			NULLIF($12, ''), NULLIF($13, ''), $18, NULLIF($19, '')
+			NULLIF($12, ''), NULLIF($13, ''), $23, $18, NULLIF($19, '')
 		)
 		ON CONFLICT (turn_id, iteration) DO UPDATE SET
 			iteration = orc_llm_usage_messages.iteration
@@ -240,20 +241,21 @@ func (r *Repository) FinalizeTurn(ctx context.Context, in output.FinalizeTurnInp
 			cache_read_tokens = $8,
 			cache_creation_tokens = $9,
 			cost_scaled = COALESCE((
-				SELECT SUM(` + sqlRescaleCostExpr + `)
+				SELECT SUM(`+sqlRescaleCostExpr+`)
 				FROM orc_llm_usage_message_effective message
 				WHERE message.turn_id = $1
 					AND message.currency_code = $11
 			), $10),
 			cost_scale_factor = 1000000,
 			credits_scaled = COALESCE((
-				SELECT SUM(` + sqlRescaleCreditsExpr + `)
+				SELECT SUM(`+sqlRescaleCreditsExpr+`)
 				FROM orc_llm_usage_message_effective message
 				WHERE message.turn_id = $1
 					AND message.currency_code = $11
 			), $13),
 			credits_scale_factor = 1000000,
 			currency_code = $11,
+			credential_source = $14,
 			completed_at = $12,
 			updated_at = now()
 		WHERE id = $1 AND completed_at IS NULL
@@ -264,6 +266,7 @@ func (r *Repository) FinalizeTurn(ctx context.Context, in output.FinalizeTurnInp
 		llmusage.CanonicalCost(patch.CostScaled, patch.CostScaleFactor),
 		attr.CurrencyCode, completedAt,
 		llmusage.CanonicalCredits(patch.CreditsScaled, patch.CreditsScaleFactor),
+		attr.CredentialSource,
 	))
 	if errors.Is(err, sql.ErrNoRows) {
 		existing, loadErr := scanTurn(tx.QueryRowContext(ctx, `
@@ -504,6 +507,7 @@ func turnInsertArgs(attr llmusage.Attribution) []any {
 		attr.OrganizationID, attr.ProjectID, attr.AccountID,
 		attr.TurnKind, attr.PlateKind, attr.PlateID, attr.JobID,
 		attr.Model, attr.CurrencyCode,
+		attr.CredentialSource,
 	}
 }
 
@@ -539,6 +543,7 @@ func insertMessage(ctx context.Context, q execer, turnID, orgID string, msg llmu
 		msg.PricedAt, status, pricingError,
 		normalizeScaleFactor(msg.CostScaleFactor),
 		msg.CreditsScaled, normalizeCreditsScaleFactor(msg.CreditsScaleFactor),
+		normalizeCredentialSource(msg.CredentialSource),
 	)
 	if err != nil {
 		return fmt.Errorf("record llm usage message: %w", err)
@@ -561,6 +566,7 @@ func scanTurn(row interface {
 		&turn.CacheReadTokens, &turn.CacheCreationTokens,
 		&turn.CostScaled, &turn.CostScaleFactor, &turn.CreditsScaled, &turn.CreditsScaleFactor,
 		&turn.CurrencyCode,
+		&turn.CredentialSource,
 		&turn.StartedAt, &completedAt, &turn.CreatedAt, &turn.UpdatedAt,
 	)
 	if err != nil {
@@ -586,4 +592,11 @@ func normalizeScaleFactor(scaleFactor int64) int64 {
 
 func normalizeCreditsScaleFactor(scaleFactor int64) int64 {
 	return llmusage.NormalizeCreditsFactor(scaleFactor)
+}
+
+func normalizeCredentialSource(source string) string {
+	if source == llmusage.CredentialSourceOrg {
+		return source
+	}
+	return llmusage.CredentialSourcePlatform
 }

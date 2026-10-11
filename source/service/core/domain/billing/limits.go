@@ -5,7 +5,7 @@ import (
 	"fmt"
 )
 
-// Limits holds the six entitlement dimensions for a package or effective snapshot.
+// Limits holds the entitlement dimensions for a package or effective snapshot.
 type Limits struct {
 	Seats            Limit
 	Projects         Limit
@@ -13,6 +13,7 @@ type Limits struct {
 	Tickets          Limit
 	ThreadsPerTicket Limit
 	MCPServers       Limit
+	CustomLLMKeys    Limit
 }
 
 // For returns the limit for feature.
@@ -30,6 +31,8 @@ func (l Limits) For(feature Feature) (Limit, error) {
 		return l.ThreadsPerTicket, nil
 	case FeatureMCPServers:
 		return l.MCPServers, nil
+	case FeatureCustomLLMKeys:
+		return l.CustomLLMKeys, nil
 	default:
 		return Limit{}, fmt.Errorf("%w: unknown feature %q", ErrInvalidEntitlement, feature)
 	}
@@ -60,6 +63,8 @@ func (l *Limits) set(feature Feature, limit Limit) error {
 		l.ThreadsPerTicket = limit
 	case FeatureMCPServers:
 		l.MCPServers = limit
+	case FeatureCustomLLMKeys:
+		l.CustomLLMKeys = limit
 	default:
 		return fmt.Errorf("%w: unknown feature %q", ErrInvalidEntitlement, feature)
 	}
@@ -73,6 +78,7 @@ type limitsJSON struct {
 	Tickets          Limit `json:"tickets"`
 	ThreadsPerTicket Limit `json:"threads_per_ticket"`
 	MCPServers       Limit `json:"mcp_servers"`
+	CustomLLMKeys    Limit `json:"custom_llm_keys"`
 }
 
 func (l Limits) MarshalJSON() ([]byte, error) {

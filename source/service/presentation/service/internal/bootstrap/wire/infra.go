@@ -25,6 +25,7 @@ import (
 	billingsubrepo "naokiagents/service/adapters/repositories/billingsubscriptionrepository/postgresql"
 	bucketrepo "naokiagents/service/adapters/repositories/bucketrepository/postgresql"
 	environmentrepo "naokiagents/service/adapters/repositories/environmentrepository/postgresql"
+	llmcredentialrepo "naokiagents/service/adapters/repositories/llmorgcredentialrepository/postgresql"
 	llmusagerepo "naokiagents/service/adapters/repositories/llmusagerepository/postgresql"
 	mcpserverrepo "naokiagents/service/adapters/repositories/mcpserverrepository/postgresql"
 	memorymaintenancerepo "naokiagents/service/adapters/repositories/memorymaintenance/postgresql"
@@ -79,6 +80,10 @@ import (
 	setavatar "naokiagents/service/core/application/usecases/identity/resources/avatars/set"
 	completesupabase "naokiagents/service/core/application/usecases/organizations/capabilities/supabaseconnections/complete"
 	startsupabase "naokiagents/service/core/application/usecases/organizations/capabilities/supabaseconnections/start"
+	createllmcredential "naokiagents/service/core/application/usecases/organizations/resources/llmcredentials/create"
+	deletellmcredential "naokiagents/service/core/application/usecases/organizations/resources/llmcredentials/delete"
+	listllmcredentials "naokiagents/service/core/application/usecases/organizations/resources/llmcredentials/list"
+	verifyllmcredential "naokiagents/service/core/application/usecases/organizations/resources/llmcredentials/verify"
 	createorganization "naokiagents/service/core/application/usecases/organizations/resources/organizations/create"
 	listorganizations "naokiagents/service/core/application/usecases/organizations/resources/organizations/list"
 	listorganizationroles "naokiagents/service/core/application/usecases/organizations/resources/roles/list"
@@ -202,6 +207,7 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 	r.RepoImageBuild = repoimgrepo.NewRepository(pg)
 	r.Naokifile = naokifilevirtualsrepo.NewRepository(pg)
 	r.Template = templaterepo.NewRepository(pg)
+	r.LLMOrgCredential = llmcredentialrepo.NewRepository(pg)
 	r.SlackIntegration = slackrepo.NewRepository(pg)
 	r.BillingPlan = billingplanrepo.NewRepository(pg)
 	r.BillingSubscription = billingsubrepo.NewRepository(pg)
@@ -280,7 +286,7 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 		return nil, err
 	}
 	countOrg := currentorganization.New("")
-	d.Services.JobDispatch = jobdispatchsvc.New(jobQueueAll, entitlementssvc.NewService(
+	globalEntitlements := entitlementssvc.NewService(
 		cfg.Billing.Enabled,
 		cfg.Billing.DefaultPlanCode,
 		r.BillingPlan,
@@ -292,7 +298,9 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 		ticketrepo.NewRepository(pg, countOrg, conversationsService),
 		r.Thread,
 		mcpserverrepo.NewRepository(pg, countOrg, cfg.Secrets.ProjectKey),
-	))
+		r.LLMOrgCredential,
+	)
+	d.Services.JobDispatch = jobdispatchsvc.New(jobQueueAll, globalEntitlements)
 
 	var billingProvider output.BillingProvider = billingnoop.New()
 	if cfg.Billing.Enabled {
@@ -382,6 +390,19 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 	}
 	d.Infra.MCP = mcpProvider
 
+	orgKeys, err := newOrgKeys(cfg.Secrets, pg)
+	if err != nil {
+		return nil, err
+	}
+	d.Infra.OrgKeys = orgKeys
+	if d.Infra.LLMRegistry != nil {
+		d.Infra.LLMRegistry.WithBYOK(r.LLMOrgCredential, orgKeys)
+	}
+	d.UseCases.CreateLLMCredential = createllmcredential.NewUseCase(r.LLMOrgCredential, orgKeys, globalEntitlements)
+	d.UseCases.ListLLMCredentials = listllmcredentials.NewUseCase(r.LLMOrgCredential, orgKeys)
+	d.UseCases.DeleteLLMCredential = deletellmcredential.NewUseCase(r.LLMOrgCredential, orgKeys)
+	d.UseCases.VerifyLLMCredential = verifyllmcredential.NewUseCase(r.LLMOrgCredential, orgKeys, d.Infra.LLMRegistry)
+
 	app := composition.NewApp()
 	if err := composition.RegisterAll(app, composition.RegisterDeps{
 		PG:            pg,
@@ -406,6 +427,7 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 			BillingSubscription: r.BillingSubscription,
 			BillingOverride:     r.BillingOverride,
 			BillingEvent:        r.BillingEvent,
+			LLMOrgCredential:    r.LLMOrgCredential,
 			Thread:              r.Thread,
 		},
 		ObjectStorage:                  objectStorageSvc,
@@ -419,6 +441,7 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 		JobsAgentic:                    cfg.Jobs.Agentic,
 		ProjectSecretKey:               cfg.Secrets.ProjectKey,
 		ProjectSecretKeyID:             cfg.Secrets.ProjectKeyID,
+		OrgKeys:                        orgKeys,
 		InviteEmailDispatch:            emailSender != nil,
 		OrganizationInvitationCallback: cfg.Application.OrganizationInvitationCallback,
 		SMTPOutboundFrom:               cfg.SMTP.OutboundNotifyFrom,

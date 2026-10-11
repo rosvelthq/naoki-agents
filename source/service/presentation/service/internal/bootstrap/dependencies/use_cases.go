@@ -14,6 +14,10 @@ import (
 	recalculateusage "naokiagents/service/core/application/usecases/orchestrator/capabilities/llmusage/recalculate"
 	completesupabase "naokiagents/service/core/application/usecases/organizations/capabilities/supabaseconnections/complete"
 	startsupabase "naokiagents/service/core/application/usecases/organizations/capabilities/supabaseconnections/start"
+	createllmcredential "naokiagents/service/core/application/usecases/organizations/resources/llmcredentials/create"
+	deletellmcredential "naokiagents/service/core/application/usecases/organizations/resources/llmcredentials/delete"
+	listllmcredentials "naokiagents/service/core/application/usecases/organizations/resources/llmcredentials/list"
+	verifyllmcredential "naokiagents/service/core/application/usecases/organizations/resources/llmcredentials/verify"
 	createorganization "naokiagents/service/core/application/usecases/organizations/resources/organizations/create"
 	listorganizations "naokiagents/service/core/application/usecases/organizations/resources/organizations/list"
 	listorganizationroles "naokiagents/service/core/application/usecases/organizations/resources/roles/list"
@@ -61,6 +65,10 @@ type UseCaseDeps struct {
 	RemoveAvatar *removeavatar.UseCase
 
 	CreateOrganization  *createorganization.UseCase
+	CreateLLMCredential *createllmcredential.UseCase
+	ListLLMCredentials  *listllmcredentials.UseCase
+	DeleteLLMCredential *deletellmcredential.UseCase
+	VerifyLLMCredential *verifyllmcredential.UseCase
 	ListOrgRoles        *listorganizationroles.UseCase
 	ListProjectRoles    *listprojectroles.UseCase
 	ListBillingPlans    *listplans.UseCase

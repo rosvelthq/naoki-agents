@@ -75,7 +75,7 @@ func (f *fixture) service() interfaces.EntitlementsService {
 		fakePlans{pkg: &f.free},
 		fakeSubs{sub: &f.sub},
 		fakeOverrides{values: f.overrides},
-		f.orgs, f.projects, f.links, f.tickets, f.threads, f.mcp,
+		f.orgs, f.projects, f.links, f.tickets, f.threads, f.mcp, fakeCredentials{},
 	)
 }
 
@@ -148,3 +148,10 @@ var _ output.ThreadRepository = fakeThreads{}
 var _ output.BillingPlanRepository = fakePlans{}
 var _ output.BillingSubscriptionRepository = fakeSubs{}
 var _ output.BillingEntitlementOverrideRepository = fakeOverrides{}
+
+type fakeCredentials struct {
+	output.LLMOrgCredentialRepository
+	n int64
+}
+
+func (f fakeCredentials) CountByOrganization(context.Context, string) (int64, error) { return f.n, nil }

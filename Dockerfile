@@ -4,7 +4,8 @@
 # The service tree is ~75 separate Go modules stitched together with local
 # `replace` directives (see presentation/service/go.mod) rather than a single
 # root module or a committed go.work — so the build context must contain the
-# whole source/service tree **and** source/services (ecosystem slice replaces),
+# whole source/service tree **and** source/services and source/platform (the
+# new tree's replaces),
 # and `go build` resolves everything from disk.
 #
 # Build (from repo root) — prefer the MetaSignature wrapper:
@@ -24,6 +25,7 @@ FROM golang:1.25-bookworm AS builder
 WORKDIR /src
 COPY source/service/ ./source/service/
 COPY source/services/ ./source/services/
+COPY source/platform/ ./source/platform/
 WORKDIR /src/source/service/presentation/service
 
 ARG TARGETOS

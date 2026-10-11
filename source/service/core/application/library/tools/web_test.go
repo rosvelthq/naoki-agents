@@ -6,12 +6,12 @@ import (
 	"strings"
 	"testing"
 
-	"naokiagents/service/core/application/library/tools/namespaces/web/httprequest"
 	"naokiagents/service/core/application/library/tools/namespaces/web/webfetch"
 	"naokiagents/service/core/application/library/tools/namespaces/web/websearch"
-	"naokiagents/service/core/application/unit"
 	domainweb "naokiagents/service/core/domain/web"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/services/agentruntime/tools/namespaces/web/httprequest"
+	"naokiagents/services/agentruntime/tools/unit"
 )
 
 type stubWebSearch struct{}

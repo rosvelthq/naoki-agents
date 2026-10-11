@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 
-	shellrun "naokiagents/service/core/application/library/tools/namespaces/shell/run"
+	shellrun "naokiagents/services/agentruntime/tools/namespaces/shell/run"
 )
 
 // toolCallStatus maps loop tool results to UI/SSE status.

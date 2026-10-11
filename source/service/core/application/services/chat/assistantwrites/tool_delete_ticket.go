@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"naokiagents/service/core/application/library/tools/definition"
+	"naokiagents/services/agentruntime/tools/definition"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	deleteticket "naokiagents/service/core/application/usecases/tickets/resources/tickets/delete"
 	"naokiagents/service/core/ports/output"

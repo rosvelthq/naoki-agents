@@ -2,7 +2,7 @@ package gitensuretool
 
 import (
 	agentlooptools "naokiagents/service/core/application/library/tools"
-	"naokiagents/service/core/application/library/tools/internal/core"
+	"naokiagents/services/agentruntime/tools/core"
 )
 
 // Tool exposes gitensure detect/update to session and execution agents (W3809).

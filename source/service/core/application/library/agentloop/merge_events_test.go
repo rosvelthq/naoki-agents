@@ -7,6 +7,7 @@ import (
 
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/services/agentruntime"
 )
 
 func TestMergeRunEvents_nilWhenEmpty(t *testing.T) {
@@ -34,7 +35,7 @@ func TestMergeRunEvents_chainsInOrder(t *testing.T) {
 		OnToolResult: func(context.Context, agentloopsvc.ToolResultEvent) {
 			order = append(order, "first-result")
 		},
-		OnFinished: func(context.Context, agentloopsvc.RunResult) {
+		OnFinished: func(context.Context, agentruntime.Result) {
 			order = append(order, "first-finished")
 		},
 	}
@@ -52,7 +53,7 @@ func TestMergeRunEvents_chainsInOrder(t *testing.T) {
 		OnToolResult: func(context.Context, agentloopsvc.ToolResultEvent) {
 			order = append(order, "second-result")
 		},
-		OnFinished: func(context.Context, agentloopsvc.RunResult) {
+		OnFinished: func(context.Context, agentruntime.Result) {
 			order = append(order, "second-finished")
 		},
 	}
@@ -69,7 +70,7 @@ func TestMergeRunEvents_chainsInOrder(t *testing.T) {
 	merged.OnTurn(ctx, agentloopsvc.TurnEvent{Iteration: 1})
 	merged.OnToolCall(ctx, agentloopsvc.ToolCallEvent{Iteration: 1})
 	merged.OnToolResult(ctx, agentloopsvc.ToolResultEvent{Iteration: 1})
-	merged.OnFinished(ctx, agentloopsvc.RunResult{StopReason: agentloopsvc.StopDone})
+	merged.OnFinished(ctx, agentruntime.Result{StopReason: agentloopsvc.StopDone})
 
 	want := []string{
 		"first-append", "second-append",

@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"naokiagents/service/core/application/library/tools/definition"
+	"naokiagents/services/agentruntime/tools/definition"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	createagent "naokiagents/service/core/application/usecases/organizations/resources/agents/create"
 	domorganization "naokiagents/service/core/domain/organization"

@@ -8,7 +8,7 @@ import (
 
 	"naokiagents/service/core/application/library/integrationrefs"
 	agentlooptools "naokiagents/service/core/application/library/tools"
-	"naokiagents/service/core/application/unit"
+	"naokiagents/services/agentruntime/tools/unit"
 	proclib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/process/library"
 	"naokiagents/service/core/domain/environment"
 	"naokiagents/service/core/domain/naokifile"

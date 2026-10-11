@@ -7,8 +7,8 @@ import (
 
 	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/application/library/gitpersist"
-	"naokiagents/service/core/application/unit"
 	"naokiagents/service/core/domain/ticket"
+	"naokiagents/services/agentruntime/tools/unit"
 )
 
 func TestPersistFanout_CallsEachWorkspace(t *testing.T) {

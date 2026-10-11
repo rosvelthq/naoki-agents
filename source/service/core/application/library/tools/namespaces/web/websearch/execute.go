@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
-	"naokiagents/service/core/application/library/tools/internal/core"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/services/agentruntime/tools/core"
 )
 
 func (t *Tool) Execute(ctx context.Context, call output.LLMToolCall) (agentloopsvc.ToolOutput, error) {

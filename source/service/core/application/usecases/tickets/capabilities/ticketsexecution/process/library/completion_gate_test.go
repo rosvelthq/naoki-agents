@@ -8,9 +8,9 @@ import (
 
 	"naokiagents/service/core/application/library/naokifile/completiongate"
 	"naokiagents/service/core/application/library/tracing"
-	"naokiagents/service/core/application/unit"
 	domainlog "naokiagents/service/core/domain/log"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/services/agentruntime/tools/unit"
 )
 
 // gateEnv answers the two git queries the gate makes. Embedding the port keeps

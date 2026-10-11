@@ -12,7 +12,7 @@ import (
 	"naokiagents/service/core/application/library/environments/phases"
 	"naokiagents/service/core/application/library/integrationrefs"
 	resolveenv "naokiagents/service/core/application/services/projects"
-	"naokiagents/service/core/application/unit"
+	"naokiagents/services/agentruntime/tools/unit"
 	execlib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/library"
 	proclib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/process/library"
 	domainenvironment "naokiagents/service/core/domain/environment"

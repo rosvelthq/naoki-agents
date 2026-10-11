@@ -9,3 +9,5 @@ replace naokiagents/service/core/ports => ../../../service/core/ports
 replace naokiagents/service/core/domain => ../../../service/core/domain
 
 replace naokiagents/services/ecosystem => ..
+
+replace naokiagents/platform/llm => ../../../platform/llm

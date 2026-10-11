@@ -11,7 +11,7 @@ import (
 	"naokiagents/service/core/application/library/gitpersist"
 	gitpersisttool "naokiagents/service/core/application/library/tools/namespaces/git/persist"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
-	"naokiagents/service/core/application/unit"
+	"naokiagents/services/agentruntime/tools/unit"
 	"naokiagents/service/core/ports/output"
 )
 

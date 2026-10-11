@@ -9,38 +9,39 @@ import (
 
 	"naokiagents/service/core/application/interfaces"
 	envshared "naokiagents/service/core/application/library/environments"
+	"naokiagents/service/core/application/library/gitpersist"
 	"naokiagents/service/core/application/library/jobenqueue"
 	"naokiagents/service/core/application/library/jobenqueue/supabasebranchprovision"
 	"naokiagents/service/core/application/library/sessionworkspace"
 	"naokiagents/service/core/application/library/supabasepreview"
 	agentlooptools "naokiagents/service/core/application/library/tools"
-	"naokiagents/service/core/application/library/tools/definition"
-	fsapplypatch "naokiagents/service/core/application/library/tools/namespaces/fs/applypatch"
-	fseditfile "naokiagents/service/core/application/library/tools/namespaces/fs/editfile"
-	fsfindfiles "naokiagents/service/core/application/library/tools/namespaces/fs/findfiles"
-	fsgrep "naokiagents/service/core/application/library/tools/namespaces/fs/grep"
-	fslistdir "naokiagents/service/core/application/library/tools/namespaces/fs/listdir"
-	fsreadfile "naokiagents/service/core/application/library/tools/namespaces/fs/readfile"
-	fswritefile "naokiagents/service/core/application/library/tools/namespaces/fs/writefile"
-	gitcommit "naokiagents/service/core/application/library/tools/namespaces/git/gitcommit"
-	gitdiff "naokiagents/service/core/application/library/tools/namespaces/git/gitdiff"
 	gitensuretool "naokiagents/service/core/application/library/tools/namespaces/git/gitensure"
-	gitlog "naokiagents/service/core/application/library/tools/namespaces/git/gitlog"
-	gitstatus "naokiagents/service/core/application/library/tools/namespaces/git/gitstatus"
 	"naokiagents/service/core/application/library/tools/namespaces/mcp"
 	nfworkspace "naokiagents/service/core/application/library/tools/namespaces/naokifile/workspace"
-	shellprocesslist "naokiagents/service/core/application/library/tools/namespaces/shell/processlist"
-	shellprocesslogs "naokiagents/service/core/application/library/tools/namespaces/shell/processlogs"
-	shellprocessstart "naokiagents/service/core/application/library/tools/namespaces/shell/processstart"
-	shellprocessstop "naokiagents/service/core/application/library/tools/namespaces/shell/processstop"
-	shellrun "naokiagents/service/core/application/library/tools/namespaces/shell/run"
-	donetool "naokiagents/service/core/application/library/tools/namespaces/virtual/done"
 	"naokiagents/service/core/application/library/tools/namespaces/web/webfetch"
 	"naokiagents/service/core/application/library/tools/namespaces/web/websearch"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	domainenvironment "naokiagents/service/core/domain/environment"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/services/agentruntime/tools/definition"
+	fsapplypatch "naokiagents/services/agentruntime/tools/namespaces/fs/applypatch"
+	fseditfile "naokiagents/services/agentruntime/tools/namespaces/fs/editfile"
+	fsfindfiles "naokiagents/services/agentruntime/tools/namespaces/fs/findfiles"
+	fsgrep "naokiagents/services/agentruntime/tools/namespaces/fs/grep"
+	fslistdir "naokiagents/services/agentruntime/tools/namespaces/fs/listdir"
+	fsreadfile "naokiagents/services/agentruntime/tools/namespaces/fs/readfile"
+	fswritefile "naokiagents/services/agentruntime/tools/namespaces/fs/writefile"
+	gitcommit "naokiagents/services/agentruntime/tools/namespaces/git/gitcommit"
+	gitdiff "naokiagents/services/agentruntime/tools/namespaces/git/gitdiff"
+	gitlog "naokiagents/services/agentruntime/tools/namespaces/git/gitlog"
+	gitstatus "naokiagents/services/agentruntime/tools/namespaces/git/gitstatus"
+	shellprocesslist "naokiagents/services/agentruntime/tools/namespaces/shell/processlist"
+	shellprocesslogs "naokiagents/services/agentruntime/tools/namespaces/shell/processlogs"
+	shellprocessstart "naokiagents/services/agentruntime/tools/namespaces/shell/processstart"
+	shellprocessstop "naokiagents/services/agentruntime/tools/namespaces/shell/processstop"
+	shellrun "naokiagents/services/agentruntime/tools/namespaces/shell/run"
+	donetool "naokiagents/services/agentruntime/tools/namespaces/virtual/done"
 )
 
 func (s *service) tools(ctx context.Context, req toolsRequest) ([]agentloopsvc.Tool, error) {
@@ -104,8 +105,8 @@ func (s *service) tools(ctx context.Context, req toolsRequest) ([]agentloopsvc.T
 func sessionWorkspaceToolset(host *agentlooptools.Host) []agentloopsvc.Tool {
 	return []agentloopsvc.Tool{
 		fsreadfile.New(host),
-		fseditfile.New(host),
-		fswritefile.New(host),
+		fseditfile.New(host, gitpersist.WriteGuard{}),
+		fswritefile.New(host, gitpersist.WriteGuard{}),
 		fsapplypatch.New(host),
 		fslistdir.New(host),
 		fsfindfiles.New(host),

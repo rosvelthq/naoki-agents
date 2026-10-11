@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 
-	"naokiagents/service/core/application/library/tools/definition"
+	"naokiagents/services/agentruntime/tools/definition"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	listinstrepos "naokiagents/service/core/application/usecases/vcs/resources/repositories/listforinstallation"
 	"naokiagents/service/core/ports/output"

@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"naokiagents/service/core/application/unit"
+	"naokiagents/services/agentruntime/tools/unit"
 )
 
 // SetOriginURL replaces origin with cloneURL (typically a fresh InstallationCloneURL).

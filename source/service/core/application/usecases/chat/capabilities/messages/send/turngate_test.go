@@ -10,6 +10,7 @@ import (
 	sendmessage "naokiagents/service/core/application/usecases/chat/capabilities/messages/send"
 	sendlib "naokiagents/service/core/application/usecases/chat/capabilities/messages/send/library"
 	"naokiagents/service/core/domain/chat"
+	"naokiagents/services/agentruntime"
 )
 
 // blockingLoop stands for a long LLM call: it runs until its context ends.
@@ -22,7 +23,7 @@ func (b *blockingLoop) Run(ctx context.Context, _ agentloopsvc.RunInput) (agentl
 	b.runCtx = ctx
 	close(b.started)
 	<-ctx.Done()
-	return agentloopsvc.RunResult{StopReason: agentloopsvc.StopCancelled}, nil
+	return agentloopsvc.RunResult{Result: agentruntime.Result{StopReason: agentloopsvc.StopCancelled}}, nil
 }
 
 // Stop on the replica running an assistant turn must cut it at once, even

@@ -10,8 +10,9 @@ import (
 	"naokiagents/service/core/application/interfaces"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	"naokiagents/service/core/application/services/sessions/persistagent"
-	"naokiagents/service/core/application/unit"
+	"naokiagents/services/agentruntime/tools/unit"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/services/agentruntime"
 )
 
 func TestEditGitignore_WarnsThenAllowsProtected(t *testing.T) {
@@ -59,7 +60,7 @@ func TestEditGitignore_WarnsThenAllowsProtected(t *testing.T) {
 			if !strings.Contains(env.files["/workspace/.gitignore"], ".naoki/") {
 				t.Fatal("confirm path should write .naoki/")
 			}
-			return agentloopsvc.RunResult{FinalMessage: "ok"}, nil
+			return agentloopsvc.RunResult{Result: agentruntime.Result{FinalMessage: "ok"}}, nil
 		},
 	}
 	svc := persistagent.NewService(persistagent.Deps{
@@ -96,7 +97,7 @@ func TestEditGitignore_SafePatternsStillWork(t *testing.T) {
 				if !strings.Contains(out.Content, "node_modules/") {
 					t.Fatalf("got %q", out.Content)
 				}
-				return agentloopsvc.RunResult{FinalMessage: "ok"}, nil
+				return agentloopsvc.RunResult{Result: agentruntime.Result{FinalMessage: "ok"}}, nil
 			}
 			return agentloopsvc.RunResult{}, nil
 		},

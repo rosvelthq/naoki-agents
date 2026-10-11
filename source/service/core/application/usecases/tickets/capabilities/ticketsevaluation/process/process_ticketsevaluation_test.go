@@ -17,7 +17,7 @@ import (
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	dependencyanalyzer "naokiagents/service/core/application/services/dependencyanalyzer"
 	"naokiagents/service/core/application/services/promptresolver"
-	"naokiagents/service/core/application/unit"
+	"naokiagents/services/agentruntime/tools/unit"
 	bootenvironment "naokiagents/service/core/application/usecases/orchestrator/capabilities/environments/boot"
 	"naokiagents/service/core/application/usecases/testutil"
 	proclib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsevaluation/process/library"
@@ -29,6 +29,7 @@ import (
 	"naokiagents/service/core/domain/tickettracker"
 	"naokiagents/service/core/domain/vcs"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/services/agentruntime"
 	"naokiagents/services/ecosystem"
 )
 
@@ -438,10 +439,10 @@ func (l *loopStub) Run(_ context.Context, in agentloopsvc.RunInput) (agentloopsv
 		raw, _ := json.Marshal(payload)
 		body = string(raw)
 	}
-	return agentloopsvc.RunResult{
+	return agentloopsvc.RunResult{Result: agentruntime.Result{
 		StopReason:   agentloopsvc.StopDone,
 		FinalMessage: body,
-	}, nil
+	}}, nil
 }
 
 type fakeTickets struct {

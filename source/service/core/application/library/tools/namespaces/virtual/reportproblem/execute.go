@@ -5,11 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"naokiagents/service/core/application/library/tools/internal/core"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
-	"naokiagents/service/core/application/unit"
 	"naokiagents/service/core/domain/ticketexecution"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/services/agentruntime/tools/core"
+	"naokiagents/services/agentruntime/tools/unit"
 )
 
 func (*Tool) Execute(ctx context.Context, call output.LLMToolCall) (agentloopsvc.ToolOutput, error) {
@@ -31,6 +31,6 @@ func Run(_ context.Context, _ unit.Executor, raw json.RawMessage) (core.Result, 
 	return core.Result{
 		Content: msg,
 		Abort:   true,
-		Stop:    ticketexecution.StoppedReasonCriticalProblem,
+		Stop:    agentloopsvc.StopReason(ticketexecution.StoppedReasonCriticalProblem),
 	}, nil
 }

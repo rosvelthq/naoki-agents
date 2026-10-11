@@ -9,6 +9,7 @@ import (
 	"naokiagents/service/core/domain/llmusage"
 	domainlog "naokiagents/service/core/domain/log"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/services/agentruntime"
 )
 
 const (
@@ -27,12 +28,9 @@ const (
 //   - The hot pricing catalog computes fixed-point native and USD cost, then
 //     attaches immutable pricing/FX/credit-rule IDs. A catalog miss is persisted
 //     explicitly as unpriced for reconciliation; provider floats never bill.
-func TrackUsage(inner AgentLoop, repo output.LLMUsageRepository, pricing output.LLMPricingCatalog, logger output.Logger) AgentLoop {
+func TrackUsage(inner agentruntime.Loop, repo output.LLMUsageRepository, pricing output.LLMPricingCatalog, logger output.Logger) AgentLoop {
 	if inner == nil {
 		panic("agentloop: TrackUsage requires an inner loop")
-	}
-	if repo == nil {
-		return inner
 	}
 	if logger == nil {
 		logger = output.Discard
@@ -41,13 +39,20 @@ func TrackUsage(inner AgentLoop, repo output.LLMUsageRepository, pricing output.
 }
 
 type usageTrackedLoop struct {
-	inner   AgentLoop
+	inner   agentruntime.Loop
 	repo    output.LLMUsageRepository
 	pricing output.LLMPricingCatalog
 	logger  output.Logger
 }
 
 func (t *usageTrackedLoop) Run(ctx context.Context, in RunInput) (RunResult, error) {
+	if t.repo == nil {
+		result, err := t.inner.Run(ctx, agentruntime.Input{
+			Conversation: in.Conversation, Tools: in.Tools, LLMClient: in.LLMClient,
+			Options: in.Options, Events: in.Events,
+		})
+		return RunResult{Result: result}, err
+	}
 	attr := llmusage.NormalizeAttribution(in.Usage)
 	if attr.Model == "" {
 		attr.Model = in.Options.Model
@@ -155,7 +160,11 @@ func (t *usageTrackedLoop) Run(ctx context.Context, in RunInput) (RunResult, err
 		OnFinished: orig.OnFinished,
 	}
 
-	result, runErr := t.inner.Run(ctx, in)
+	runtimeResult, runErr := t.inner.Run(ctx, agentruntime.Input{
+		Conversation: in.Conversation, Tools: in.Tools, LLMClient: in.LLMClient,
+		Options: in.Options, Events: in.Events,
+	})
+	result := RunResult{Result: runtimeResult}
 	attr.Model = resolvedModel(attr.Model, result.Model)
 	for i := range msgs {
 		if msgs[i].Model == "" {

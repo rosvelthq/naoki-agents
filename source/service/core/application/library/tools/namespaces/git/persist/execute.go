@@ -9,10 +9,10 @@ import (
 	"time"
 
 	"naokiagents/service/core/application/library/gitpersist"
-	"naokiagents/service/core/application/library/tools/internal/core"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
-	"naokiagents/service/core/application/unit"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/services/agentruntime/tools/core"
+	"naokiagents/services/agentruntime/tools/unit"
 )
 
 const (

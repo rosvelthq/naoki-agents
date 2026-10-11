@@ -21,6 +21,7 @@ import (
 	"naokiagents/service/core/domain/chat"
 	domainweb "naokiagents/service/core/domain/web"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/services/agentruntime"
 	"naokiagents/services/conversations"
 )
 
@@ -91,7 +92,7 @@ type recordingLoop struct {
 
 func (r *recordingLoop) Run(_ context.Context, in agentloopsvc.RunInput) (agentloopsvc.RunResult, error) {
 	r.tools = in.Tools
-	return agentloopsvc.RunResult{StopReason: agentloopsvc.StopDone}, nil
+	return agentloopsvc.RunResult{Result: agentruntime.Result{StopReason: agentloopsvc.StopDone}}, nil
 }
 
 type conversationRecordingLoop struct {
@@ -100,7 +101,7 @@ type conversationRecordingLoop struct {
 
 func (r *conversationRecordingLoop) Run(_ context.Context, in agentloopsvc.RunInput) (agentloopsvc.RunResult, error) {
 	r.conversation = append(agentloopsvc.Conversation(nil), in.Conversation...)
-	return agentloopsvc.RunResult{StopReason: agentloopsvc.StopDone}, nil
+	return agentloopsvc.RunResult{Result: agentruntime.Result{StopReason: agentloopsvc.StopDone}}, nil
 }
 
 type deltaLoop struct {
@@ -114,7 +115,7 @@ func (d *deltaLoop) Run(ctx context.Context, in agentloopsvc.RunInput) (agentloo
 	if d.err != nil {
 		return agentloopsvc.RunResult{}, d.err
 	}
-	return agentloopsvc.RunResult{StopReason: agentloopsvc.StopDone}, nil
+	return agentloopsvc.RunResult{Result: agentruntime.Result{StopReason: agentloopsvc.StopDone}}, nil
 }
 
 type cancelRecordingLoop struct {
@@ -126,7 +127,7 @@ func (c *cancelRecordingLoop) Run(ctx context.Context, in agentloopsvc.RunInput)
 	if in.Events != nil && in.Events.OnContentDelta != nil {
 		in.Events.OnContentDelta(ctx, "partial")
 	}
-	return agentloopsvc.RunResult{StopReason: agentloopsvc.StopDone}, nil
+	return agentloopsvc.RunResult{Result: agentruntime.Result{StopReason: agentloopsvc.StopDone}}, nil
 }
 
 type fakeLLM struct{}
@@ -276,7 +277,7 @@ func drainEvents(resp sendmessage.Response) []sendlib.StreamEvent {
 
 func TestSend_RejectsEmptyContent(t *testing.T) {
 	repo := &fakeChatRepo{conv: goodConv(), leaseResult: chat.LeaseAcquired}
-	uc := newUC(repo, &fakeLoop{result: agentloopsvc.RunResult{StopReason: agentloopsvc.StopDone}}, nil)
+	uc := newUC(repo, &fakeLoop{result: agentloopsvc.RunResult{Result: agentruntime.Result{StopReason: agentloopsvc.StopDone}}}, nil)
 
 	cmd := baseCmd()
 	cmd.Content = "   "
@@ -328,7 +329,7 @@ func conversationUser(t *testing.T, id string, position int64, text string) conv
 
 func TestSend_RejectsModelWithoutProviderPrefix(t *testing.T) {
 	repo := &fakeChatRepo{conv: goodConv(), leaseResult: chat.LeaseAcquired}
-	uc := newUC(repo, &fakeLoop{result: agentloopsvc.RunResult{StopReason: agentloopsvc.StopDone}}, nil)
+	uc := newUC(repo, &fakeLoop{result: agentloopsvc.RunResult{Result: agentruntime.Result{StopReason: agentloopsvc.StopDone}}}, nil)
 
 	cmd := baseCmd()
 	cmd.Model = "llama3"
@@ -542,7 +543,7 @@ func TestSend_AppendFailure_ReturnsError_ReleasesLease(t *testing.T) {
 
 func TestSend_Drain_ReleasesLeaseWithoutStreaming(t *testing.T) {
 	repo := &fakeChatRepo{conv: goodConv(), leaseResult: chat.LeaseAcquired}
-	uc := newUC(repo, &fakeLoop{result: agentloopsvc.RunResult{StopReason: agentloopsvc.StopDone}}, nil)
+	uc := newUC(repo, &fakeLoop{result: agentloopsvc.RunResult{Result: agentruntime.Result{StopReason: agentloopsvc.StopDone}}}, nil)
 
 	resp, err := uc.Execute(context.Background(), baseCmd())
 	if err != nil {
@@ -594,7 +595,7 @@ func TestSend_DefersLeaseRelease_OnLoopError(t *testing.T) {
 
 func TestSend_HappyPath_ReleasesLeaseAfterDone(t *testing.T) {
 	repo := &fakeChatRepo{conv: goodConv(), leaseResult: chat.LeaseAcquired}
-	loop := &fakeLoop{result: agentloopsvc.RunResult{StopReason: agentloopsvc.StopDone}}
+	loop := &fakeLoop{result: agentloopsvc.RunResult{Result: agentruntime.Result{StopReason: agentloopsvc.StopDone}}}
 	uc := newUC(repo, loop, nil)
 
 	resp, err := uc.Execute(context.Background(), baseCmd())

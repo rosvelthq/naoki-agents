@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"naokiagents/service/core/application/unit"
+	"naokiagents/services/agentruntime/tools/unit"
 )
 
 // SplitRepoFullName parses "owner/name" from a VCS full_name.

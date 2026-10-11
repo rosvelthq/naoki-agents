@@ -14,3 +14,5 @@ replace (
 	naokiagents/service/core/ports => ../../../../core/ports
 	naokiagents/service/infrastructure/postgresql => ../../../../infrastructure/postgresql
 )
+
+replace naokiagents/platform/llm => ../../../../../platform/llm

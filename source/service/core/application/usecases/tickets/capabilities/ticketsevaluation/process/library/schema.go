@@ -1,7 +1,7 @@
 package library
 
 import (
-	"naokiagents/service/core/application/library/tools/definition"
+	"naokiagents/services/agentruntime/tools/definition"
 	"naokiagents/service/core/ports/output"
 )
 

@@ -375,6 +375,27 @@ func TestRemote_RunToolReturnsTheResult(t *testing.T) {
 	}
 }
 
+// A tool that runs and refuses answers 422 with its own result as the body
+// (nkpod, forwarded by the node). That is the tool's answer for the model, not
+// a failed call; a 422 carrying a node error is still an error.
+func TestRemote_RunToolReturnsARefusalAsAResult(t *testing.T) {
+	node := &fakeNode{toolStatus: http.StatusUnprocessableEntity, toolBody: map[string]any{"ok": false, "error": "path is not a directory"}}
+	remote, _ := newFake(t, node)
+	got, err := remote.RunTool(context.Background(), "job-8f21:agent", "list_dir", []byte(`{"path":"/workspace/x"}`))
+	if err != nil {
+		t.Fatalf("RunTool: %v, want the refusal as a result", err)
+	}
+	if got.OK || got.Error != "path is not a directory" {
+		t.Fatalf("got %+v", got)
+	}
+
+	node = &fakeNode{toolStatus: http.StatusUnprocessableEntity, toolBody: map[string]any{"code": "INVALID", "message": "bad args"}}
+	remote, _ = newFake(t, node)
+	if _, err := remote.RunTool(context.Background(), "job-8f21:agent", "list_dir", nil); err == nil {
+		t.Fatal("a 422 node error must stay an error")
+	}
+}
+
 // TestRemote_RefusesWhatItCannotSay is the whole point of the Declaration: every
 // field this protocol has no room for is refused with a code, before anything
 // reaches the wire. Silently dropping any of these is the failure mode this

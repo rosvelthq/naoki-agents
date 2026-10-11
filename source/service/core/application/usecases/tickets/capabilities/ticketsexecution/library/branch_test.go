@@ -10,7 +10,7 @@ import (
 	"sync"
 	"testing"
 
-	"naokiagents/service/core/application/unit"
+	"naokiagents/services/agentruntime/tools/unit"
 )
 
 type seqEnv struct {

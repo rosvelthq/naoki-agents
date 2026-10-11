@@ -4,8 +4,8 @@ import (
 	"context"
 	"fmt"
 
-	"naokiagents/service/core/application/library/tools/internal/core"
-	"naokiagents/service/core/application/unit"
+	"naokiagents/services/agentruntime/tools/core"
+	"naokiagents/services/agentruntime/tools/unit"
 )
 
 const RelativePath = ".naoki/NAOKIFILE"

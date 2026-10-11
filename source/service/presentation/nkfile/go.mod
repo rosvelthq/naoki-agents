@@ -13,11 +13,16 @@ require (
 
 require (
 	github.com/kr/text v0.2.0 // indirect
+	naokiagents/platform/llm v0.0.0 // indirect
+	naokiagents/platform/safenet v0.0.0 // indirect
+	naokiagents/services/agentruntime v0.0.0 // indirect
+	naokiagents/services/agentruntime/tools v0.0.0 // indirect
 	naokiagents/services/conversations v0.0.0 // indirect
 	naokiagents/services/ecosystem v0.0.0 // indirect
 )
 
 replace (
+	naokiagents/platform/safenet => ../../../platform/safenet
 	naokiagents/service/adapters/imagebuilder/localregistry => ../../adapters/imagebuilder/localregistry
 	naokiagents/service/adapters/naokifileparser/yaml => ../../adapters/naokifileparser/yaml
 	naokiagents/service/adapters/repositories/chatrepository/postgresql => ../../adapters/repositories/chatrepository/postgresql
@@ -28,6 +33,7 @@ replace (
 	naokiagents/service/core/domain => ../../core/domain
 	naokiagents/service/core/ports => ../../core/ports
 	naokiagents/service/infrastructure/postgresql => ../../infrastructure/postgresql
+	naokiagents/services/agentruntime/tools => ../../../services/agentruntime/tools
 	naokiagents/services/ecosystem/docker => ../../../services/ecosystem/docker
 	naokiagents/services/ecosystem/mock => ../../../services/ecosystem/mock
 )
@@ -35,3 +41,7 @@ replace (
 replace naokiagents/services/ecosystem => ../../../services/ecosystem
 
 replace naokiagents/services/conversations => ../../../services/conversations
+
+replace naokiagents/platform/llm => ../../../platform/llm
+
+replace naokiagents/services/agentruntime => ../../../services/agentruntime

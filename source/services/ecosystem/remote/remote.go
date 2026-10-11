@@ -440,7 +440,17 @@ func (r *Driver) RunTool(ctx context.Context, ref ecosystem.UnitRef, name string
 
 	var out ecosystem.ToolResult
 	endpoint := r.unitURL(id, unit) + "/tools/" + url.PathEscape(tool)
-	err = r.callRaw(ctx, op, http.MethodPost, endpoint, args, &out, r.requestTimeout)
+	resp, err := r.client.Do(ctx, http.MethodPost, endpoint, args, r.requestTimeout)
+	if err != nil {
+		return ecosystem.ToolResult{}, transportError(op, err)
+	}
+	if res, ok := toolRefusal(resp.Status, resp.Body); ok {
+		// The tool ran and said no. nkpod answers that with 422 and the
+		// result itself as the body, and the node forwards both: it is the
+		// tool's answer for the model, not a failure of the call.
+		return res, nil
+	}
+	err = decodeResponse(op, resp.Status, resp.Body, &out)
 	if err != nil {
 		// A node that predates the code field answers 404 for all three of
 		// "no such tool", "no such unit" and "no such ecosystem". Collapsing
@@ -821,27 +831,56 @@ func (r *Driver) callRaw(
 ) error {
 	resp, err := r.client.Do(ctx, method, endpoint, raw, timeout)
 	if err != nil {
-		var failure *transport.Failure
-		if errors.As(err, &failure) {
-			switch failure.Kind {
-			case transport.KindRequest:
-				return ecosystem.Wrap(ecosystem.CodeInvalid, op, failure)
-			case transport.KindTransport, transport.KindRead:
-				return ecosystem.Wrap(ecosystem.CodeUnavailable, op, failure)
-			}
+		return transportError(op, err)
+	}
+	return decodeResponse(op, resp.Status, resp.Body, out)
+}
+
+// transportError classifies a call that got no response.
+func transportError(op string, err error) error {
+	var failure *transport.Failure
+	if errors.As(err, &failure) {
+		switch failure.Kind {
+		case transport.KindRequest:
+			return ecosystem.Wrap(ecosystem.CodeInvalid, op, failure)
+		case transport.KindTransport, transport.KindRead:
+			return ecosystem.Wrap(ecosystem.CodeUnavailable, op, failure)
 		}
-		return ecosystem.Wrap(ecosystem.CodeInternal, op, err)
 	}
-	if resp.Status >= http.StatusBadRequest {
-		return ecosystem.ErrorFromResponse(op, resp.Status, resp.Body)
+	return ecosystem.Wrap(ecosystem.CodeInternal, op, err)
+}
+
+// decodeResponse turns an error status into its Error and decodes a success
+// body into out (when out is non-nil and there is a body).
+func decodeResponse(op string, status int, body []byte, out any) error {
+	if status >= http.StatusBadRequest {
+		return ecosystem.ErrorFromResponse(op, status, body)
 	}
-	if out == nil || len(resp.Body) == 0 {
+	if out == nil || len(body) == 0 {
 		return nil
 	}
-	if err := json.Unmarshal(resp.Body, out); err != nil {
+	if err := json.Unmarshal(body, out); err != nil {
 		return ecosystem.Wrap(ecosystem.CodeInternal, op, fmt.Errorf("decode %s response: %w", op, err))
 	}
 	return nil
+}
+
+// toolRefusal recognises a tool that ran and refused: a 422 whose body is a
+// ToolResult with ok=false. A 422 carrying anything else (a node error) is not
+// one, and stays an error.
+func toolRefusal(status int, body []byte) (ecosystem.ToolResult, bool) {
+	if status != http.StatusUnprocessableEntity {
+		return ecosystem.ToolResult{}, false
+	}
+	var res struct {
+		OK      *bool  `json:"ok"`
+		Content string `json:"content"`
+		Error   string `json:"error"`
+	}
+	if json.Unmarshal(body, &res) != nil || res.OK == nil || *res.OK {
+		return ecosystem.ToolResult{}, false
+	}
+	return ecosystem.ToolResult{OK: false, Content: res.Content, Error: res.Error}, true
 }
 
 func (r *Driver) ecosystemURL(id string) string {

@@ -3,10 +3,10 @@ package systemskill
 import (
 	"strings"
 
-	gitcommit "naokiagents/service/core/application/library/tools/namespaces/git/gitcommit"
-	gitdiff "naokiagents/service/core/application/library/tools/namespaces/git/gitdiff"
-	gitstatus "naokiagents/service/core/application/library/tools/namespaces/git/gitstatus"
-	donetool "naokiagents/service/core/application/library/tools/namespaces/virtual/done"
+	gitcommit "naokiagents/services/agentruntime/tools/namespaces/git/gitcommit"
+	gitdiff "naokiagents/services/agentruntime/tools/namespaces/git/gitdiff"
+	gitstatus "naokiagents/services/agentruntime/tools/namespaces/git/gitstatus"
+	donetool "naokiagents/services/agentruntime/tools/namespaces/virtual/done"
 )
 
 // sessionGitPersist teaches interactive sessions that judged persist runs at

@@ -1,128 +1,46 @@
-// Package retry handles transient LLM API failures. By default it makes
-// up to 10 retries with exponential backoff, a 500 ms base delay and a
-// 32 s cap before adding jitter. Retry-After overrides the delay.
+// Package retry is the legacy import path for naokiagents/platform/retry.
 package retry
 
 import (
 	"context"
-	"errors"
-	"fmt"
-	"math/rand/v2"
+	"net/http"
 	"time"
+
+	platformretry "naokiagents/platform/retry"
 )
 
-// ErrorClass categorises LLM API errors for retry decisions.
-type ErrorClass int
+type ErrorClass = platformretry.ErrorClass
 
 const (
-	ClassTransient      ErrorClass = iota // network blip, connection reset
-	ClassRateLimit                        // 429
-	ClassServerError                      // 500-599
-	ClassTimeout                          // 408, context deadline
-	ClassBadRequest                       // 400 — do not retry
-	ClassUnauthorized                     // 401 / 403 — do not retry
-	ClassNotFound                         // 404 — do not retry
-	ClassContextTooLong                   // prompt is too long — surface for truncation
-	ClassPermanent                        // everything else — do not retry
+	ClassTransient      = platformretry.ClassTransient
+	ClassRateLimit      = platformretry.ClassRateLimit
+	ClassServerError    = platformretry.ClassServerError
+	ClassTimeout        = platformretry.ClassTimeout
+	ClassBadRequest     = platformretry.ClassBadRequest
+	ClassUnauthorized   = platformretry.ClassUnauthorized
+	ClassNotFound       = platformretry.ClassNotFound
+	ClassContextTooLong = platformretry.ClassContextTooLong
+	ClassPermanent      = platformretry.ClassPermanent
 )
 
-// Retryable reports whether the error class is safe to retry.
-func (c ErrorClass) Retryable() bool {
-	switch c {
-	case ClassTransient, ClassRateLimit, ClassServerError, ClassTimeout:
-		return true
-	default:
-		return false
-	}
-}
+type Config = platformretry.Config
+type Error = platformretry.Error
+type Classifier = platformretry.Classifier
 
-// Config controls retry behaviour.
-type Config struct {
-	MaxRetries int           // default 10
-	BaseDelay  time.Duration // default 500ms
-	MaxDelay   time.Duration // default 32s
-}
+func DefaultConfig() Config { return platformretry.DefaultConfig() }
 
-// DefaultConfig returns the default retry settings.
-func DefaultConfig() Config {
-	return Config{
-		MaxRetries: 10,
-		BaseDelay:  500 * time.Millisecond,
-		MaxDelay:   32 * time.Second,
-	}
-}
-
-// Error wraps an API error with classification metadata.
-type Error struct {
-	Class      ErrorClass
-	StatusCode int
-	Message    string
-	RetryAfter time.Duration // from Retry-After header; 0 if absent
-	Err        error         // original error
-}
-
-func (e *Error) Error() string {
-	if e.Message != "" {
-		return e.Message
-	}
-	if e.Err != nil {
-		return e.Err.Error()
-	}
-	return fmt.Sprintf("LLM API error (class %d, status %d)", e.Class, e.StatusCode)
-}
-
-func (e *Error) Unwrap() error { return e.Err }
-
-// Classifier maps a raw error to an ErrorClass.
-type Classifier func(error) ErrorClass
-
-// WithRetry calls fn up to cfg.MaxRetries+1 times with exponential backoff.
-// On error, classify determines the error class. Non-retryable errors are
-// returned immediately. If the error is a *Error carrying a RetryAfter
-// duration, that value overrides the computed delay.
 func WithRetry[T any](ctx context.Context, cfg Config, classify Classifier, fn func(context.Context) (T, error)) (T, error) {
-	var zero T
-	var lastErr error
-
-	for attempt := 0; attempt <= cfg.MaxRetries; attempt++ {
-		if attempt > 0 {
-			delay := computeDelay(cfg, attempt, lastErr)
-			select {
-			case <-time.After(delay):
-			case <-ctx.Done():
-				return zero, ctx.Err()
-			}
-		}
-
-		result, err := fn(ctx)
-		if err == nil {
-			return result, nil
-		}
-
-		class := classify(err)
-		if !class.Retryable() {
-			return zero, err
-		}
-		lastErr = err
-	}
-
-	return zero, fmt.Errorf("request failed after %d attempts: %w", cfg.MaxRetries+1, lastErr)
+	return platformretry.WithRetry(ctx, cfg, classify, fn)
 }
 
-func computeDelay(cfg Config, attempt int, lastErr error) time.Duration {
-	// Honour Retry-After if present.
-	var re *Error
-	if errors.As(lastErr, &re) && re.RetryAfter > 0 {
-		return re.RetryAfter
-	}
+func ClassifyHTTPStatus(status int) ErrorClass { return platformretry.ClassifyHTTPStatus(status) }
 
-	// Exponential: base * 2^(attempt-1), capped at max.
-	delay := cfg.BaseDelay * time.Duration(1<<uint(attempt-1))
-	if delay > cfg.MaxDelay {
-		delay = cfg.MaxDelay
-	}
+func ClassifyConnError(err error) ErrorClass { return platformretry.ClassifyConnError(err) }
 
-	// Add jitter: [0, BaseDelay).
-	jitter := time.Duration(rand.Int64N(int64(cfg.BaseDelay)))
-	return delay + jitter
+func ParseRetryAfter(header string) time.Duration { return platformretry.ParseRetryAfter(header) }
+
+func IsPromptTooLong(msg string) bool { return platformretry.IsPromptTooLong(msg) }
+
+func NewHTTPClient(responseHeaderTimeout time.Duration) *http.Client {
+	return platformretry.NewHTTPClient(responseHeaderTimeout)
 }

@@ -5,13 +5,13 @@ import (
 
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	resolveenv "naokiagents/service/core/application/services/projects"
-	"naokiagents/service/core/application/unit"
 	"naokiagents/service/core/domain/naokifile"
 	"naokiagents/service/core/domain/repoimagebuild"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/ticketexecution"
 	"naokiagents/service/core/domain/vcs"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/services/agentruntime/tools/unit"
 )
 
 // Resolved is the workspace topology produced by preflight.

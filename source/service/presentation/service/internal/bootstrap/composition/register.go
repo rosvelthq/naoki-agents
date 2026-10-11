@@ -32,7 +32,6 @@ import (
 	agenticprompt "naokiagents/service/core/application/library/agenticprompt"
 	nfworkspace "naokiagents/service/core/application/library/tools/namespaces/naokifile/workspace"
 	agenticagent "naokiagents/service/core/application/services/agenticagent"
-	agentloophatsu "naokiagents/service/core/application/services/agentloop/engines/hatsu"
 	entitlements "naokiagents/service/core/application/services/billing/entitlements"
 	assistantplan "naokiagents/service/core/application/services/chat/assistantplan"
 	assistantreads "naokiagents/service/core/application/services/chat/assistantreads"
@@ -191,6 +190,7 @@ import (
 	"naokiagents/service/infrastructure/postgresql"
 	"naokiagents/service/presentation/service/internal/bootstrap/config"
 	"naokiagents/service/presentation/service/internal/bootstrap/llmregistry"
+	agentloophatsu "naokiagents/services/agentruntime/hatsu"
 	"naokiagents/services/conversations"
 	"naokiagents/services/ecosystem"
 )
@@ -538,6 +538,9 @@ func RegisterAll(app *App, deps RegisterDeps) error {
 	})
 
 	if deps.Chat.Enabled || deps.Sessions.Enabled || deps.Agentic.Enabled {
+		AddSingleton(app, func(di.Resolver) (interfaces.TurngateService, error) {
+			return turngate.NewService(), nil
+		})
 		AddScoped(app, func(r di.Resolver) (interfaces.AssistantReadsService, error) {
 			return assistantreads.NewService(
 				di.MustGet[output.TicketRepository](r),
@@ -1478,10 +1481,6 @@ func registerSessionUseCases(app *App, deps RegisterDeps) {
 			PublicBaseURL:     deps.EnvironmentPublicBaseURL,
 			PersistAgent:      persistAgent,
 		}), nil
-	})
-
-	AddSingleton(app, func(di.Resolver) (interfaces.TurngateService, error) {
-		return turngate.NewService(), nil
 	})
 
 	AddScoped(app, func(r di.Resolver) (*createsession.UseCase, error) {

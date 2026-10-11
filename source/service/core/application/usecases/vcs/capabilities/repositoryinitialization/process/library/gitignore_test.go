@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"naokiagents/service/core/application/unit"
+	"naokiagents/services/agentruntime/tools/unit"
 )
 
 // shellEnv runs the command on the test host. The guard this file writes is a

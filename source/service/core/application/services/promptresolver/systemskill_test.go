@@ -7,7 +7,7 @@ import (
 
 	testworkspace "naokiagents/service/core/application/library/tools/namespaces/naokifile/workspace/testworkspace"
 	validateworkspace "naokiagents/service/core/application/library/tools/namespaces/naokifile/workspace/validateworkspace"
-	donetool "naokiagents/service/core/application/library/tools/namespaces/virtual/done"
+	donetool "naokiagents/services/agentruntime/tools/namespaces/virtual/done"
 	"naokiagents/service/core/application/services/promptresolver"
 	"naokiagents/service/core/application/usecases/testutil"
 	"naokiagents/service/core/domain/job"

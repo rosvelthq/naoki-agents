@@ -11,7 +11,7 @@ import (
 	"naokiagents/service/core/application/library/gitpersist"
 	"naokiagents/service/core/application/library/sessionworkspace"
 	agentlooptools "naokiagents/service/core/application/library/tools"
-	"naokiagents/service/core/application/unit"
+	"naokiagents/services/agentruntime/tools/unit"
 )
 
 const emergencyFallbackReason = "emergency fallback"

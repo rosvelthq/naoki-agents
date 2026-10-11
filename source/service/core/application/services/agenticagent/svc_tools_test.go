@@ -10,6 +10,7 @@ import (
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/services/agentruntime"
 )
 
 type namedTool struct{ name string }
@@ -57,7 +58,7 @@ func (l *recordingLoop) Run(_ context.Context, in agentloopsvc.RunInput) (agentl
 	for _, tool := range in.Tools {
 		l.toolNames = append(l.toolNames, tool.Schema().Name)
 	}
-	return agentloopsvc.RunResult{StopReason: agentloopsvc.StopDone}, nil
+	return agentloopsvc.RunResult{Result: agentruntime.Result{StopReason: agentloopsvc.StopDone}}, nil
 }
 
 func newTestService(loop agentloopsvc.AgentLoop, dispatch interfaces.JobDispatchService) interfaces.AgenticAgentService {

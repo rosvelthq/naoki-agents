@@ -1,0 +1,19 @@
+package gitcommit
+
+import (
+	"naokiagents/platform/llm"
+	"naokiagents/services/agentruntime/tools/core"
+)
+
+func (*Tool) ToHumanString(call llm.ToolCall) string {
+	var a struct {
+		Message string `json:"message"`
+	}
+	if err := core.DecodeArgs(call.Arguments, &a); err != nil {
+		return Name
+	}
+	if msg := core.TruncateHuman(a.Message, core.MaxHumanLen); msg != "" {
+		return Name + ": " + msg
+	}
+	return Name
+}

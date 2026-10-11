@@ -11,7 +11,7 @@ import (
 	"time"
 
 	agentlooptools "naokiagents/service/core/application/library/tools"
-	"naokiagents/service/core/application/unit"
+	"naokiagents/services/agentruntime/tools/unit"
 )
 
 const (

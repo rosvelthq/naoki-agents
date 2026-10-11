@@ -43,3 +43,5 @@ replace (
 )
 
 replace naokiagents/services/ecosystem => ..
+
+replace naokiagents/platform/llm => ../../../platform/llm

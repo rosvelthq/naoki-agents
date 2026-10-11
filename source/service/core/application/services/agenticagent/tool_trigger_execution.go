@@ -8,7 +8,7 @@ import (
 
 	"naokiagents/service/core/application/library/jobenqueue"
 	execenqueue "naokiagents/service/core/application/library/jobenqueue/ticketsexecution"
-	"naokiagents/service/core/application/library/tools/definition"
+	"naokiagents/services/agentruntime/tools/definition"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/ports/output"

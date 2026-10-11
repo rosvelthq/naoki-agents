@@ -12,7 +12,7 @@ import (
 	ticketloop "naokiagents/service/core/application/library/agentloop/ticketloop"
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
 	"naokiagents/service/core/application/library/tools/namespaces/mcp"
-	virtualgiveup "naokiagents/service/core/application/library/tools/namespaces/virtual/giveup"
+	virtualgiveup "naokiagents/services/agentruntime/tools/namespaces/virtual/giveup"
 	"naokiagents/service/core/application/library/tools/namespaces/web/webfetch"
 	"naokiagents/service/core/application/library/tools/namespaces/web/websearch"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"

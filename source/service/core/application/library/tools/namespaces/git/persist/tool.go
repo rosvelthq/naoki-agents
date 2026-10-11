@@ -2,7 +2,7 @@ package persist
 
 import (
 	agentlooptools "naokiagents/service/core/application/library/tools"
-	"naokiagents/service/core/application/library/tools/internal/core"
+	"naokiagents/services/agentruntime/tools/core"
 )
 
 type Tool struct {

@@ -12,7 +12,7 @@ import (
 	"naokiagents/service/core/application/library/gitcloneurl"
 	"naokiagents/service/core/application/library/gitpersist"
 	agentlooptools "naokiagents/service/core/application/library/tools"
-	"naokiagents/service/core/application/unit"
+	"naokiagents/services/agentruntime/tools/unit"
 	domainenvironment "naokiagents/service/core/domain/environment"
 	"naokiagents/services/ecosystem"
 )

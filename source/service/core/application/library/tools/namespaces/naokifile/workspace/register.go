@@ -1,11 +1,11 @@
 package workspace
 
 import (
-	"naokiagents/service/core/application/library/tools/internal/core"
 	wsinternal "naokiagents/service/core/application/library/tools/namespaces/naokifile/workspace/internal"
 	testworkspace "naokiagents/service/core/application/library/tools/namespaces/naokifile/workspace/testworkspace"
 	validateworkspace "naokiagents/service/core/application/library/tools/namespaces/naokifile/workspace/validateworkspace"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
+	"naokiagents/services/agentruntime/tools/core"
 )
 
 // Re-exported for callers outside this tree, which cannot reach the internal

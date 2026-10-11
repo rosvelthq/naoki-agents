@@ -1,0 +1,178 @@
+package openai
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"naokiagents/platform/llm"
+)
+
+func readAll(r *http.Request) []byte {
+	b, _ := io.ReadAll(r.Body)
+	r.Body.Close()
+	return b
+}
+
+func newTestServer(t *testing.T, h http.HandlerFunc) (*httptest.Server, *Client) {
+	t.Helper()
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+	cfg := DefaultConfig()
+	cfg.APIKey = "test"
+	cfg.BaseURL = srv.URL
+	cfg.MaxRetries = 2
+	cfg.RetryBaseDelay = time.Millisecond
+	cfg.RetryMaxDelay = 2 * time.Millisecond
+	c, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return srv, c
+}
+
+func TestComplete_HappyPath(t *testing.T) {
+	var gotBody []byte
+	_, c := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		gotBody = readAll(r)
+		if auth := r.Header.Get("Authorization"); auth != "Bearer test" {
+			t.Errorf("auth header = %q", auth)
+		}
+		fmt.Fprint(w, `{"id":"i","model":"gpt-4o","choices":[{"index":0,"message":{"role":"assistant","content":"hello"},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}`)
+	})
+	res, err := c.Complete(context.Background(),
+		[]llm.Message{
+			{Role: llm.RoleSystem, Content: "be helpful"},
+			{Role: llm.RoleUser, Content: "hi"},
+		},
+		llm.CompleteOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Content != "hello" {
+		t.Errorf("content = %q", res.Content)
+	}
+	if res.Usage.TotalTokens != 15 {
+		t.Errorf("usage wrong: %+v", res.Usage)
+	}
+	if !strings.Contains(string(gotBody), `"role":"system"`) {
+		t.Errorf("system role missing from request body: %s", gotBody)
+	}
+}
+
+func TestComplete_RetryOn500(t *testing.T) {
+	var calls int
+	_, c := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if calls < 2 {
+			http.Error(w, `{"error":{"message":"boom","type":"server_error"}}`, http.StatusInternalServerError)
+			return
+		}
+		fmt.Fprint(w, `{"choices":[{"message":{"role":"assistant","content":"ok"}}],"usage":{}}`)
+	})
+	_, err := c.Complete(context.Background(), nil, llm.CompleteOptions{})
+	if err != nil {
+		t.Fatalf("expected retry to succeed: %v", err)
+	}
+	if calls != 2 {
+		t.Errorf("calls = %d, want 2 (one retry)", calls)
+	}
+}
+
+func TestComplete_NoRetryOn401(t *testing.T) {
+	var calls int
+	_, c := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		http.Error(w, `{"error":{"message":"bad key","type":"invalid_api_key"}}`, http.StatusUnauthorized)
+	})
+	_, err := c.Complete(context.Background(), nil, llm.CompleteOptions{})
+	if err == nil {
+		t.Fatal("expected error")
+	}
+	if calls != 1 {
+		t.Errorf("401 must not be retried; calls = %d", calls)
+	}
+	if !strings.Contains(err.Error(), "bad key") {
+		t.Errorf("err missing API message: %v", err)
+	}
+}
+
+func TestNew_RequiresAPIKey(t *testing.T) {
+	if _, err := New(Config{}); err == nil {
+		t.Error("expected error without API key")
+	}
+}
+
+type roundTripperFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripperFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func jsonResp(status int, body string) *http.Response {
+	return &http.Response{
+		StatusCode: status,
+		Body:       io.NopCloser(strings.NewReader(body)),
+		Header:     http.Header{},
+	}
+}
+
+func newSendClient(t *testing.T, rt roundTripperFunc) *Client {
+	t.Helper()
+	c, err := NewWithHTTPClient(Config{
+		APIKey:       "test-key",
+		BaseURL:      "https://example.invalid",
+		DefaultModel: "gpt-4o",
+	}, &http.Client{Transport: rt})
+	if err != nil {
+		t.Fatalf("new client: %v", err)
+	}
+	return c
+}
+
+func TestSendMessage_ToolUseRoundTrip(t *testing.T) {
+	const body = `{
+		"id":"x","model":"gpt-4o",
+		"choices":[{"index":0,"message":{"role":"assistant","content":"thinking",
+			"tool_calls":[{"id":"call_1","type":"function",
+				"function":{"name":"read_file","arguments":"{\"path\":\"/workspace/README.md\"}"}}]},
+			"finish_reason":"tool_calls"}],
+		"usage":{"prompt_tokens":100,"completion_tokens":20,"total_tokens":120}}`
+	c := newSendClient(t, func(r *http.Request) (*http.Response, error) {
+		return jsonResp(200, body), nil
+	})
+	resp, err := c.SendMessage(context.Background(),
+		[]llm.Message{{Role: llm.RoleUser, Content: "go"}},
+		[]llm.ToolSchema{{Name: "read_file", Schema: json.RawMessage(`{"type":"object"}`)}},
+		llm.SendOptions{})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if resp.FinishReason != llm.FinishToolUse || len(resp.ToolCalls) != 1 {
+		t.Errorf("resp = %+v", resp)
+	}
+}
+
+func TestSendMessage_PermanentError(t *testing.T) {
+	c := newSendClient(t, func(r *http.Request) (*http.Response, error) {
+		return jsonResp(401, `{"error":{"message":"bad key","type":"invalid_api_key"}}`), nil
+	})
+	_, err := c.SendMessage(context.Background(),
+		[]llm.Message{{Role: llm.RoleUser, Content: "go"}},
+		nil, llm.SendOptions{})
+	if err == nil || !errors.Is(err, llm.ErrPermanent) {
+		t.Fatalf("err = %v, want ErrLLMPermanent", err)
+	}
+}
+
+func TestModelLimits(t *testing.T) {
+	c := newSendClient(t, func(r *http.Request) (*http.Response, error) { return nil, nil })
+	if got := c.ModelLimits("gpt-4o"); got.ContextWindow != 0 {
+		t.Errorf("adapter must not ship model config = %+v", got)
+	}
+}

@@ -1,8 +1,8 @@
 package reportblocked
 
 import (
-	"naokiagents/service/core/application/library/tools/definition"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/services/agentruntime/tools/definition"
 )
 
 const Name = "report_blocked"

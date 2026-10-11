@@ -5,7 +5,7 @@ import (
 	"encoding/base64"
 	"fmt"
 
-	"naokiagents/service/core/application/unit"
+	"naokiagents/services/agentruntime/tools/unit"
 )
 
 // DefaultGitignore is what the first commit gets when the scaffold produced no

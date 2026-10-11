@@ -6,7 +6,6 @@ import (
 	ghblobreader "naokiagents/service/adapters/naokifileblobreader/github"
 	environmentrepo "naokiagents/service/adapters/repositories/environmentrepository/postgresql"
 	"naokiagents/service/core/application/interfaces"
-	agentloophatsu "naokiagents/service/core/application/services/agentloop/engines/hatsu"
 	environmentlifecycle "naokiagents/service/core/application/services/environments/environmentlifecycle"
 	declaredreqs "naokiagents/service/core/application/services/projects"
 	resolverepofile "naokiagents/service/core/application/services/workspace"
@@ -22,6 +21,7 @@ import (
 	"naokiagents/service/core/ports/input"
 	"naokiagents/service/core/ports/output"
 	"naokiagents/service/infrastructure/di"
+	agentloophatsu "naokiagents/services/agentruntime/hatsu"
 )
 
 func registerEnvironmentUseCases(app *App, deps RegisterDeps, org func(di.Resolver) input.CurrentOrganization) {

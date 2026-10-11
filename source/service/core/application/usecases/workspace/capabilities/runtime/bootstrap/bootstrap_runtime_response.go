@@ -5,7 +5,7 @@ import (
 	"time"
 
 	"naokiagents/service/core/application/interfaces"
-	"naokiagents/service/core/application/unit"
+	"naokiagents/services/agentruntime/tools/unit"
 	"naokiagents/services/ecosystem"
 )
 

@@ -1,8 +1,8 @@
 package testworkspace
 
 import (
-	"naokiagents/service/core/application/library/tools/definition"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/services/agentruntime/tools/definition"
 )
 
 const Name = "test_workspace_naokifile"

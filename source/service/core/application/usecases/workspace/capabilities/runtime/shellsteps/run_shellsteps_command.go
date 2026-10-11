@@ -2,7 +2,7 @@ package shellsteps
 
 import (
 	"naokiagents/service/core/application/interfaces"
-	"naokiagents/service/core/application/unit"
+	"naokiagents/services/agentruntime/tools/unit"
 	"naokiagents/service/core/domain/naokifile"
 	"naokiagents/service/core/ports/output"
 )

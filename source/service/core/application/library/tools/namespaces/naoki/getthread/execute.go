@@ -6,11 +6,11 @@ import (
 	"errors"
 
 	"naokiagents/service/core/application/library/ticketcontext"
-	"naokiagents/service/core/application/library/tools/internal/core"
 	"naokiagents/service/core/application/library/tools/namespaces/naoki/naokihost"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
-	"naokiagents/service/core/application/unit"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/services/agentruntime/tools/core"
+	"naokiagents/services/agentruntime/tools/unit"
 )
 
 func (t *Tool) Execute(ctx context.Context, call output.LLMToolCall) (agentloopsvc.ToolOutput, error) {

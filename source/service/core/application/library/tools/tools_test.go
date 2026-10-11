@@ -5,31 +5,32 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"naokiagents/service/core/application/library/gitpersist"
 	agentlooptools "naokiagents/service/core/application/library/tools"
-	toolcore "naokiagents/service/core/application/library/tools/internal/core"
-	fsapplypatch "naokiagents/service/core/application/library/tools/namespaces/fs/applypatch"
-	fseditfile "naokiagents/service/core/application/library/tools/namespaces/fs/editfile"
-	fsfindfiles "naokiagents/service/core/application/library/tools/namespaces/fs/findfiles"
-	fsgrep "naokiagents/service/core/application/library/tools/namespaces/fs/grep"
-	fslistdir "naokiagents/service/core/application/library/tools/namespaces/fs/listdir"
-	fsreadfile "naokiagents/service/core/application/library/tools/namespaces/fs/readfile"
-	fswritefile "naokiagents/service/core/application/library/tools/namespaces/fs/writefile"
-	gitcommit "naokiagents/service/core/application/library/tools/namespaces/git/gitcommit"
-	gitdiff "naokiagents/service/core/application/library/tools/namespaces/git/gitdiff"
 	gitensuretool "naokiagents/service/core/application/library/tools/namespaces/git/gitensure"
-	gitlog "naokiagents/service/core/application/library/tools/namespaces/git/gitlog"
-	gitstatus "naokiagents/service/core/application/library/tools/namespaces/git/gitstatus"
 	gitpersisttool "naokiagents/service/core/application/library/tools/namespaces/git/persist"
-	shellrun "naokiagents/service/core/application/library/tools/namespaces/shell/run"
-	virtualdone "naokiagents/service/core/application/library/tools/namespaces/virtual/done"
-	virtualgiveup "naokiagents/service/core/application/library/tools/namespaces/virtual/giveup"
-	webhttprequest "naokiagents/service/core/application/library/tools/namespaces/web/httprequest"
 	webfetch "naokiagents/service/core/application/library/tools/namespaces/web/webfetch"
 	websearch "naokiagents/service/core/application/library/tools/namespaces/web/websearch"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
-	"naokiagents/service/core/application/unit"
 	"naokiagents/service/core/domain/ticketexecution"
 	"naokiagents/service/core/ports/output"
+	toolcore "naokiagents/services/agentruntime/tools/core"
+	fsapplypatch "naokiagents/services/agentruntime/tools/namespaces/fs/applypatch"
+	fseditfile "naokiagents/services/agentruntime/tools/namespaces/fs/editfile"
+	fsfindfiles "naokiagents/services/agentruntime/tools/namespaces/fs/findfiles"
+	fsgrep "naokiagents/services/agentruntime/tools/namespaces/fs/grep"
+	fslistdir "naokiagents/services/agentruntime/tools/namespaces/fs/listdir"
+	fsreadfile "naokiagents/services/agentruntime/tools/namespaces/fs/readfile"
+	fswritefile "naokiagents/services/agentruntime/tools/namespaces/fs/writefile"
+	gitcommit "naokiagents/services/agentruntime/tools/namespaces/git/gitcommit"
+	gitdiff "naokiagents/services/agentruntime/tools/namespaces/git/gitdiff"
+	gitlog "naokiagents/services/agentruntime/tools/namespaces/git/gitlog"
+	gitstatus "naokiagents/services/agentruntime/tools/namespaces/git/gitstatus"
+	shellrun "naokiagents/services/agentruntime/tools/namespaces/shell/run"
+	virtualdone "naokiagents/services/agentruntime/tools/namespaces/virtual/done"
+	virtualgiveup "naokiagents/services/agentruntime/tools/namespaces/virtual/giveup"
+	webhttprequest "naokiagents/services/agentruntime/tools/namespaces/web/httprequest"
+	"naokiagents/services/agentruntime/tools/unit"
 	"naokiagents/services/ecosystem"
 	"strings"
 	"testing"
@@ -163,7 +164,7 @@ func TestWriteFile_BytesWritten(t *testing.T) {
 			return unit.Result{ExitCode: 0}, nil
 		}
 		return unit.Result{ExitCode: 0}, nil
-	})), output.LLMToolCall{Name: "write_file", Arguments: args})
+	}), gitpersist.WriteGuard{}), output.LLMToolCall{Name: "write_file", Arguments: args})
 	if !wrote {
 		t.Fatal("expected write via exec")
 	}
@@ -178,6 +179,20 @@ func TestWriteFile_BytesWritten(t *testing.T) {
 	}
 }
 
+func TestWriteFile_NaokiGuardProtectsGitignore(t *testing.T) {
+	wrote := false
+	out := execTool(t, fswritefile.New(testHost(func(cmd []string) (unit.Result, error) {
+		if len(cmd) > 0 && cmd[0] == "cat" {
+			return unit.Result{Stdout: "node_modules/\n"}, nil
+		}
+		wrote = true
+		return unit.Result{}, nil
+	}), gitpersist.WriteGuard{}), output.LLMToolCall{Arguments: json.RawMessage(`{"workspace":"ws","path":".gitignore","content":"node_modules/\n.naoki/\n"}`)})
+	if wrote || !strings.Contains(out.Content, "WARNING") {
+		t.Fatalf("write=%v output=%q", wrote, out.Content)
+	}
+}
+
 func TestEditFile_ReplaceUniqueOccurrence(t *testing.T) {
 	out := execTool(t, fseditfile.New(testHost(func(cmd []string) (unit.Result, error) {
 		if len(cmd) >= 2 && cmd[0] == "cat" {
@@ -187,7 +202,7 @@ func TestEditFile_ReplaceUniqueOccurrence(t *testing.T) {
 			return unit.Result{ExitCode: 0}, nil
 		}
 		return unit.Result{ExitCode: 0}, nil
-	})), output.LLMToolCall{
+	}), gitpersist.WriteGuard{}), output.LLMToolCall{
 		Name:      "edit_file",
 		Arguments: json.RawMessage(`{"workspace":"ws","path":"edit.txt","old_text":"world","new_text":"go"}`),
 	})
@@ -206,7 +221,7 @@ func TestEditFile_RejectsAmbiguousEditWithoutGuard(t *testing.T) {
 			wrote = true
 		}
 		return unit.Result{ExitCode: 0}, nil
-	})), output.LLMToolCall{
+	}), gitpersist.WriteGuard{}), output.LLMToolCall{
 		Name:      "edit_file",
 		Arguments: json.RawMessage(`{"workspace":"ws","path":"edit.txt","old_text":"foo","new_text":"x"}`),
 	})
@@ -501,9 +516,9 @@ func TestSchemas_AllValidJSON(t *testing.T) {
 	host := emptyHost()
 	for _, tool := range []agentloopsvc.Tool{
 		fsreadfile.New(host),
-		fseditfile.New(host),
+		fseditfile.New(host, gitpersist.WriteGuard{}),
 		fsfindfiles.New(host),
-		fswritefile.New(host),
+		fswritefile.New(host, gitpersist.WriteGuard{}),
 		fsapplypatch.New(host),
 		fslistdir.New(host),
 		fsgrep.New(host),

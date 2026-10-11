@@ -2,7 +2,7 @@ package process
 
 import (
 	agentlooptools "naokiagents/service/core/application/library/tools"
-	"naokiagents/service/core/application/unit"
+	"naokiagents/services/agentruntime/tools/unit"
 )
 
 // resolveAll is every workspace the host can reach right now, as executors.

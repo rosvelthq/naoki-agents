@@ -1,41 +1,20 @@
+// Package tools retains the host aliases used by legacy callers.
 package tools
 
-import (
-	"naokiagents/service/core/application/library/tools/internal/core"
-	"naokiagents/service/core/application/library/tools/workspaces"
-	agentloopsvc "naokiagents/service/core/application/services/agentloop"
-	"naokiagents/services/ecosystem"
-)
+import runtimetools "naokiagents/services/agentruntime/tools"
 
-type (
-	Host        = workspaces.Host
-	Provisioner = workspaces.Provisioner
-	Units       = workspaces.Units
-	Tool        = agentloopsvc.Tool
-)
+type Host = runtimetools.Host
+type Provisioner = runtimetools.Provisioner
+type Units = runtimetools.Units
+type Tool = runtimetools.Tool
 
 const (
-	WorkspacePath      = core.WorkspacePath
-	MaxResultBytes     = core.MaxResultBytes
-	TruncationSentinel = core.TruncationSentinel
+	WorkspacePath      = runtimetools.WorkspacePath
+	MaxResultBytes     = runtimetools.MaxResultBytes
+	TruncationSentinel = runtimetools.TruncationSentinel
 )
 
-// NewHost routes workspace-bound tools to units resolved by name.
-func NewHost(svc Provisioner, units Units) *Host {
-	return workspaces.New(svc, units)
-}
-
-// UnitsFrom is the Units of a name-to-ref map the caller already holds.
-func UnitsFrom(units map[string]ecosystem.UnitRef) Units {
-	return workspaces.UnitsFrom(units)
-}
-
-// Snapshot is the Units of a provisioned ecosystem, fixed at the moment Provision
-// returned. Right for a boot path; a caller that outlives one call passes its own
-// resolver so it can re-read.
-func Snapshot(provisioned ecosystem.Provisioned) Units {
-	return workspaces.Snapshot(provisioned)
-}
-
-// TruncateContent trims tool output to MaxResultBytes.
-func TruncateContent(s string) string { return core.TruncateContent(s) }
+var NewHost = runtimetools.NewHost
+var UnitsFrom = runtimetools.UnitsFrom
+var Snapshot = runtimetools.Snapshot
+var TruncateContent = runtimetools.TruncateContent

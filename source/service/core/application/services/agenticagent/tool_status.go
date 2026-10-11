@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 
-	shellrun "naokiagents/service/core/application/library/tools/namespaces/shell/run"
+	shellrun "naokiagents/services/agentruntime/tools/namespaces/shell/run"
 )
 
 func toolCallStatus(content string, err error) string {

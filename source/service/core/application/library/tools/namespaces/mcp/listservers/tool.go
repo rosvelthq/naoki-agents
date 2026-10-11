@@ -4,8 +4,8 @@
 package listservers
 
 import (
-	agentlooptools "naokiagents/service/core/application/library/tools"
 	"naokiagents/service/core/application/interfaces"
+	agentlooptools "naokiagents/service/core/application/library/tools"
 )
 
 type Tool struct {

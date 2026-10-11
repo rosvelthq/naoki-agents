@@ -14,9 +14,10 @@ import (
 	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/application/library/threadturn"
 	"naokiagents/service/core/application/services/agentloop"
-	"naokiagents/service/core/application/services/agentloop/engines/hatsu"
 	"naokiagents/service/core/application/services/sessions/turngate"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/services/agentruntime"
+	"naokiagents/services/agentruntime/hatsu"
 	"naokiagents/services/conversations"
 	conversationspg "naokiagents/services/conversations/postgres"
 )
@@ -125,7 +126,8 @@ func (f fixture) runOnReplica(t *testing.T, gate interfaces.TurngateService, mar
 	t.Helper()
 	ctx, end := gate.Begin(context.Background(), f.thread)
 	defer end()
-	res, err := hatsu.New(hatsu.Config{MaxIterations: 10}, nil).Run(ctx, agentloop.RunInput{
+	traits := agentloop.NaokiToolTraits()
+	res, err := hatsu.New(hatsu.Config{MaxIterations: 10, ReadOnlyTools: traits.ReadOnlyTools, ProductiveTools: traits.ProductiveTools, ProductivePathArgs: traits.ProductivePathArgs, PinnedTool: traits.PinnedTool}, nil).Run(ctx, agentruntime.Input{
 		Conversation: agentloop.Conversation{{Role: output.LLMRoleSystem, Content: "test"}},
 		Tools:        []agentloop.Tool{readTool{}},
 		LLMClient:    llm,
@@ -140,7 +142,7 @@ func (f fixture) runOnReplica(t *testing.T, gate interfaces.TurngateService, mar
 	if _, err := threadturn.End(context.WithoutCancel(ctx), f.hist, f.org, f.thread, marker, status, string(res.StopReason)); err != nil {
 		t.Fatalf("End: %v", err)
 	}
-	return res
+	return agentloop.RunResult{Result: res}
 }
 
 func (f fixture) lastTurnEnded(t *testing.T) conversations.EventView {

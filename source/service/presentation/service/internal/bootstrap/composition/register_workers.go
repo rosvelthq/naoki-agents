@@ -7,7 +7,6 @@ import (
 	outboundticket "naokiagents/service/adapters/outbound/ticket"
 	smokeorch "naokiagents/service/adapters/workers/naokifileevaluation/smokeorch"
 	"naokiagents/service/core/application/interfaces"
-	agentloophatsu "naokiagents/service/core/application/services/agentloop/engines/hatsu"
 	"naokiagents/service/core/application/services/dependencyanalyzer"
 	"naokiagents/service/core/application/services/jobreadiness"
 	notifiersvc "naokiagents/service/core/application/services/notifier"
@@ -46,6 +45,7 @@ import (
 	"naokiagents/service/core/ports/output"
 	"naokiagents/service/infrastructure/di"
 	"naokiagents/service/presentation/service/internal/bootstrap/config"
+	agentloophatsu "naokiagents/services/agentruntime/hatsu"
 )
 
 // WorkerRegisterDeps holds singletons required to register worker pipeline use cases.

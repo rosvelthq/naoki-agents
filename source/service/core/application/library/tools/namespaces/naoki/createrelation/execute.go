@@ -8,14 +8,14 @@ import (
 	"strings"
 
 	"naokiagents/service/core/application/library/ticketcontext"
-	"naokiagents/service/core/application/library/tools/internal/core"
 	"naokiagents/service/core/application/library/tools/namespaces/naoki/naokihost"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	dependencyanalyzer "naokiagents/service/core/application/services/dependencyanalyzer"
 	deplib "naokiagents/service/core/application/services/dependencyanalyzer/library"
-	"naokiagents/service/core/application/unit"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/services/agentruntime/tools/core"
+	"naokiagents/services/agentruntime/tools/unit"
 )
 
 func (t *Tool) Execute(ctx context.Context, call output.LLMToolCall) (agentloopsvc.ToolOutput, error) {

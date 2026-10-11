@@ -8,7 +8,7 @@ import (
 	"naokiagents/service/core/application/library/systemskill"
 	testworkspace "naokiagents/service/core/application/library/tools/namespaces/naokifile/workspace/testworkspace"
 	validateworkspace "naokiagents/service/core/application/library/tools/namespaces/naokifile/workspace/validateworkspace"
-	donetool "naokiagents/service/core/application/library/tools/namespaces/virtual/done"
+	donetool "naokiagents/services/agentruntime/tools/namespaces/virtual/done"
 	"naokiagents/service/core/domain/job"
 )
 

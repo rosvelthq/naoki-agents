@@ -11,8 +11,9 @@ import (
 	"naokiagents/service/core/application/interfaces"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	"naokiagents/service/core/application/services/sessions/persistagent"
-	"naokiagents/service/core/application/unit"
+	"naokiagents/services/agentruntime/tools/unit"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/services/agentruntime"
 )
 
 func TestNewService_RequiresDeps(t *testing.T) {
@@ -62,7 +63,7 @@ func TestRun_CommitViaTool(t *testing.T) {
 				if err != nil {
 					return agentloopsvc.RunResult{}, err
 				}
-				return agentloopsvc.RunResult{StopReason: out.StopReason, FinalMessage: out.Content}, nil
+				return agentloopsvc.RunResult{Result: agentruntime.Result{StopReason: out.StopReason, FinalMessage: out.Content}}, nil
 			}
 			return agentloopsvc.RunResult{}, nil
 		},
@@ -109,7 +110,7 @@ func TestRun_RejectViaTool(t *testing.T) {
 				if err != nil {
 					return agentloopsvc.RunResult{}, err
 				}
-				return agentloopsvc.RunResult{StopReason: out.StopReason, FinalMessage: out.Content}, nil
+				return agentloopsvc.RunResult{Result: agentruntime.Result{StopReason: out.StopReason, FinalMessage: out.Content}}, nil
 			}
 			return agentloopsvc.RunResult{}, nil
 		},
@@ -142,7 +143,7 @@ func TestRun_EnvModelOverridesTurn(t *testing.T) {
 	env := &fakeEnv{status: " M src/main.go"}
 	loop := &stubLoop{
 		run: func(ctx context.Context, in agentloopsvc.RunInput) (agentloopsvc.RunResult, error) {
-			return agentloopsvc.RunResult{FinalMessage: "skip"}, nil
+			return agentloopsvc.RunResult{Result: agentruntime.Result{FinalMessage: "skip"}}, nil
 		},
 	}
 	svc := persistagent.NewService(persistagent.Deps{

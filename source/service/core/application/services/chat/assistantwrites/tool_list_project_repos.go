@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"naokiagents/service/core/application/library/tools/definition"
+	"naokiagents/services/agentruntime/tools/definition"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	listrepolinks "naokiagents/service/core/application/usecases/vcs/resources/links/list"
 	"naokiagents/service/core/ports/output"

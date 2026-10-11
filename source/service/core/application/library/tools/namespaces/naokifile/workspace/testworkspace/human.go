@@ -3,8 +3,8 @@ package testworkspace
 import (
 	"fmt"
 
-	"naokiagents/service/core/application/library/tools/internal/core"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/services/agentruntime/tools/core"
 )
 
 func (*Tool) ToHumanString(call output.LLMToolCall) string {

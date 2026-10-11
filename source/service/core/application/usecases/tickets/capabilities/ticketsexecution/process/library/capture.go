@@ -6,8 +6,8 @@ import (
 	"strings"
 
 	agentlooptools "naokiagents/service/core/application/library/tools"
-	"naokiagents/service/core/application/unit"
 	"naokiagents/service/core/domain/ticketexecution"
+	"naokiagents/services/agentruntime/tools/unit"
 )
 
 func WorkspaceDirtySample(ctx context.Context, env unit.Executor) (bool, string) {

@@ -14,14 +14,22 @@ require (
 	naokiagents/services/conversations v0.0.0
 )
 
+require naokiagents/platform/llm v0.0.0 // indirect
+
 replace (
+	naokiagents/platform/safenet => ../../../../../platform/safenet
 	naokiagents/service/adapters/repositories/conversationsbridge => ../../conversationsbridge
 	naokiagents/service/core/application => ../../../../core/application
 	naokiagents/service/core/application/services/currentorganization => ../../../../core/application/services/currentorganization
 	naokiagents/service/core/domain => ../../../../core/domain
 	naokiagents/service/core/ports => ../../../../core/ports
 	naokiagents/service/infrastructure/postgresql => ../../../../infrastructure/postgresql
+	naokiagents/services/agentruntime/tools => ../../../../../services/agentruntime/tools
 	naokiagents/services/conversations => ../../../../../services/conversations
 )
 
 replace naokiagents/services/ecosystem => ../../../../../services/ecosystem
+
+replace naokiagents/platform/llm => ../../../../../platform/llm
+
+replace naokiagents/services/agentruntime => ../../../../../services/agentruntime

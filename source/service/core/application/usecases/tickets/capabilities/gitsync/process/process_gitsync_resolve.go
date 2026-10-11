@@ -10,7 +10,7 @@ import (
 	"naokiagents/service/core/application/library/sessionworkspace"
 	agentlooptools "naokiagents/service/core/application/library/tools"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
-	"naokiagents/service/core/application/unit"
+	"naokiagents/services/agentruntime/tools/unit"
 	gsynclib "naokiagents/service/core/application/usecases/tickets/capabilities/gitsync/process/library"
 	"naokiagents/service/core/domain/llmusage"
 	"naokiagents/service/core/ports/output"

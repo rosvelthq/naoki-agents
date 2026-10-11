@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"naokiagents/service/core/application/unit"
+	"naokiagents/services/agentruntime/tools/unit"
 )
 
 // PersistAgentService analyzes a dirty workspace and decides what to commit,

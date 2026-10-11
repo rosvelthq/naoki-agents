@@ -21,6 +21,7 @@ import (
 	"naokiagents/service/core/domain/chat"
 	"naokiagents/service/core/ports/output"
 	"naokiagents/service/infrastructure/di"
+	"naokiagents/services/agentruntime"
 )
 
 type handlerStubAssistantReads struct{}
@@ -174,7 +175,7 @@ func (f *handlerFakeChatRepo) ReleaseSendLease(context.Context, string, string, 
 type handlerFakeLoop struct{}
 
 func (handlerFakeLoop) Run(context.Context, agentloopsvc.RunInput) (agentloopsvc.RunResult, error) {
-	return agentloopsvc.RunResult{StopReason: agentloopsvc.StopDone}, nil
+	return agentloopsvc.RunResult{Result: agentruntime.Result{StopReason: agentloopsvc.StopDone}}, nil
 }
 
 type handlerFakeLLM struct{}

@@ -1,253 +1,98 @@
-// Package llmregistry wires configured LLM adapters at startup and resolves
-// the client for a connection / provider name per agentic job.
+// Package llmregistry adapts host appvars configuration to services/llm.
 package llmregistry
 
 import (
-	"context"
 	"errors"
-	"fmt"
-	"os"
 	"strings"
-	"sync"
 	"time"
 
-	anthropicllm "naokiagents/service/adapters/llmclient/anthropic"
-	deepseekllm "naokiagents/service/adapters/llmclient/deepseek"
-	geminillm "naokiagents/service/adapters/llmclient/gemini"
-	llmmock "naokiagents/service/adapters/llmclient/mock"
-	openaillm "naokiagents/service/adapters/llmclient/openai"
+	platformllm "naokiagents/platform/llm"
 	"naokiagents/service/core/domain/appvars"
 	"naokiagents/service/core/ports/output"
 	"naokiagents/service/presentation/service/internal/bootstrap/env"
+	servicellm "naokiagents/services/llm"
+	"naokiagents/services/llm/router"
 )
 
-// Registry holds one [output.LLMClient] per connection / provider name.
 type Registry struct {
-	mu       sync.RWMutex
-	byName   map[string]output.LLMClient
-	declared map[string]struct{}
-	mock     output.LLMClient
-	pricing  output.LLMPricingCatalog
+	router  *router.Router
+	pricing output.LLMPricingCatalog
 }
 
-// NewFromEnv registers all providers / connections available from env.
 func NewFromEnv(pricing ...output.LLMPricingCatalog) *Registry {
-	r := &Registry{
-		mock: llmmock.New(),
-	}
+	r := &Registry{}
 	if len(pricing) > 0 {
 		r.pricing = pricing[0]
 	}
-	r.ReloadFromEnv()
+	r.router = router.New(connectionsFromEnv(), catalog{pricing: r.pricing})
 	return r
 }
 
-// ReloadFromEnv rebuilds clients from the current appvars/env snapshot
-// and swaps the complete registry under one lock.
-func (r *Registry) ReloadFromEnv() {
-	next := make(map[string]output.LLMClient)
-	declared := map[string]struct{}{}
-	for name := range knownProviders {
-		declared[name] = struct{}{}
-		declared[CanonicalConnectionID(name)] = struct{}{}
-	}
+func (r *Registry) ReloadFromEnv() { r.router.Reload(connectionsFromEnv()) }
 
-	for _, conn := range splitCSV(env.GetString("EXTERNALS:LLMS_ENUM").Default("")) {
-		id := CanonicalConnectionID(conn)
+func (r *Registry) ClientForModel(model string) output.LLMClient {
+	return r.router.ClientForModel(model)
+}
+func (r *Registry) Client(provider string) output.LLMClient { return r.router.Client(provider) }
+func (r *Registry) ClientIfConfigured(provider string) (output.LLMClient, bool) {
+	return r.router.ClientIfConfigured(provider)
+}
+func (r *Registry) IsDeclared(provider string) bool { return r.router.IsDeclared(provider) }
+
+type LLMClient = servicellm.StrictClient
+
+func (r *Registry) StrictRoutingClient() LLMClient { return r.router.StrictRoutingClient() }
+
+func connectionsFromEnv() []servicellm.Connection {
+	connections := make([]servicellm.Connection, 0)
+	for _, connectionID := range splitCSV(env.GetString("EXTERNALS:LLMS_ENUM").Default("")) {
+		id := router.CanonicalConnectionID(connectionID)
 		if id == "" || id == "MODELS" || id == "ENUM" {
 			continue
 		}
-		declared[id] = struct{}{}
-		adapter := strings.ToLower(strings.TrimSpace(connectionVar(id, "ADAPTER", "")))
-		if adapter == "" {
-			fmt.Fprintf(os.Stderr, "llm connection %q declared without ADAPTER — skipped\n", id)
-			continue
+		adapter := connectionVar(id, "ADAPTER", "")
+		connection := servicellm.Connection{
+			ID:           id,
+			Adapter:      adapter,
+			APIKey:       connectionVar(id, "API_KEY", ""),
+			BaseURL:      connectionVar(id, "BASE_URL", ""),
+			DefaultModel: connectionDefaultModel(id, ""),
+			Project:      connectionVar(id, "PROJECT", ""),
+			Location:     connectionVar(id, "LOCATION", ""),
+			AccessToken:  connectionVar(id, "ACCESS_TOKEN", ""),
 		}
-		client, ok := r.buildConnection(id, adapter)
-		if !ok {
-			continue
+		if (strings.EqualFold(adapter, "gemini_native") || strings.EqualFold(adapter, "gemini")) && connection.APIKey == "" {
+			connection.APIKey = variable("EXTERNALS:LLMS:"+id+":API_KEY", "EXTERNALS:GEMINI:API_KEY", "")
 		}
-		next[id] = catalogLimitsClient{LLMClient: client, pricing: r.pricing}
+		connections = append(connections, connection)
 	}
 
-	// Legacy vendor boot (process env / EXTERNALS:LLMS:{VENDOR}:*) when not
-	// already registered under the same lowercase name from LLMS_ENUM.
-	r.registerLegacy(next, "deepseek", func() (output.LLMClient, bool) {
-		cfg := deepseekllm.DefaultConfig()
-		cfg.APIKey = variable("EXTERNALS:LLMS:DEEPSEEK:API_KEY", "EXTERNALS:DEEPSEEK:API_KEY", "")
-		cfg.BaseURL = variable("EXTERNALS:LLMS:DEEPSEEK:BASE_URL", "EXTERNALS:DEEPSEEK:BASE_URL", cfg.BaseURL)
-		cfg.DefaultModel = defaultModelVar("DEEPSEEK", cfg.DefaultModel)
-		if cfg.APIKey == "" {
-			return nil, false
-		}
-		c, err := deepseekllm.New(cfg)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "deepseek init failed: %v\n", err)
-			return nil, false
-		}
-		return c, true
-	})
-	r.registerLegacy(next, "openai", func() (output.LLMClient, bool) {
-		cfg := openaillm.DefaultConfig()
-		cfg.APIKey = variable("EXTERNALS:LLMS:OPENAI:API_KEY", "EXTERNALS:OPENAI:API_KEY", "")
-		cfg.BaseURL = variable("EXTERNALS:LLMS:OPENAI:BASE_URL", "EXTERNALS:OPENAI:BASE_URL", cfg.BaseURL)
-		cfg.DefaultModel = defaultModelVar("OPENAI", cfg.DefaultModel)
-		if cfg.APIKey == "" {
-			return nil, false
-		}
-		c, err := openaillm.New(cfg)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "openai init failed: %v\n", err)
-			return nil, false
-		}
-		return c, true
-	})
-	r.registerLegacy(next, "anthropic", func() (output.LLMClient, bool) {
-		cfg := anthropicllm.DefaultConfig()
-		cfg.APIKey = variable("EXTERNALS:LLMS:ANTHROPIC:API_KEY", "EXTERNALS:ANTHROPIC:API_KEY", "")
-		cfg.BaseURL = variable("EXTERNALS:LLMS:ANTHROPIC:BASE_URL", "EXTERNALS:ANTHROPIC:BASE_URL", cfg.BaseURL)
-		cfg.DefaultModel = defaultModelVar("ANTHROPIC", cfg.DefaultModel)
-		if cfg.APIKey == "" {
-			return nil, false
-		}
-		c, err := anthropicllm.New(cfg)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "anthropic init failed: %v\n", err)
-			return nil, false
-		}
-		return c, true
-	})
-	r.registerLegacy(next, "gemini", func() (output.LLMClient, bool) {
-		return r.buildGeminiNative("GEMINI")
-	})
-
-	r.mu.Lock()
-	r.byName = next
-	r.declared = declared
-	r.mu.Unlock()
+	connections = append(connections,
+		legacyConnection("deepseek", "deepseek", "DEEPSEEK", "https://api.deepseek.com", "deepseek-v4-flash"),
+		legacyConnection("openai", "openai", "OPENAI", "https://api.openai.com/v1", "gpt-4o"),
+		legacyConnection("anthropic", "anthropic", "ANTHROPIC", "https://api.anthropic.com", "claude-sonnet-4-6"),
+		servicellm.Connection{
+			ID: "gemini", Adapter: "gemini_native", Legacy: true,
+			APIKey:  variable("EXTERNALS:LLMS:GEMINI:API_KEY", "EXTERNALS:GEMINI:API_KEY", ""),
+			BaseURL: connectionVar("GEMINI", "BASE_URL", ""), DefaultModel: connectionDefaultModel("GEMINI", ""),
+			Project: connectionVar("GEMINI", "PROJECT", ""), Location: connectionVar("GEMINI", "LOCATION", ""),
+			AccessToken: connectionVar("GEMINI", "ACCESS_TOKEN", ""),
+		},
+	)
+	return connections
 }
 
-func (r *Registry) buildConnection(id, adapter string) (output.LLMClient, bool) {
-	switch adapter {
-	case "gemini_native", "gemini":
-		return r.buildGeminiNative(id)
-	case "openai_compat", "openai", "deepseek":
-		return buildOpenAICompat(id, adapter)
-	case "anthropic_messages", "anthropic":
-		return buildAnthropic(id)
-	case "mock":
-		return llmmock.New(), true
-	default:
-		fmt.Fprintf(os.Stderr, "llm connection %q: unknown ADAPTER %q — skipped\n", id, adapter)
-		return nil, false
+func legacyConnection(id, adapter, vendor, defaultBaseURL, defaultModel string) servicellm.Connection {
+	return servicellm.Connection{
+		ID: id, Adapter: adapter, Legacy: true,
+		APIKey:       variable("EXTERNALS:LLMS:"+vendor+":API_KEY", "EXTERNALS:"+vendor+":API_KEY", ""),
+		BaseURL:      defaultString(variable("EXTERNALS:LLMS:"+vendor+":BASE_URL", "EXTERNALS:"+vendor+":BASE_URL", ""), defaultBaseURL),
+		DefaultModel: defaultModelVar(vendor, defaultModel),
 	}
 }
 
-func (r *Registry) buildGeminiNative(id string) (output.LLMClient, bool) {
-	cfg := geminillm.DefaultConfig()
-	cfg.APIKey = connectionVar(id, "API_KEY", "")
-	if cfg.APIKey == "" {
-		cfg.APIKey = variable("EXTERNALS:LLMS:"+id+":API_KEY", "EXTERNALS:GEMINI:API_KEY", "")
-	}
-	cfg.BaseURL = connectionVar(id, "BASE_URL", cfg.BaseURL)
-	cfg.DefaultModel = connectionDefaultModel(id, cfg.DefaultModel)
-	cfg.Project = connectionVar(id, "PROJECT", "")
-	cfg.Location = connectionVar(id, "LOCATION", "")
-	cfg.AccessToken = connectionVar(id, "ACCESS_TOKEN", "")
-	cfg.Caps = geminiCapsFromCatalog(r.pricing)
-	if cfg.APIKey == "" && (cfg.Project == "" || cfg.Location == "") {
-		return nil, false
-	}
-	c, err := geminillm.New(cfg)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "gemini connection %q init failed: %v\n", id, err)
-		return nil, false
-	}
-	return c, true
-}
-
-// geminiCapsFromCatalog prefers apv_llm_models.capabilities.reasoning.default.
-// Catalog miss → DefaultCapabilities; present row with {} → omit thinking.
-func geminiCapsFromCatalog(pricing output.LLMPricingCatalog) geminillm.CapabilityResolver {
-	if pricing == nil {
-		return geminillm.DefaultCapabilities
-	}
-	return geminillm.FuncCapabilities(func(model string) geminillm.ModelCapabilities {
-		if _, err := pricing.ModelLimits(model, time.Now().UTC()); err != nil {
-			return geminillm.DefaultCapabilities.Resolve(model)
-		}
-		if level := pricing.ModelCapabilities(model, time.Now().UTC()).ReasoningDefault(); level != "" {
-			return geminillm.ModelCapabilities{ThinkingLevel: level}
-		}
-		return geminillm.ModelCapabilities{}
-	})
-}
-
-func buildOpenAICompat(id, adapter string) (output.LLMClient, bool) {
-	// DeepSeek stays on the deepseek adapter (openai-compatible wire + Thinking:disabled)
-	// even when ADAPTER is declared as openai_compat (D6).
-	if strings.EqualFold(adapter, "deepseek") || CanonicalConnectionID(id) == "DEEPSEEK" {
-		cfg := deepseekllm.DefaultConfig()
-		cfg.APIKey = connectionVar(id, "API_KEY", "")
-		cfg.BaseURL = connectionVar(id, "BASE_URL", cfg.BaseURL)
-		cfg.DefaultModel = connectionDefaultModel(id, cfg.DefaultModel)
-		if cfg.APIKey == "" {
-			return nil, false
-		}
-		c, err := deepseekllm.New(cfg)
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "openai_compat/deepseek %q init failed: %v\n", id, err)
-			return nil, false
-		}
-		return c, true
-	}
-	cfg := openaillm.DefaultConfig()
-	cfg.APIKey = connectionVar(id, "API_KEY", "")
-	cfg.BaseURL = connectionVar(id, "BASE_URL", cfg.BaseURL)
-	cfg.DefaultModel = connectionDefaultModel(id, cfg.DefaultModel)
-	if cfg.APIKey == "" {
-		return nil, false
-	}
-	c, err := openaillm.New(cfg)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "openai_compat %q init failed: %v\n", id, err)
-		return nil, false
-	}
-	return c, true
-}
-
-func buildAnthropic(id string) (output.LLMClient, bool) {
-	cfg := anthropicllm.DefaultConfig()
-	cfg.APIKey = connectionVar(id, "API_KEY", "")
-	cfg.BaseURL = connectionVar(id, "BASE_URL", cfg.BaseURL)
-	cfg.DefaultModel = connectionDefaultModel(id, cfg.DefaultModel)
-	if cfg.APIKey == "" {
-		return nil, false
-	}
-	c, err := anthropicllm.New(cfg)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "anthropic connection %q init failed: %v\n", id, err)
-		return nil, false
-	}
-	return c, true
-}
-
-func (r *Registry) registerLegacy(dst map[string]output.LLMClient, name string, build func() (output.LLMClient, bool)) {
-	if _, exists := dst[name]; exists {
-		return
-	}
-	if _, exists := dst[CanonicalConnectionID(name)]; exists {
-		// Prefer the ENUM connection; also alias lowercase for legacy callers.
-		dst[name] = dst[CanonicalConnectionID(name)]
-		return
-	}
-	if c, ok := build(); ok {
-		dst[name] = catalogLimitsClient{LLMClient: c, pricing: r.pricing}
-	}
-}
-
-func connectionVar(connection, prop, fallback string) string {
-	key := "EXTERNALS:LLMS:" + CanonicalConnectionID(connection) + ":" + strings.ToUpper(prop)
+func connectionVar(connection, property, fallback string) string {
+	key := "EXTERNALS:LLMS:" + router.CanonicalConnectionID(connection) + ":" + strings.ToUpper(property)
 	if value := strings.TrimSpace(env.GetString(key).Default("")); value != "" {
 		return value
 	}
@@ -255,36 +100,21 @@ func connectionVar(connection, prop, fallback string) string {
 }
 
 func connectionDefaultModel(connection, fallback string) string {
-	if v := connectionVar(connection, "DEFAULT_MODEL", ""); v != "" {
-		return v
+	if value := connectionVar(connection, "DEFAULT_MODEL", ""); value != "" {
+		return value
 	}
-	if v := connectionVar(connection, "MODEL", ""); v != "" {
-		return v
+	if value := connectionVar(connection, "MODEL", ""); value != "" {
+		return value
 	}
 	return fallback
 }
 
 func defaultModelVar(vendor, fallback string) string {
-	v := CanonicalConnectionID(vendor)
-	if value := strings.TrimSpace(env.GetString("EXTERNALS:LLMS:" + v + ":DEFAULT_MODEL").Default("")); value != "" {
+	vendor = router.CanonicalConnectionID(vendor)
+	if value := strings.TrimSpace(env.GetString("EXTERNALS:LLMS:" + vendor + ":DEFAULT_MODEL").Default("")); value != "" {
 		return value
 	}
-	return variable("EXTERNALS:LLMS:"+v+":MODEL", "EXTERNALS:"+v+":MODEL", fallback)
-}
-
-func splitCSV(s string) []string {
-	if strings.TrimSpace(s) == "" {
-		return nil
-	}
-	parts := strings.Split(s, ",")
-	out := make([]string, 0, len(parts))
-	for _, p := range parts {
-		p = strings.TrimSpace(p)
-		if p != "" {
-			out = append(out, p)
-		}
-	}
-	return out
+	return variable("EXTERNALS:LLMS:"+vendor+":MODEL", "EXTERNALS:"+vendor+":MODEL", fallback)
 }
 
 func variable(primary, legacy, fallback string) string {
@@ -294,153 +124,49 @@ func variable(primary, legacy, fallback string) string {
 	return strings.TrimSpace(env.GetString(legacy).Default(fallback))
 }
 
-type catalogLimitsClient struct {
-	output.LLMClient
-	pricing output.LLMPricingCatalog
+func defaultString(value, fallback string) string {
+	if value != "" {
+		return value
+	}
+	return fallback
 }
 
-func (c catalogLimitsClient) ModelLimits(model string) output.ModelLimits {
-	limits := c.LLMClient.ModelLimits(model)
-	if c.pricing != nil {
-		contextWindow, err := c.pricing.ModelLimits(model, time.Now().UTC())
-		switch {
-		case err == nil:
-			limits.ContextWindow = contextWindow
-		case errors.Is(err, appvars.ErrCatalogMiss):
-			// Models absent from appvars have no context window from this executor.
-		default:
-			fmt.Fprintf(os.Stderr, "llm limits catalog rejected model %q: %v\n", model, err)
-			return output.ModelLimits{}
+func splitCSV(value string) []string {
+	if strings.TrimSpace(value) == "" {
+		return nil
+	}
+	parts := strings.Split(value, ",")
+	connections := make([]string, 0, len(parts))
+	for _, part := range parts {
+		if part = strings.TrimSpace(part); part != "" {
+			connections = append(connections, part)
 		}
 	}
-	return limits
+	return connections
 }
 
-// ClientForModel resolves the adapter from model id and returns its client.
-func (r *Registry) ClientForModel(model string) output.LLMClient {
-	return r.Client(ProviderForModel(model))
+type catalog struct{ pricing output.LLMPricingCatalog }
+
+func (c catalog) ModelLimits(model string) servicellm.CatalogModelLimits {
+	if c.pricing == nil {
+		return servicellm.CatalogModelLimits{}
+	}
+	contextWindow, err := c.pricing.ModelLimits(model, time.Now().UTC())
+	switch {
+	case err == nil:
+		return servicellm.CatalogModelLimits{ContextWindow: contextWindow, Available: true}
+	case errors.Is(err, appvars.ErrCatalogMiss):
+		return servicellm.CatalogModelLimits{}
+	default:
+		return servicellm.CatalogModelLimits{Rejected: true}
+	}
 }
 
-// Client returns the adapter for provider/connection. Unknown → mock.
-func (r *Registry) Client(provider string) output.LLMClient {
-	c, ok := r.ClientIfConfigured(provider)
-	if ok {
-		return c
+func (c catalog) ReasoningDefault(model string) (string, bool) {
+	if c.pricing == nil || !c.ModelLimits(model).Available {
+		return "", false
 	}
-	name := strings.TrimSpace(provider)
-	if name == "" {
-		name = "deepseek"
-	}
-	fmt.Fprintf(os.Stderr, "LLM provider %q unavailable (no client or API key) — using mock\n", name)
-	return r.mock
+	return c.pricing.ModelCapabilities(model, time.Now().UTC()).ReasoningDefault(), true
 }
 
-func (r *Registry) ClientIfConfigured(provider string) (output.LLMClient, bool) {
-	name := strings.TrimSpace(provider)
-	if name == "" {
-		return nil, false
-	}
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	if c, ok := r.byName[name]; ok {
-		return c, true
-	}
-	if c, ok := r.byName[strings.ToLower(name)]; ok {
-		return c, true
-	}
-	if c, ok := r.byName[CanonicalConnectionID(name)]; ok {
-		return c, true
-	}
-	return nil, false
-}
-
-// IsDeclared reports whether connection/provider is known (ENUM or legacy).
-func (r *Registry) IsDeclared(provider string) bool {
-	name := strings.TrimSpace(provider)
-	if name == "" {
-		return false
-	}
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	if _, ok := r.declared[name]; ok {
-		return true
-	}
-	if _, ok := r.declared[strings.ToLower(name)]; ok {
-		return true
-	}
-	if _, ok := r.declared[CanonicalConnectionID(name)]; ok {
-		return true
-	}
-	return false
-}
-
-// LLMClient is the registry-routed LLM contract: the standard output port plus
-// an explicit PreflightModel hook so callers (chat send) can validate routing
-// before opening a stream without runtime type assertions.
-type LLMClient interface {
-	output.LLMClient
-	PreflightModel(model string) error
-}
-
-func (r *Registry) StrictRoutingClient() LLMClient {
-	return strictRoutingClient{registry: r}
-}
-
-type strictRoutingClient struct {
-	registry *Registry
-}
-
-func (c strictRoutingClient) PreflightModel(model string) error {
-	_, err := c.clientForModel(model)
-	return err
-}
-
-func (c strictRoutingClient) Complete(ctx context.Context, messages []output.LLMMessage, opts output.LLMCompleteOptions) (output.LLMCompleteResult, error) {
-	client, err := c.clientForModel(opts.Model)
-	if err != nil {
-		return output.LLMCompleteResult{}, err
-	}
-	opts.Model = APIModelID(opts.Model)
-	return client.Complete(ctx, messages, opts)
-}
-
-func (c strictRoutingClient) SendMessage(ctx context.Context, msgs []output.LLMMessage, tools []output.ToolSchema, opts output.LLMSendOptions) (output.LLMSendResponse, error) {
-	client, err := c.clientForModel(opts.Model)
-	if err != nil {
-		return output.LLMSendResponse{}, err
-	}
-	opts.Model = APIModelID(opts.Model)
-	onDelta := opts.OnContentDelta
-	onToolStart := opts.OnToolCallStarted
-	return client.SendMessage(ctx, msgs, tools, output.LLMSendOptions{
-		Model:             opts.Model,
-		Temperature:       opts.Temperature,
-		MaxTokens:         opts.MaxTokens,
-		ReusablePrefix:    opts.ReusablePrefix,
-		OnContentDelta:    onDelta,
-		OnToolCallStarted: onToolStart,
-	})
-}
-
-func (c strictRoutingClient) ModelLimits(model string) output.ModelLimits {
-	client, err := c.clientForModel(model)
-	if err != nil {
-		return output.ModelLimits{}
-	}
-	return client.ModelLimits(APIModelID(model))
-}
-
-func (c strictRoutingClient) clientForModel(model string) (output.LLMClient, error) {
-	provider, err := RouteProviderForModel(model)
-	if err != nil {
-		return nil, err
-	}
-	client, ok := c.registry.ClientIfConfigured(provider)
-	if ok {
-		return client, nil
-	}
-	if hasStrictPrefix(model) && !c.registry.IsDeclared(provider) {
-		return nil, fmt.Errorf("%w: %s", output.ErrLLMUnknownProvider, provider)
-	}
-	return nil, fmt.Errorf("%w: %s", output.ErrLLMProviderNotConfigured, provider)
-}
+var _ platformllm.Client = (LLMClient)(nil)

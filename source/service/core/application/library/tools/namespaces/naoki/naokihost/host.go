@@ -2,7 +2,7 @@ package naokihost
 
 import (
 	"naokiagents/service/core/application/library/ticketcontext"
-	"naokiagents/service/core/application/library/tools/internal/core"
+	"naokiagents/services/agentruntime/tools/core"
 )
 
 const MaxOutputBytes = 32 * 1024

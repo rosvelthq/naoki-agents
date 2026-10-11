@@ -8,13 +8,14 @@ import (
 	"naokiagents/service/core/application/services/agentloop"
 	"naokiagents/service/core/domain/llmusage"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/services/agentruntime"
 )
 
 type eventsRecorder struct{ got *agentloop.RunEvents }
 
-func (r *eventsRecorder) Run(_ context.Context, in agentloop.RunInput) (agentloop.RunResult, error) {
+func (r *eventsRecorder) Run(_ context.Context, in agentruntime.Input) (agentruntime.Result, error) {
 	r.got = in.Events
-	return agentloop.RunResult{StopReason: agentloop.StopDone}, nil
+	return agentruntime.Result{StopReason: agentloop.StopDone}, nil
 }
 
 // TrackUsage wraps every production loop. It rebuilt RunEvents field by field

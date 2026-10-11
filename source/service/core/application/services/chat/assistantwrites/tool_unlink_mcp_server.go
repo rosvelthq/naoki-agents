@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"naokiagents/service/core/application/library/tools/definition"
+	"naokiagents/services/agentruntime/tools/definition"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	mcpunlink "naokiagents/service/core/application/usecases/projects/resources/mcpservers/unlink"
 	"naokiagents/service/core/ports/output"

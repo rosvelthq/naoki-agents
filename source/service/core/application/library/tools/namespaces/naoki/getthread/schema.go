@@ -1,8 +1,8 @@
 package getthread
 
 import (
-	"naokiagents/service/core/application/library/tools/definition"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/services/agentruntime/tools/definition"
 )
 
 const Name = "naoki_get_thread"

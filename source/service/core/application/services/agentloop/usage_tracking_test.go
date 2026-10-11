@@ -11,6 +11,7 @@ import (
 	"naokiagents/service/core/domain/appvars"
 	"naokiagents/service/core/domain/llmusage"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/services/agentruntime"
 )
 
 var _ output.LLMUsageRepository = (*fakeUsageRepo)(nil)
@@ -126,13 +127,13 @@ func (f *fakeUsageRepo) SumOrganization(_ context.Context, organizationID, curre
 }
 
 type stubLoop struct {
-	result  agentloop.RunResult
+	result  agentruntime.Result
 	err     error
-	onTurn  *agentloop.TurnEvent
-	onTurns []agentloop.TurnEvent
+	onTurn  *agentruntime.TurnEvent
+	onTurns []agentruntime.TurnEvent
 }
 
-func (s stubLoop) Run(ctx context.Context, in agentloop.RunInput) (agentloop.RunResult, error) {
+func (s stubLoop) Run(ctx context.Context, in agentruntime.Input) (agentruntime.Result, error) {
 	if in.Events != nil && in.Events.OnTurn != nil {
 		switch {
 		case len(s.onTurns) > 0:
@@ -140,7 +141,7 @@ func (s stubLoop) Run(ctx context.Context, in agentloop.RunInput) (agentloop.Run
 				in.Events.OnTurn(ctx, ev)
 			}
 		default:
-			ev := agentloop.TurnEvent{
+			ev := agentruntime.TurnEvent{
 				Iteration: 1,
 				Response: &output.LLMSendResponse{
 					Content: "hi",
@@ -165,11 +166,10 @@ func (s stubLoop) Run(ctx context.Context, in agentloop.RunInput) (agentloop.Run
 
 func TestTrackUsage_BuffersThenFinalizesOnce(t *testing.T) {
 	repo := &fakeUsageRepo{totals: llmusage.PlateTotals{TotalTokens: 25, CostScaled: 30_000, CreditsScaled: 300_000, CurrencyCode: llmusage.CurrencyUSD}}
-	inner := stubLoop{result: agentloop.RunResult{
+	inner := stubLoop{result: agentruntime.Result{
 		StopReason:     agentloop.StopDone,
 		IterationCount: 1,
 		TokensUsed:     15,
-		CostUSD:        0.02,
 		FinalMessage:   "hi",
 	}}
 	loop := agentloop.TrackUsage(inner, repo, priced(20_000), output.Discard)
@@ -220,8 +220,8 @@ func TestTrackUsage_CanonicalizesMixedOddScaleFactors(t *testing.T) {
 	var n atomic.Int32
 	pricing := seqPricingCatalog{quotes: quotes, n: &n}
 	inner := stubLoop{
-		result: agentloop.RunResult{StopReason: agentloop.StopDone, IterationCount: 3, TokensUsed: 9},
-		onTurns: []agentloop.TurnEvent{
+		result: agentruntime.Result{StopReason: agentloop.StopDone, IterationCount: 3, TokensUsed: 9},
+		onTurns: []agentruntime.TurnEvent{
 			{Iteration: 1, Response: &output.LLMSendResponse{Usage: output.LLMTokenUsage{PromptTokens: 1, CompletionTokens: 1, TotalTokens: 2}}},
 			{Iteration: 2, Response: &output.LLMSendResponse{Usage: output.LLMTokenUsage{PromptTokens: 1, CompletionTokens: 1, TotalTokens: 2}}},
 			{Iteration: 3, Response: &output.LLMSendResponse{Usage: output.LLMTokenUsage{PromptTokens: 1, CompletionTokens: 1, TotalTokens: 2}}},
@@ -298,7 +298,7 @@ func TestTrackUsage_PersistsCatalogQuoteProvenance(t *testing.T) {
 		ModelPricingID: "price-1", ConversionID: "fx-1", USDCreditID: "credit-1",
 		CostScaled: 225, CurrencyCode: "USD", PricedAt: pricedAt,
 	}}
-	inner := stubLoop{result: agentloop.RunResult{StopReason: agentloop.StopDone, IterationCount: 1, TokensUsed: 15, CostUSD: 99}}
+	inner := stubLoop{result: agentruntime.Result{StopReason: agentloop.StopDone, IterationCount: 1, TokensUsed: 15}}
 	loop := agentloop.TrackUsage(inner, repo, pricing, output.Discard)
 
 	got, err := loop.Run(context.Background(), agentloop.RunInput{
@@ -323,11 +323,10 @@ func TestTrackUsage_PersistsCatalogQuoteProvenance(t *testing.T) {
 
 func TestTrackUsage_RetriesFinalize(t *testing.T) {
 	repo := &fakeUsageRepo{failTimes: 2}
-	inner := stubLoop{result: agentloop.RunResult{
+	inner := stubLoop{result: agentruntime.Result{
 		StopReason:     agentloop.StopDone,
 		IterationCount: 1,
 		TokensUsed:     15,
-		CostUSD:        0.02,
 	}}
 	loop := agentloop.TrackUsage(inner, repo, priced(20_000), output.Discard)
 	got, err := loop.Run(context.Background(), agentloop.RunInput{
@@ -347,8 +346,8 @@ func TestTrackUsage_RetriesFinalize(t *testing.T) {
 func TestTrackUsage_SanitizesMessageErrors(t *testing.T) {
 	repo := &fakeUsageRepo{}
 	inner := stubLoop{
-		result: agentloop.RunResult{StopReason: agentloop.StopProviderError, IterationCount: 1},
-		onTurn: &agentloop.TurnEvent{
+		result: agentruntime.Result{StopReason: agentloop.StopProviderError, IterationCount: 1},
+		onTurn: &agentruntime.TurnEvent{
 			Iteration: 1,
 			Err:       errors.New("secret api key sk-live-xxx leaked in provider body"),
 		},
@@ -369,7 +368,7 @@ func TestTrackUsage_SanitizesMessageErrors(t *testing.T) {
 }
 
 func TestTrackUsage_NilRepoPassthrough(t *testing.T) {
-	inner := stubLoop{result: agentloop.RunResult{StopReason: agentloop.StopDone}}
+	inner := stubLoop{result: agentruntime.Result{StopReason: agentloop.StopDone}}
 	loop := agentloop.TrackUsage(inner, nil, nil, nil)
 	got, err := loop.Run(context.Background(), agentloop.RunInput{})
 	if err != nil {
@@ -382,8 +381,8 @@ func TestTrackUsage_NilRepoPassthrough(t *testing.T) {
 
 func TestTrackUsage_LateFinalizeWhenStartFails(t *testing.T) {
 	repo := &startFailRepo{fakeUsageRepo: fakeUsageRepo{}}
-	inner := stubLoop{result: agentloop.RunResult{
-		StopReason: agentloop.StopDone, IterationCount: 1, TokensUsed: 3, CostUSD: 0.01,
+	inner := stubLoop{result: agentruntime.Result{
+		StopReason: agentloop.StopDone, IterationCount: 1, TokensUsed: 3,
 	}}
 	loop := agentloop.TrackUsage(inner, repo, nil, output.Discard)
 	got, err := loop.Run(context.Background(), agentloop.RunInput{
@@ -410,11 +409,10 @@ func (s *startFailRepo) StartTurn(context.Context, llmusage.Attribution) (llmusa
 
 func TestTrackUsage_UsesEngineModelWhenAttributionEmpty(t *testing.T) {
 	repo := &fakeUsageRepo{}
-	inner := stubLoop{result: agentloop.RunResult{
+	inner := stubLoop{result: agentruntime.Result{
 		StopReason:     agentloop.StopDone,
 		IterationCount: 1,
 		TokensUsed:     15,
-		CostUSD:        0.02,
 		Model:          "deepseek/deepseek-chat",
 	}}
 	loop := agentloop.TrackUsage(inner, repo, nil, output.Discard)
@@ -434,7 +432,7 @@ func TestTrackUsage_UsesEngineModelWhenAttributionEmpty(t *testing.T) {
 
 func TestTrackUsage_CancelledRequestStillFinalizes(t *testing.T) {
 	repo := &fakeUsageRepo{}
-	inner := stubLoop{result: agentloop.RunResult{StopReason: agentloop.StopCancelled, TokensUsed: 15, CostUSD: 0.02}}
+	inner := stubLoop{result: agentruntime.Result{StopReason: agentloop.StopCancelled, TokensUsed: 15}}
 	loop := agentloop.TrackUsage(inner, repo, priced(20_000), output.Discard)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
@@ -458,7 +456,7 @@ func TestTrackUsage_CancelledRequestStillFinalizes(t *testing.T) {
 func TestTrackUsage_InnerErrorStillBills(t *testing.T) {
 	repo := &fakeUsageRepo{}
 	inner := stubLoop{
-		result: agentloop.RunResult{StopReason: agentloop.StopProviderError, TokensUsed: 15, CostUSD: 0.02},
+		result: agentruntime.Result{StopReason: agentloop.StopProviderError, TokensUsed: 15},
 		err:    errors.New("provider down"),
 	}
 	loop := agentloop.TrackUsage(inner, repo, priced(20_000), output.Discard)
@@ -476,8 +474,8 @@ func TestTrackUsage_InnerErrorStillBills(t *testing.T) {
 func TestTrackUsage_SumsIterationsAndIgnoresResultFloatDrift(t *testing.T) {
 	repo := &fakeUsageRepo{}
 	inner := stubLoop{
-		result: agentloop.RunResult{StopReason: agentloop.StopDone, IterationCount: 2, TokensUsed: 30, CostUSD: 0.99},
-		onTurns: []agentloop.TurnEvent{
+		result: agentruntime.Result{StopReason: agentloop.StopDone, IterationCount: 2, TokensUsed: 30},
+		onTurns: []agentruntime.TurnEvent{
 			{Iteration: 1, Response: &output.LLMSendResponse{Usage: output.LLMTokenUsage{PromptTokens: 10, CompletionTokens: 5, TotalTokens: 15}}},
 			{Iteration: 2, Response: &output.LLMSendResponse{Usage: output.LLMTokenUsage{PromptTokens: 8, CompletionTokens: 7, TotalTokens: 15}}},
 		},
@@ -500,7 +498,7 @@ func TestTrackUsage_SumsIterationsAndIgnoresResultFloatDrift(t *testing.T) {
 
 func TestTrackUsage_CatalogMissIsExplicitlyUnpriced(t *testing.T) {
 	repo := &fakeUsageRepo{}
-	inner := stubLoop{result: agentloop.RunResult{StopReason: agentloop.StopDone, TokensUsed: 15, CostUSD: 99}}
+	inner := stubLoop{result: agentruntime.Result{StopReason: agentloop.StopDone, TokensUsed: 15}}
 	loop := agentloop.TrackUsage(inner, repo, nil, output.Discard)
 	got, err := loop.Run(context.Background(), agentloop.RunInput{Usage: llmusage.Attribution{TurnKind: llmusage.TurnKindChat}})
 	if err != nil {
@@ -517,7 +515,7 @@ func TestTrackUsage_CatalogMissIsExplicitlyUnpriced(t *testing.T) {
 
 func TestTrackUsage_CatalogAmbiguityIsExplicitlyUnpriced(t *testing.T) {
 	repo := &fakeUsageRepo{}
-	inner := stubLoop{result: agentloop.RunResult{StopReason: agentloop.StopDone, TokensUsed: 15}}
+	inner := stubLoop{result: agentruntime.Result{StopReason: agentloop.StopDone, TokensUsed: 15}}
 	loop := agentloop.TrackUsage(inner, repo, fakePricingCatalog{err: appvars.ErrCatalogAmbiguous}, output.Discard)
 	got, err := loop.Run(context.Background(), agentloop.RunInput{Usage: llmusage.Attribution{TurnKind: llmusage.TurnKindChat}})
 	if err != nil {
@@ -533,7 +531,7 @@ func TestTrackUsage_CatalogAmbiguityIsExplicitlyUnpriced(t *testing.T) {
 
 func TestTrackUsage_FinalizeFailureDoesNotFailLoop(t *testing.T) {
 	repo := &fakeUsageRepo{failTimes: 99}
-	inner := stubLoop{result: agentloop.RunResult{StopReason: agentloop.StopDone, TokensUsed: 15, CostUSD: 0.02}}
+	inner := stubLoop{result: agentruntime.Result{StopReason: agentloop.StopDone, TokensUsed: 15}}
 	loop := agentloop.TrackUsage(inner, repo, priced(20_000), output.Discard)
 	got, err := loop.Run(context.Background(), agentloop.RunInput{
 		Usage: llmusage.Attribution{OrganizationID: "org-1", TurnKind: llmusage.TurnKindChat},

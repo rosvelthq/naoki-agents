@@ -3,7 +3,7 @@ package assistantplan
 import (
 	"strings"
 
-	"naokiagents/service/core/application/library/tools/definition"
+	"naokiagents/services/agentruntime/tools/definition"
 	createbacklog "naokiagents/service/core/application/usecases/projects/capabilities/backlog/create"
 )
 

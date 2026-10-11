@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 
-	"naokiagents/service/core/application/library/tools/definition"
+	"naokiagents/services/agentruntime/tools/definition"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	"naokiagents/service/core/application/services/currentorganization"
 	startoauth "naokiagents/service/core/application/usecases/vcs/capabilities/oauth/start"

@@ -11,6 +11,8 @@ require (
 
 require github.com/DATA-DOG/go-sqlmock v1.5.2
 
+require naokiagents/platform/llm v0.0.0 // indirect
+
 replace (
 	naokiagents/service/core/application/services/currentorganization => ../../../../core/application/services/currentorganization
 	naokiagents/service/core/domain => ../../../../core/domain
@@ -19,3 +21,5 @@ replace (
 )
 
 replace naokiagents/services/ecosystem => ../../../../../services/ecosystem
+
+replace naokiagents/platform/llm => ../../../../../platform/llm

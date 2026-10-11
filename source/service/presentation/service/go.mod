@@ -5,6 +5,7 @@ go 1.25.0
 require (
 	github.com/jackc/pgx/v5 v5.9.1
 	github.com/stripe/stripe-go/v82 v82.5.1
+	naokiagents/platform/llm v0.0.0
 	naokiagents/service/adapters/authprovider/supabase v0.0.0
 	naokiagents/service/adapters/billingprovider/mock v0.0.0
 	naokiagents/service/adapters/billingprovider/noop v0.0.0
@@ -19,11 +20,6 @@ require (
 	naokiagents/service/adapters/imagesmoker/runtime v0.0.0
 	naokiagents/service/adapters/installstatesigner/hmac v0.0.0
 	naokiagents/service/adapters/jobqueue/jobmachine v0.0.0
-	naokiagents/service/adapters/llmclient/anthropic v0.0.0
-	naokiagents/service/adapters/llmclient/deepseek v0.0.0
-	naokiagents/service/adapters/llmclient/gemini v0.0.0
-	naokiagents/service/adapters/llmclient/mock v0.0.0
-	naokiagents/service/adapters/llmclient/openai v0.0.0
 	naokiagents/service/adapters/logging/postgres v0.0.0
 	naokiagents/service/adapters/logging/slog v0.0.0
 	naokiagents/service/adapters/mcpclient/streamablehttp v0.0.0
@@ -82,6 +78,7 @@ require (
 	naokiagents/service/core/ports v0.0.0
 	naokiagents/service/infrastructure/di v0.0.0
 	naokiagents/service/infrastructure/postgresql v0.0.0
+	naokiagents/services/agentruntime v0.0.0
 	naokiagents/services/conversations v0.0.0
 	naokiagents/services/ecosystem v0.0.0
 	naokiagents/services/ecosystem/docker v0.0.0
@@ -113,8 +110,16 @@ require (
 	github.com/segmentio/encoding v0.5.4 // indirect
 	github.com/yosida95/uritemplate/v3 v3.0.2 // indirect
 	golang.org/x/oauth2 v0.35.0 // indirect
+	naokiagents/platform/retry v0.0.0 // indirect
+	naokiagents/platform/safenet v0.0.0 // indirect
 	naokiagents/service/adapters/repositories/conversationsbridge v0.0.0 // indirect
-	naokiagents/service/infrastructure/retry v0.0.0 // indirect
+	naokiagents/services/agentruntime/tools v0.0.0 // indirect
+	naokiagents/services/llm/providers/anthropic v0.0.0 // indirect
+	naokiagents/services/llm/providers/deepseek v0.0.0 // indirect
+	naokiagents/services/llm/providers/gemini v0.0.0 // indirect
+	naokiagents/services/llm/providers/mock v0.0.0 // indirect
+	naokiagents/services/llm/providers/openai v0.0.0 // indirect
+	naokiagents/services/llm/providers/openaicompat v0.0.0 // indirect
 )
 
 require (
@@ -158,7 +163,6 @@ require (
 	google.golang.org/grpc v1.80.0 // indirect
 	google.golang.org/protobuf v1.36.11 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
-	naokiagents/service/adapters/llmclient/openaicompat v0.0.0 // indirect
 	naokiagents/service/adapters/repositories/orgagentrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/orgdirectiverepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/orgskillrepository/postgresql v0.0.0
@@ -166,9 +170,11 @@ require (
 	naokiagents/service/adapters/repositories/ticketagentrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/ticketmemberrepository/postgresql v0.0.0
 	naokiagents/service/core/domain v0.0.0
+	naokiagents/services/llm v0.0.0
 )
 
 replace (
+	naokiagents/platform/safenet => ../../../platform/safenet
 	naokiagents/service/adapters/authprovider/supabase => ../../adapters/authprovider/supabase
 	naokiagents/service/adapters/billingprovider/mock => ../../adapters/billingprovider/mock
 	naokiagents/service/adapters/billingprovider/noop => ../../adapters/billingprovider/noop
@@ -183,12 +189,6 @@ replace (
 	naokiagents/service/adapters/imagesmoker/runtime => ../../adapters/imagesmoker/runtime
 	naokiagents/service/adapters/installstatesigner/hmac => ../../adapters/installstatesigner/hmac
 	naokiagents/service/adapters/jobqueue/jobmachine => ../../adapters/jobqueue/jobmachine
-	naokiagents/service/adapters/llmclient/anthropic => ../../adapters/llmclient/anthropic
-	naokiagents/service/adapters/llmclient/deepseek => ../../adapters/llmclient/deepseek
-	naokiagents/service/adapters/llmclient/gemini => ../../adapters/llmclient/gemini
-	naokiagents/service/adapters/llmclient/mock => ../../adapters/llmclient/mock
-	naokiagents/service/adapters/llmclient/openai => ../../adapters/llmclient/openai
-	naokiagents/service/adapters/llmclient/openaicompat => ../../adapters/llmclient/openaicompat
 	naokiagents/service/adapters/logging/postgres => ../../adapters/logging/postgres
 	naokiagents/service/adapters/logging/slog => ../../adapters/logging/slog
 	naokiagents/service/adapters/mcpclient/mock => ../../adapters/mcpclient/mock
@@ -250,7 +250,7 @@ replace (
 	naokiagents/service/core/ports => ../../core/ports
 	naokiagents/service/infrastructure/di => ../../infrastructure/di
 	naokiagents/service/infrastructure/postgresql => ../../infrastructure/postgresql
-	naokiagents/service/infrastructure/retry => ../../infrastructure/retry
+	naokiagents/services/agentruntime/tools => ../../../services/agentruntime/tools
 	naokiagents/services/conversations => ../../../services/conversations
 	naokiagents/services/ecosystem => ../../../services/ecosystem
 	naokiagents/services/ecosystem/docker => ../../../services/ecosystem/docker
@@ -269,3 +269,23 @@ replace naokiagents/service/adapters/repositories/orgskillrepository/postgresql 
 replace naokiagents/service/adapters/repositories/ticketagentrepository/postgresql => ../../adapters/repositories/ticketagentrepository/postgresql
 
 replace naokiagents/service/adapters/repositories/ticketmemberrepository/postgresql => ../../adapters/repositories/ticketmemberrepository/postgresql
+
+replace naokiagents/platform/llm => ../../../platform/llm
+
+replace naokiagents/services/agentruntime => ../../../services/agentruntime
+
+replace naokiagents/services/llm => ../../../services/llm
+
+replace naokiagents/platform/retry => ../../../platform/retry
+
+replace naokiagents/services/llm/providers/anthropic => ../../../services/llm/providers/anthropic
+
+replace naokiagents/services/llm/providers/deepseek => ../../../services/llm/providers/deepseek
+
+replace naokiagents/services/llm/providers/gemini => ../../../services/llm/providers/gemini
+
+replace naokiagents/services/llm/providers/mock => ../../../services/llm/providers/mock
+
+replace naokiagents/services/llm/providers/openai => ../../../services/llm/providers/openai
+
+replace naokiagents/services/llm/providers/openaicompat => ../../../services/llm/providers/openaicompat

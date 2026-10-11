@@ -7,11 +7,11 @@ import (
 
 	"naokiagents/service/core/application/library/naokifile/completiongate"
 	agentlooptools "naokiagents/service/core/application/library/tools"
-	donetool "naokiagents/service/core/application/library/tools/namespaces/virtual/done"
 	"naokiagents/service/core/application/library/tracing"
-	"naokiagents/service/core/application/unit"
 	domainlog "naokiagents/service/core/domain/log"
 	"naokiagents/service/core/ports/output"
+	donetool "naokiagents/services/agentruntime/tools/namespaces/virtual/done"
+	"naokiagents/services/agentruntime/tools/unit"
 )
 
 // NaokifileCompletionGate refuses done while a workspace has an unverified

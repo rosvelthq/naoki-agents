@@ -6,12 +6,12 @@ import (
 	"fmt"
 	"strings"
 
-	"naokiagents/service/core/application/library/tools/internal/core"
 	wsinternal "naokiagents/service/core/application/library/tools/namespaces/naokifile/workspace/internal"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
-	"naokiagents/service/core/application/unit"
 	"naokiagents/service/core/domain/naokifile"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/services/agentruntime/tools/core"
+	"naokiagents/services/agentruntime/tools/unit"
 )
 
 func (t *Tool) Execute(ctx context.Context, call output.LLMToolCall) (agentloopsvc.ToolOutput, error) {

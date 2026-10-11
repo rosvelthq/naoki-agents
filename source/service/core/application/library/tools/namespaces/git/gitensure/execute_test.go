@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	gitensuretool "naokiagents/service/core/application/library/tools/namespaces/git/gitensure"
-	"naokiagents/service/core/application/unit"
+	"naokiagents/services/agentruntime/tools/unit"
 )
 
 type seqEnv struct {

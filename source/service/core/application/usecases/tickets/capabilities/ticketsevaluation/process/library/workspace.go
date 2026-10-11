@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"strings"
 
-	fslistdir "naokiagents/service/core/application/library/tools/namespaces/fs/listdir"
-	"naokiagents/service/core/application/unit"
+	fslistdir "naokiagents/services/agentruntime/tools/namespaces/fs/listdir"
+	"naokiagents/services/agentruntime/tools/unit"
 )
 
 // RepoInventory pairs a resolved repo with inventory text for the agent prompt.

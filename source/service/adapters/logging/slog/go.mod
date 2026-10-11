@@ -9,7 +9,10 @@ require (
 	naokiagents/service/core/domain v0.0.0
 )
 
-require golang.org/x/sys v0.42.0 // indirect
+require (
+	golang.org/x/sys v0.42.0 // indirect
+	naokiagents/platform/llm v0.0.0 // indirect
+)
 
 replace (
 	naokiagents/service/core/domain => ../../../core/domain
@@ -17,3 +20,5 @@ replace (
 )
 
 replace naokiagents/services/ecosystem => ../../../../services/ecosystem
+
+replace naokiagents/platform/llm => ../../../../platform/llm

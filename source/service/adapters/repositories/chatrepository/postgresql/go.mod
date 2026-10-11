@@ -10,6 +10,8 @@ require (
 	naokiagents/services/conversations v0.0.0
 )
 
+require naokiagents/platform/llm v0.0.0 // indirect
+
 replace (
 	naokiagents/service/adapters/repositories/conversationsbridge => ../../conversationsbridge
 	naokiagents/service/core/application/services/currentorganization => ../../../../core/application/services/currentorganization
@@ -19,3 +21,5 @@ replace (
 )
 
 replace naokiagents/services/ecosystem => ../../../../../services/ecosystem
+
+replace naokiagents/platform/llm => ../../../../../platform/llm

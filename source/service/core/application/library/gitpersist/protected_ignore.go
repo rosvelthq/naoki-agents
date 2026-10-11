@@ -121,6 +121,20 @@ func GateGitignoreWrite(before, after string, confirmProtected bool, reason stri
 	return "", true
 }
 
+// WriteGuard adapts Naoki's protected .gitignore policy to the neutral runtime
+// tools. Paths other than .gitignore are always allowed.
+type WriteGuard struct{}
+
+// Protects reports whether path is a .gitignore, the only file the policy guards.
+func (WriteGuard) Protects(path string) bool { return IsGitignorePath(path) }
+
+func (WriteGuard) Check(path, before, after string, confirmProtected bool, reason string) (string, bool) {
+	if !IsGitignorePath(path) {
+		return "", true
+	}
+	return GateGitignoreWrite(before, after, confirmProtected, reason)
+}
+
 // IsGitignorePath reports whether absOrRel path names a .gitignore file.
 func IsGitignorePath(p string) bool {
 	p = strings.ReplaceAll(strings.TrimSpace(p), "\\", "/")

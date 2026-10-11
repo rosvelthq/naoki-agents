@@ -42,6 +42,9 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		AccessToken:    tok.AccessToken,
 		Scopes:         tok.Scopes,
 		TokenExpiresAt: tok.TokenExpiresAt,
+
+		RefreshToken:          tok.RefreshToken,
+		RefreshTokenExpiresAt: tok.RefreshTokenExpiresAt,
 	})
 	if err != nil {
 		return Response{}, fmt.Errorf("persist user identity: %w", err)

@@ -116,7 +116,19 @@ func newFixture() *fixture {
 	f.enqueue = &fakeJobDispatch{}
 	f.entitlements = &testutil.MockEntitlementsService{}
 	f.naokifiles = &testutil.MockNaokifileRepository{}
-	f.useCase = create.NewUseCase(f.identities, f.client, f.installations, f.projects, f.repos, f.links, f.txMgr, f.enqueue, broadcastutil.NoopBroadcast, f.entitlements, f.naokifiles)
+	tokens := &testutil.MockVCSUserTokenService{
+		AccessTokenFn: func(ctx context.Context, accountID string) (string, error) {
+			ident, err := f.identities.GetByAccount(ctx, accountID, vcs.ProviderGitHub)
+			if err != nil {
+				return "", err
+			}
+			if ident == nil {
+				return "", interfaces.ErrVCSUserNotConnected
+			}
+			return ident.AccessToken, nil
+		},
+	}
+	f.useCase = create.NewUseCase(tokens, f.client, f.installations, f.projects, f.repos, f.links, f.txMgr, f.enqueue, broadcastutil.NoopBroadcast, f.entitlements, f.naokifiles)
 	return f
 }
 

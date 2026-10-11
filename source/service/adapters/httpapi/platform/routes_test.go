@@ -19,6 +19,7 @@ import (
 	"naokiagents/service/adapters/httpapi/platform/internal/testorgscope"
 	"naokiagents/service/core/application/interfaces"
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
+	vcsusertokensvc "naokiagents/service/core/application/services/vcsusertoken"
 	completesupabase "naokiagents/service/core/application/usecases/organizations/capabilities/supabaseconnections/complete"
 	startsupabase "naokiagents/service/core/application/usecases/organizations/capabilities/supabaseconnections/start"
 	"naokiagents/service/core/application/usecases/testutil"
@@ -393,16 +394,17 @@ func newTestApp(t *testing.T) *testorgscope.Factory {
 	t.Helper()
 	app := testorgscope.New()
 	oauth := newTestOAuthMocks()
+	tokens := vcsusertokensvc.NewService(oauth.idents, oauth.userClient)
 	c := app.Builder()
 	di.AddScoped(c, func(_ di.Resolver) (*listinstallations.UseCase, error) {
-		return listinstallations.NewUseCase(oauth.idents, oauth.userClient), nil
+		return listinstallations.NewUseCase(tokens, oauth.userClient), nil
 	})
 	di.AddScoped(c, func(_ di.Resolver) (*listforinstallation.UseCase, error) {
-		return listforinstallation.NewUseCase(oauth.idents, oauth.userClient), nil
+		return listforinstallation.NewUseCase(tokens, oauth.userClient), nil
 	})
 	di.AddScoped(c, func(r di.Resolver) (*createlink.UseCase, error) {
 		return createlink.NewUseCase(
-			oauth.idents, oauth.userClient, oauth.insts, oauth.projs, oauth.repos, oauth.links,
+			tokens, oauth.userClient, oauth.insts, oauth.projs, oauth.repos, oauth.links,
 			newNoopTxManager(), noopJobDispatch{}, broadcastutil.NoopBroadcast, &testutil.MockEntitlementsService{},
 			&testutil.MockNaokifileRepository{},
 		), nil

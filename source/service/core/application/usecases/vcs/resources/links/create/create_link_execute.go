@@ -11,6 +11,7 @@ import (
 	linkbroadcast "naokiagents/service/core/application/usecases/vcs/resources/links/create/library"
 	"naokiagents/service/core/domain/billing"
 	"naokiagents/service/core/domain/vcs"
+	"naokiagents/service/core/ports/output"
 )
 
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
@@ -29,12 +30,9 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, ErrProjectNotFound
 	}
 
-	ident, err := u.identities.GetByAccount(ctx, cmd.UserID, vcs.ProviderGitHub)
+	token, err := u.tokens.AccessToken(ctx, cmd.UserID)
 	if err != nil {
-		return Response{}, fmt.Errorf("load identity: %w", err)
-	}
-	if ident == nil {
-		return Response{}, ErrNoIdentity
+		return Response{}, err
 	}
 
 	inst, err := u.installations.GetByInstallationRID(ctx, vcs.ProviderGitHub, cmd.ExternalInstallationID)
@@ -46,7 +44,10 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	// listing is a trusted, authenticated view, so if GitHub confirms the user
 	// sees this installation we self-heal the row instead of failing.
 	if inst == nil {
-		inst, err = u.backfillInstallation(ctx, ident.AccessToken, cmd.ExternalInstallationID)
+		inst, err = u.backfillInstallation(ctx, token, cmd.ExternalInstallationID)
+		if errors.Is(err, output.ErrVCSUserTokenRejected) {
+			return Response{}, ErrNoIdentity
+		}
 		if err != nil {
 			return Response{}, err
 		}
@@ -58,7 +59,10 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	// Live re-validation against GitHub using the user's token. This is
 	// where "confused deputy" is defeated: the user must personally be able
 	// to see this repo *right now* under this installation.
-	repos, err := u.client.ListInstallationRepositories(ctx, ident.AccessToken, cmd.ExternalInstallationID)
+	repos, err := u.client.ListInstallationRepositories(ctx, token, cmd.ExternalInstallationID)
+	if errors.Is(err, output.ErrVCSUserTokenRejected) {
+		return Response{}, ErrNoIdentity
+	}
 	if err != nil {
 		return Response{}, fmt.Errorf("list installation repositories: %w", err)
 	}

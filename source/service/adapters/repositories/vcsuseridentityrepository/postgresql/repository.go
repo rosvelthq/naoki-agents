@@ -40,17 +40,22 @@ func (r *Repository) Upsert(ctx context.Context, ident vcs.UserIdentity) (string
 	if r.key == "" {
 		return "", errNoKey
 	}
-	var expires sql.NullTime
+	var expires, refreshExpires sql.NullTime
 	if ident.TokenExpiresAt != nil {
 		expires = sql.NullTime{Time: *ident.TokenExpiresAt, Valid: true}
+	}
+	if ident.RefreshTokenExpiresAt != nil {
+		refreshExpires = sql.NullTime{Time: *ident.RefreshTokenExpiresAt, Valid: true}
 	}
 	scopes := strings.Join(ident.Scopes, ",")
 
 	var id string
 	err := r.pg.Conn(ctx).QueryRowContext(ctx,
 		`INSERT INTO vcs_identities
-		    (account_id, provider, account_rid, login, access_token_cipher, scopes, token_expires_at, created_at, updated_at)
-		 VALUES ($1, $2, $3, $4, pgp_sym_encrypt($5, $8), $6, $7, now(), now())
+		    (account_id, provider, account_rid, login, access_token_cipher, scopes, token_expires_at,
+		     refresh_token_cipher, refresh_token_expires_at, created_at, updated_at)
+		 VALUES ($1, $2, $3, $4, pgp_sym_encrypt($5, $8), $6, $7,
+		         CASE WHEN $9 = '' THEN NULL ELSE pgp_sym_encrypt($9, $8) END, $10, now(), now())
 		 ON CONFLICT (account_id, provider) DO UPDATE SET
 		    account_rid      = EXCLUDED.account_rid,
 		    login            = EXCLUDED.login,
@@ -58,10 +63,12 @@ func (r *Repository) Upsert(ctx context.Context, ident vcs.UserIdentity) (string
 		    access_token_cipher = EXCLUDED.access_token_cipher,
 		    scopes           = EXCLUDED.scopes,
 		    token_expires_at = EXCLUDED.token_expires_at,
+		    refresh_token_cipher     = EXCLUDED.refresh_token_cipher,
+		    refresh_token_expires_at = EXCLUDED.refresh_token_expires_at,
 		    updated_at       = now()
 		 RETURNING id`,
 		ident.AccountID, string(ident.Provider), ident.AccountRID, ident.Login,
-		ident.AccessToken, scopes, expires, r.key,
+		ident.AccessToken, scopes, expires, r.key, ident.RefreshToken, refreshExpires,
 	).Scan(&id)
 	if err != nil {
 		return "", fmt.Errorf("upsert vcs user identity: %w", err)
@@ -75,21 +82,25 @@ func (r *Repository) GetByAccount(ctx context.Context, accountID string, provide
 	}
 	var (
 		ident     vcs.UserIdentity
-		prov      string
-		scopes    string
-		expires   sql.NullTime
+		prov           string
+		scopes         string
+		expires        sql.NullTime
+		refreshToken   sql.NullString
+		refreshExpires sql.NullTime
 		createdAt time.Time
 		updatedAt time.Time
 	)
 	err := r.pg.Conn(ctx).QueryRowContext(ctx,
 		`SELECT id, account_id, provider, account_rid, login,
 		        COALESCE(pgp_sym_decrypt(access_token_cipher, $3), access_token),
-		        scopes, token_expires_at, created_at, updated_at
+		        scopes, token_expires_at,
+		        pgp_sym_decrypt(refresh_token_cipher, $3), refresh_token_expires_at,
+		        created_at, updated_at
 		 FROM vcs_identities WHERE account_id = $1 AND provider = $2`,
 		accountID, string(provider), r.key,
 	).Scan(
 		&ident.ID, &ident.AccountID, &prov, &ident.AccountRID, &ident.Login,
-		&ident.AccessToken, &scopes, &expires, &createdAt, &updatedAt,
+		&ident.AccessToken, &scopes, &expires, &refreshToken, &refreshExpires, &createdAt, &updatedAt,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -106,6 +117,11 @@ func (r *Repository) GetByAccount(ctx context.Context, accountID string, provide
 	}
 	if scopes != "" {
 		ident.Scopes = strings.Split(scopes, ",")
+	}
+	ident.RefreshToken = refreshToken.String
+	if refreshExpires.Valid {
+		t := refreshExpires.Time
+		ident.RefreshTokenExpiresAt = &t
 	}
 	return &ident, nil
 }

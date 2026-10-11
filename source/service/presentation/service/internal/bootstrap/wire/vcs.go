@@ -9,6 +9,7 @@ import (
 	statesigner "naokiagents/service/adapters/installstatesigner/hmac"
 	ghvcs "naokiagents/service/adapters/vcsprovider/github"
 	"naokiagents/service/core/application/library/pushdispatch"
+	vcsusertokensvc "naokiagents/service/core/application/services/vcsusertoken"
 	completeinstall "naokiagents/service/core/application/usecases/vcs/capabilities/installations/complete"
 	startinstall "naokiagents/service/core/application/usecases/vcs/capabilities/installations/start"
 	completeoauth "naokiagents/service/core/application/usecases/vcs/capabilities/oauth/complete"
@@ -83,8 +84,9 @@ func WireVCS(cfg config.Config, d *dependencies.Dependencies, s *state) error {
 		userOAuthClient = userClient
 		d.UseCases.StartVCSOAuth = startoauth.NewUseCase(userClient, oauthSigner)
 		d.UseCases.CompleteVCSOAuth = completeoauth.NewUseCase(oauthSigner, userClient, r.VCSUserIdentity)
-		d.UseCases.ListVCSInstallations = listinsts.NewUseCase(r.VCSUserIdentity, userClient)
-		d.UseCases.ListVCSInstallationRepos = listinstrepos.NewUseCase(r.VCSUserIdentity, userClient)
+		userTokens := vcsusertokensvc.NewService(r.VCSUserIdentity, userClient)
+		d.UseCases.ListVCSInstallations = listinsts.NewUseCase(userTokens, userClient)
+		d.UseCases.ListVCSInstallationRepos = listinstrepos.NewUseCase(userTokens, userClient)
 		d.Infra.VCSOAuthRedirectURL = oauthRedirect
 	}
 

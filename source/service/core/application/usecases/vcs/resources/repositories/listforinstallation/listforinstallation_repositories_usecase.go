@@ -1,21 +1,20 @@
 package listforinstallation
 
 import (
-	"errors"
 	"naokiagents/service/core/application/interfaces"
 
 	"naokiagents/service/core/ports/output"
 )
 
-var ErrNoIdentity = errors.New("user has no linked GitHub identity")
+var ErrNoIdentity = interfaces.ErrVCSUserNotConnected
 
 type UseCase struct {
-	identities output.VCSUserIdentityRepository
-	client     output.VCSUserOAuthClient
+	tokens interfaces.VCSUserTokenService
+	client output.VCSUserOAuthClient
 }
 
-func NewUseCase(identities output.VCSUserIdentityRepository, client output.VCSUserOAuthClient) *UseCase {
-	return &UseCase{identities: identities, client: client}
+func NewUseCase(tokens interfaces.VCSUserTokenService, client output.VCSUserOAuthClient) *UseCase {
+	return &UseCase{tokens: tokens, client: client}
 }
 
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)

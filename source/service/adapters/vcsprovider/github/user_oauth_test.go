@@ -3,6 +3,7 @@ package github
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,9 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
+
+	"naokiagents/service/core/ports/output"
 )
 
 func newTestClient(t *testing.T, handler http.Handler) (*UserOAuthClient, *httptest.Server) {
@@ -198,5 +202,69 @@ func TestListInstallationRepositories_EmptyID(t *testing.T) {
 	}))
 	if _, err := c.ListInstallationRepositories(context.Background(), "tok", ""); err == nil {
 		t.Fatal("expected error")
+	}
+}
+
+func TestRefreshToken_TradesForNewPair(t *testing.T) {
+	c, _ := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/login/oauth/access_token" {
+			t.Fatalf("path = %q", r.URL.Path)
+		}
+		body, _ := io.ReadAll(r.Body)
+		form, _ := url.ParseQuery(string(body))
+		if form.Get("grant_type") != "refresh_token" || form.Get("refresh_token") != "ghr_old" ||
+			form.Get("client_id") != "cid" || form.Get("client_secret") != "csecret" {
+			t.Errorf("refresh form = %v", form)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"access_token": "ghu_new", "expires_in": 28800,
+			"refresh_token": "ghr_new", "refresh_token_expires_in": 15811200,
+		})
+	}))
+	before := time.Now()
+	res, err := c.RefreshToken(context.Background(), "ghr_old")
+	if err != nil {
+		t.Fatalf("RefreshToken: %v", err)
+	}
+	if res.AccessToken != "ghu_new" || res.RefreshToken != "ghr_new" {
+		t.Errorf("tokens = %q / %q", res.AccessToken, res.RefreshToken)
+	}
+	if res.TokenExpiresAt == nil || res.TokenExpiresAt.Sub(before) < 8*time.Hour-time.Minute {
+		t.Errorf("access expiry = %v", res.TokenExpiresAt)
+	}
+	if res.RefreshTokenExpiresAt == nil || res.RefreshTokenExpiresAt.Sub(before) < 180*24*time.Hour {
+		t.Errorf("refresh expiry = %v", res.RefreshTokenExpiresAt)
+	}
+}
+
+func TestRefreshToken_UsedTokenIsRejected(t *testing.T) {
+	c, _ := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{"error": "bad_refresh_token"})
+	}))
+	_, err := c.RefreshToken(context.Background(), "ghr_used")
+	if !errors.Is(err, output.ErrVCSUserTokenRejected) {
+		t.Fatalf("err = %v, want ErrVCSUserTokenRejected", err)
+	}
+}
+
+func TestListUserInstallations_ExpiredTokenIsRejected(t *testing.T) {
+	c, _ := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	_, err := c.ListUserInstallations(context.Background(), "ghu_expired")
+	if !errors.Is(err, output.ErrVCSUserTokenRejected) {
+		t.Fatalf("err = %v, want ErrVCSUserTokenRejected", err)
+	}
+}
+
+func TestListUserInstallations_ServerErrorIsNotRejection(t *testing.T) {
+	c, _ := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	_, err := c.ListUserInstallations(context.Background(), "ghu_ok")
+	if err == nil || errors.Is(err, output.ErrVCSUserTokenRejected) {
+		t.Fatalf("err = %v, want a plain upstream error", err)
 	}
 }

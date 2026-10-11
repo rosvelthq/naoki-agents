@@ -2,6 +2,7 @@ package output
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"naokiagents/service/core/domain/vcs"
@@ -27,6 +28,10 @@ type VCSUserOAuthClient interface {
 	// identity repository, never log or return it.
 	ExchangeCode(ctx context.Context, code string) (*OAuthTokenResult, error)
 
+	// RefreshToken trades a refresh token for a new access token (and a new
+	// refresh token: they are single use). Identity fields stay empty.
+	RefreshToken(ctx context.Context, refreshToken string) (*OAuthTokenResult, error)
+
 	// ListUserInstallations fetches the installations visible to the user
 	// whose token this call uses. Used to surface "which installations can
 	// I see" in the UI.
@@ -46,10 +51,17 @@ type VCSUserOAuthClient interface {
 // OAuthTokenResult is the outcome of ExchangeCode. ProviderUserID and Login
 // come from a follow-up GET /user call made with the fresh access token so
 // the server never trusts client-supplied identity fields.
+// ErrVCSUserTokenRejected marks a user token (access or refresh) the provider
+// no longer accepts: expired, revoked, or already used. Only reconnecting the
+// account fixes it.
+var ErrVCSUserTokenRejected = errors.New("vcs user token rejected by provider")
+
 type OAuthTokenResult struct {
-	AccessToken    string
-	Scopes         []string
-	TokenExpiresAt *time.Time
+	AccessToken           string
+	Scopes                []string
+	TokenExpiresAt        *time.Time
+	RefreshToken          string
+	RefreshTokenExpiresAt *time.Time
 	ProviderUserID int64
 	Login          string
 }

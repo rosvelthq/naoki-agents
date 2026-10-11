@@ -731,6 +731,11 @@ type MockVCSUserOAuthClient struct {
 	ExchangeCodeFn                 func(ctx context.Context, code string) (*output.OAuthTokenResult, error)
 	ListUserInstallationsFn        func(ctx context.Context, accessToken string) ([]vcs.Installation, error)
 	ListInstallationRepositoriesFn func(ctx context.Context, accessToken, externalInstallationID string) ([]vcs.InstallationRepo, error)
+	RefreshTokenFn                 func(ctx context.Context, refreshToken string) (*output.OAuthTokenResult, error)
+}
+
+func (m *MockVCSUserOAuthClient) RefreshToken(ctx context.Context, refreshToken string) (*output.OAuthTokenResult, error) {
+	return m.RefreshTokenFn(ctx, refreshToken)
 }
 
 func (m *MockVCSUserOAuthClient) AuthorizeURL(state string) string {
@@ -750,6 +755,14 @@ func (m *MockVCSUserOAuthClient) ListInstallationRepositories(ctx context.Contex
 }
 func (m *MockVCSUserOAuthClient) ListBranches(_ context.Context, _, _, _ string) ([]string, error) {
 	return nil, nil
+}
+
+type MockVCSUserTokenService struct {
+	AccessTokenFn func(ctx context.Context, accountID string) (string, error)
+}
+
+func (m *MockVCSUserTokenService) AccessToken(ctx context.Context, accountID string) (string, error) {
+	return m.AccessTokenFn(ctx, accountID)
 }
 
 type MockVCSUserIdentityRepository struct {

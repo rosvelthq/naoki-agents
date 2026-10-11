@@ -17,6 +17,10 @@ type UserIdentity struct {
 	AccessToken    string       // opaque OAuth access token (sensitive)
 	Scopes         []string     // scopes granted by the user
 	TokenExpiresAt *time.Time   // nil if the provider returned no expiry
+	// RefreshToken renews AccessToken once it expires (sensitive, single use).
+	// Empty when the provider issues non-expiring tokens.
+	RefreshToken          string
+	RefreshTokenExpiresAt *time.Time
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
 }

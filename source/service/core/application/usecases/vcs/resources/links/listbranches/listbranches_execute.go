@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	"naokiagents/service/core/domain/vcs"
+	"naokiagents/service/core/ports/output"
 )
 
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
@@ -30,12 +30,9 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, fmt.Errorf("repository %s not found for link %s", link.RepositoryID, cmd.LinkID)
 	}
 
-	ident, err := u.identities.GetByAccount(ctx, cmd.UserID, vcs.ProviderGitHub)
+	token, err := u.tokens.AccessToken(ctx, cmd.UserID)
 	if err != nil {
-		return Response{}, fmt.Errorf("load identity: %w", err)
-	}
-	if ident == nil {
-		return Response{}, ErrNoIdentity
+		return Response{}, err
 	}
 
 	parts := strings.SplitN(repo.FullName, "/", 2)
@@ -43,7 +40,10 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, fmt.Errorf("invalid repository full_name %q", repo.FullName)
 	}
 
-	branches, err := u.client.ListBranches(ctx, ident.AccessToken, parts[0], parts[1])
+	branches, err := u.client.ListBranches(ctx, token, parts[0], parts[1])
+	if errors.Is(err, output.ErrVCSUserTokenRejected) {
+		return Response{}, ErrNoIdentity
+	}
 	if err != nil {
 		return Response{}, fmt.Errorf("list branches: %w", err)
 	}

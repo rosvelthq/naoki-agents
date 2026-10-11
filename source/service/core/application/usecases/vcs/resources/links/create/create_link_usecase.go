@@ -12,7 +12,7 @@ import (
 // both "repo isn't under this installation" and "user can't see the repo"
 // so a curious client can't distinguish them by error shape.
 var (
-	ErrNoIdentity          = errors.New("user has no linked GitHub identity")
+	ErrNoIdentity          = interfaces.ErrVCSUserNotConnected
 	ErrProjectNotFound     = errors.New("project not found in this organization")
 	ErrInstallationUnknown = errors.New("installation not found in catalog")
 	ErrRepoNotLinkable     = errors.New("repository is not linkable by this user under this installation")
@@ -21,7 +21,7 @@ var (
 )
 
 type UseCase struct {
-	identities    output.VCSUserIdentityRepository
+	tokens        interfaces.VCSUserTokenService
 	client        output.VCSUserOAuthClient
 	installations output.VCSInstallationRepository
 	projects      output.ProjectRepository
@@ -35,7 +35,7 @@ type UseCase struct {
 }
 
 func NewUseCase(
-	identities output.VCSUserIdentityRepository,
+	tokens interfaces.VCSUserTokenService,
 	client output.VCSUserOAuthClient,
 	installations output.VCSInstallationRepository,
 	projects output.ProjectRepository,
@@ -54,7 +54,7 @@ func NewUseCase(
 		panic("create: naokifile repository is required")
 	}
 	return &UseCase{
-		identities:    identities,
+		tokens:        tokens,
 		client:        client,
 		installations: installations,
 		projects:      projects,

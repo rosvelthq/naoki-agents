@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"naokiagents/service/core/application/interfaces"
+	vcsusertokensvc "naokiagents/service/core/application/services/vcsusertoken"
 	listinstallations "naokiagents/service/core/application/usecases/vcs/resources/installations/list"
 	createlink "naokiagents/service/core/application/usecases/vcs/resources/links/create"
 	deletelink "naokiagents/service/core/application/usecases/vcs/resources/links/delete"
@@ -36,15 +37,16 @@ type VCSOrgRegisterDeps struct {
 // RegisterVCSOrgUseCases registers organization-scoped VCS repository link and initialize use cases.
 func RegisterVCSOrgUseCases(app *App, deps VCSOrgRegisterDeps) {
 	if deps.UserOAuthClient != nil {
+		tokens := vcsusertokensvc.NewService(deps.VCSUserIdentity, deps.UserOAuthClient)
 		AddScoped(app, func(_ di.Resolver) (*listinstallations.UseCase, error) {
-			return listinstallations.NewUseCase(deps.VCSUserIdentity, deps.UserOAuthClient), nil
+			return listinstallations.NewUseCase(tokens, deps.UserOAuthClient), nil
 		})
 		AddScoped(app, func(_ di.Resolver) (*listforinstallation.UseCase, error) {
-			return listforinstallation.NewUseCase(deps.VCSUserIdentity, deps.UserOAuthClient), nil
+			return listforinstallation.NewUseCase(tokens, deps.UserOAuthClient), nil
 		})
 		AddScoped(app, func(r di.Resolver) (*createlink.UseCase, error) {
 			return createlink.NewUseCase(
-				deps.VCSUserIdentity,
+				tokens,
 				deps.UserOAuthClient,
 				deps.VCSInstallation,
 				di.MustGet[output.ProjectRepository](r),
@@ -76,7 +78,7 @@ func RegisterVCSOrgUseCases(app *App, deps VCSOrgRegisterDeps) {
 			return listbranches.NewUseCase(
 				di.MustGet[output.VCSRepositoryLinkRepository](r),
 				deps.VCSRepository,
-				deps.VCSUserIdentity,
+				tokens,
 				deps.UserOAuthClient,
 			), nil
 		})

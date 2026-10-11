@@ -73,11 +73,39 @@ func (c *UserOAuthClient) ExchangeCode(ctx context.Context, code string) (*outpu
 		return nil, errors.New("oauth code is required")
 	}
 	form := url.Values{}
-	form.Set("client_id", c.cfg.ClientID)
-	form.Set("client_secret", c.cfg.ClientSecret)
 	form.Set("code", code)
 	form.Set("redirect_uri", c.cfg.RedirectURL)
+	res, err := c.requestToken(ctx, form)
+	if err != nil {
+		return nil, err
+	}
 
+	user, err := c.fetchUser(ctx, res.AccessToken)
+	if err != nil {
+		return nil, err
+	}
+	res.ProviderUserID = user.ID
+	res.Login = user.Login
+	return res, nil
+}
+
+// RefreshToken posts grant_type=refresh_token to /login/oauth/access_token.
+// GitHub answers 200 with an error body for a used, revoked or expired
+// refresh token; that maps to ErrVCSUserTokenRejected.
+func (c *UserOAuthClient) RefreshToken(ctx context.Context, refreshToken string) (*output.OAuthTokenResult, error) {
+	if refreshToken == "" {
+		return nil, errors.New("refresh token is required")
+	}
+	form := url.Values{}
+	form.Set("grant_type", "refresh_token")
+	form.Set("refresh_token", refreshToken)
+	return c.requestToken(ctx, form)
+}
+
+// requestToken calls the token endpoint with the app credentials added to form.
+func (c *UserOAuthClient) requestToken(ctx context.Context, form url.Values) (*output.OAuthTokenResult, error) {
+	form.Set("client_id", c.cfg.ClientID)
+	form.Set("client_secret", c.cfg.ClientSecret)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
 		"https://github.com/login/oauth/access_token", strings.NewReader(form.Encode()))
 	if err != nil {
@@ -92,15 +120,20 @@ func (c *UserOAuthClient) ExchangeCode(ctx context.Context, code string) (*outpu
 	}
 
 	var tok struct {
-		AccessToken      string `json:"access_token"`
-		Scope            string `json:"scope"`
-		TokenType        string `json:"token_type"`
-		ExpiresIn        int64  `json:"expires_in"`
-		Error            string `json:"error"`
-		ErrorDescription string `json:"error_description"`
+		AccessToken           string `json:"access_token"`
+		Scope                 string `json:"scope"`
+		TokenType             string `json:"token_type"`
+		ExpiresIn             int64  `json:"expires_in"`
+		RefreshToken          string `json:"refresh_token"`
+		RefreshTokenExpiresIn int64  `json:"refresh_token_expires_in"`
+		Error                 string `json:"error"`
+		ErrorDescription      string `json:"error_description"`
 	}
 	if err := json.Unmarshal(body, &tok); err != nil {
 		return nil, fmt.Errorf("parse token response: %w", err)
+	}
+	if tok.Error == "bad_refresh_token" {
+		return nil, fmt.Errorf("oauth token error: %s: %w", tok.Error, output.ErrVCSUserTokenRejected)
 	}
 	if tok.Error != "" {
 		return nil, fmt.Errorf("oauth token error: %s", tok.Error)
@@ -109,20 +142,19 @@ func (c *UserOAuthClient) ExchangeCode(ctx context.Context, code string) (*outpu
 		return nil, errors.New("oauth token response missing access_token")
 	}
 
-	user, err := c.fetchUser(ctx, tok.AccessToken)
-	if err != nil {
-		return nil, err
-	}
-
+	now := time.Now()
 	res := &output.OAuthTokenResult{
-		AccessToken:    tok.AccessToken,
-		Scopes:         splitScopes(tok.Scope),
-		ProviderUserID: user.ID,
-		Login:          user.Login,
+		AccessToken:  tok.AccessToken,
+		Scopes:       splitScopes(tok.Scope),
+		RefreshToken: tok.RefreshToken,
 	}
 	if tok.ExpiresIn > 0 {
-		t := time.Now().Add(time.Duration(tok.ExpiresIn) * time.Second)
+		t := now.Add(time.Duration(tok.ExpiresIn) * time.Second)
 		res.TokenExpiresAt = &t
+	}
+	if tok.RefreshTokenExpiresIn > 0 {
+		t := now.Add(time.Duration(tok.RefreshTokenExpiresIn) * time.Second)
+		res.RefreshTokenExpiresAt = &t
 	}
 	return res, nil
 }
@@ -271,8 +303,14 @@ func (c *UserOAuthClient) getWithToken(ctx context.Context, accessToken, u strin
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("Authorization", "Bearer "+accessToken)
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
-	return c.do(req)
+	body, err := c.do(req)
+	if errors.Is(err, errUnauthorized) {
+		return nil, fmt.Errorf("%w: %w", err, output.ErrVCSUserTokenRejected)
+	}
+	return body, err
 }
+
+var errUnauthorized = errors.New("github api: http 401")
 
 func (c *UserOAuthClient) do(req *http.Request) ([]byte, error) {
 	resp, err := c.http.Do(req)
@@ -283,6 +321,9 @@ func (c *UserOAuthClient) do(req *http.Request) ([]byte, error) {
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
 		return nil, fmt.Errorf("read response: %w", err)
+	}
+	if resp.StatusCode == http.StatusUnauthorized {
+		return nil, errUnauthorized
 	}
 	if resp.StatusCode >= 400 {
 		// Do not echo response bodies verbatim in error strings — the

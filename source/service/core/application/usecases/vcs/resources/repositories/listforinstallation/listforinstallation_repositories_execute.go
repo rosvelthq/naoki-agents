@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"naokiagents/service/core/domain/vcs"
+	"naokiagents/service/core/ports/output"
 )
 
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
@@ -14,15 +14,15 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if cmd.ExternalInstallationID == "" {
 		return Response{}, errors.New("installation id is required")
 	}
-	ident, err := u.identities.GetByAccount(ctx, cmd.UserID, vcs.ProviderGitHub)
+	token, err := u.tokens.AccessToken(ctx, cmd.UserID)
 	if err != nil {
-		return Response{}, fmt.Errorf("load identity: %w", err)
-	}
-	if ident == nil {
-		return Response{}, ErrNoIdentity
+		return Response{}, err
 	}
 
-	repos, err := u.client.ListInstallationRepositories(ctx, ident.AccessToken, cmd.ExternalInstallationID)
+	repos, err := u.client.ListInstallationRepositories(ctx, token, cmd.ExternalInstallationID)
+	if errors.Is(err, output.ErrVCSUserTokenRejected) {
+		return Response{}, ErrNoIdentity
+	}
 	if err != nil {
 		return Response{}, fmt.Errorf("list installation repositories: %w", err)
 	}

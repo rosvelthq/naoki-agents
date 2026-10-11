@@ -12,6 +12,7 @@ func fromCompatResponse(resp openaicompat.ChatResponse) chatResponse {
 			TotalTokens:      resp.Usage.TotalTokens,
 		},
 	}
+	out.Usage.PromptTokensDetails.CachedTokens = resp.Usage.PromptTokensDetails.CachedTokens
 	for _, c := range resp.Choices {
 		msg := chatMessage{
 			Role:    c.Message.Role,

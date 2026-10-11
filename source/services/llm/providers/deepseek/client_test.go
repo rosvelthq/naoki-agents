@@ -178,3 +178,39 @@ func TestModelLimits(t *testing.T) {
 		t.Errorf("adapter must not ship model config = %+v", got)
 	}
 }
+
+// A streamed turn asks for its usage (stream_options.include_usage) and reads
+// it from the last chunk, cache split included. Without the option the server
+// never sends it and the turn is billed as zero tokens.
+func TestSendMessage_StreamReportsUsage(t *testing.T) {
+	_, c := newTestServer(t, func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Stream        bool `json:"stream"`
+			StreamOptions *struct {
+				IncludeUsage bool `json:"include_usage"`
+			} `json:"stream_options"`
+		}
+		_ = json.Unmarshal(readAll(r), &body)
+		if !body.Stream || body.StreamOptions == nil || !body.StreamOptions.IncludeUsage {
+			t.Errorf("streamed request must ask for usage: %+v", body)
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "data: {\"id\":\"x\",\"model\":\"m\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"hola\"}}]}\n\n")
+		fmt.Fprint(w, "data: {\"id\":\"x\",\"model\":\"m\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n")
+		fmt.Fprint(w, `data: {"id":"x","model":"m","choices":[],"usage":{"prompt_tokens":120,"completion_tokens":7,"total_tokens":127,"prompt_cache_hit_tokens":100,"prompt_cache_miss_tokens":20}}`+"\n\n")
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	})
+	var deltas strings.Builder
+	resp, err := c.SendMessage(context.Background(), []llm.Message{{Role: llm.RoleUser, Content: "hi"}}, nil,
+		llm.SendOptions{Model: "m", OnContentDelta: func(d string) { deltas.WriteString(d) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if deltas.String() != "hola" || resp.Content != "hola" {
+		t.Fatalf("content %q / deltas %q", resp.Content, deltas.String())
+	}
+	u := resp.Usage
+	if u.PromptTokens != 20 || u.CacheReadTokens != 100 || u.CompletionTokens != 7 || u.TotalTokens != 127 {
+		t.Fatalf("usage = %+v, want prompt 20 (non-cached), cache read 100, completion 7, total 127", u)
+	}
+}

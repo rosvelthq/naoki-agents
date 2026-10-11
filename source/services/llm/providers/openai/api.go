@@ -1,6 +1,10 @@
 package openai
 
-import "encoding/json"
+import (
+	"encoding/json"
+
+	"naokiagents/services/llm/providers/openaicompat"
+)
 
 type chatRequest struct {
 	Model       string        `json:"model"`
@@ -9,6 +13,8 @@ type chatRequest struct {
 	Temperature *float64      `json:"temperature,omitempty"`
 	MaxTokens   *int          `json:"max_tokens,omitempty"`
 	Stream      bool          `json:"stream"`
+	// StreamOptions is set on streamed requests so the last chunk carries usage.
+	StreamOptions *openaicompat.StreamOptions `json:"stream_options,omitempty"`
 }
 
 type chatTool struct {
@@ -55,9 +61,12 @@ type chatChoice struct {
 }
 
 type chatUsage struct {
-	PromptTokens     int `json:"prompt_tokens"`
-	CompletionTokens int `json:"completion_tokens"`
-	TotalTokens      int `json:"total_tokens"`
+	PromptTokens        int `json:"prompt_tokens"`
+	CompletionTokens    int `json:"completion_tokens"`
+	TotalTokens         int `json:"total_tokens"`
+	PromptTokensDetails struct {
+		CachedTokens int `json:"cached_tokens"`
+	} `json:"prompt_tokens_details"`
 }
 
 type apiError struct {

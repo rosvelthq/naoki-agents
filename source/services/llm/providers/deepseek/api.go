@@ -1,6 +1,10 @@
 package deepseek
 
-import "encoding/json"
+import (
+	"encoding/json"
+
+	"naokiagents/services/llm/providers/openaicompat"
+)
 
 type chatRequest struct {
 	Model       string        `json:"model"`
@@ -9,7 +13,9 @@ type chatRequest struct {
 	Temperature *float64      `json:"temperature,omitempty"`
 	MaxTokens   *int          `json:"max_tokens,omitempty"`
 	Stream      bool          `json:"stream"`
-	Thinking    *thinkingOpt  `json:"thinking,omitempty"`
+	// StreamOptions is set on streamed requests so the last chunk carries usage.
+	StreamOptions *openaicompat.StreamOptions `json:"stream_options,omitempty"`
+	Thinking      *thinkingOpt                `json:"thinking,omitempty"`
 }
 
 type thinkingOpt struct {

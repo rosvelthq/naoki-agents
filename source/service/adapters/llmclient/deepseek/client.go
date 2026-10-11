@@ -100,6 +100,9 @@ func (c *Client) SendMessage(
 		Tools:    toAPITools(tools),
 		Stream:   streaming,
 	}
+	if streaming {
+		req.StreamOptions = openaicompat.UsageStreamOptions
+	}
 	if opts.Temperature != 0 {
 		t := opts.Temperature
 		req.Temperature = &t

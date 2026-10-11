@@ -24,8 +24,11 @@ const (
 	TurnKindTicketExecution  = "ticket_execution"
 	TurnKindTicketEvaluation = "ticket_evaluation"
 	TurnKindCodeReview       = "code_review"
-	TurnKindNaokifile        = "naokifile"
-	TurnKindUnattributed     = "unattributed"
+	TurnKindNaokifile           = "naokifile"
+	TurnKindTicketDecomposition = "ticket_decomposition"
+	TurnKindBacklogGeneration   = "backlog_generation"
+	TurnKindNaokifileProposal   = "naokifile_proposal"
+	TurnKindUnattributed        = "unattributed"
 )
 
 // MessageErrorFailed is the only value persisted in orc_llm_usage_messages.error.

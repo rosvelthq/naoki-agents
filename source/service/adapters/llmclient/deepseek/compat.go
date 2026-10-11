@@ -7,9 +7,11 @@ func fromCompatResponse(resp openaicompat.ChatResponse) chatResponse {
 		ID:    resp.ID,
 		Model: resp.Model,
 		Usage: chatUsage{
-			PromptTokens:     resp.Usage.PromptTokens,
-			CompletionTokens: resp.Usage.CompletionTokens,
-			TotalTokens:      resp.Usage.TotalTokens,
+			PromptTokens:          resp.Usage.PromptTokens,
+			CompletionTokens:      resp.Usage.CompletionTokens,
+			TotalTokens:           resp.Usage.TotalTokens,
+			PromptCacheHitTokens:  resp.Usage.PromptCacheHitTokens,
+			PromptCacheMissTokens: resp.Usage.PromptCacheMissTokens,
 		},
 	}
 	for _, c := range resp.Choices {

@@ -175,12 +175,7 @@ func fromCompleteResponse(resp chatResponse, model string) (output.LLMCompleteRe
 	first := resp.Choices[0]
 	return output.LLMCompleteResult{
 		Content: contentString(first.Message.Content),
-		Usage: output.LLMTokenUsage{
-			Model:            model,
-			PromptTokens:     resp.Usage.PromptTokens,
-			CompletionTokens: resp.Usage.CompletionTokens,
-			TotalTokens:      resp.Usage.TotalTokens,
-		},
+		Usage:   tokenUsage(model, resp.Usage),
 	}, nil
 }
 
@@ -205,12 +200,7 @@ func fromSendResponse(resp chatResponse, model string) (output.LLMSendResponse, 
 		Content:      contentString(c.Message.Content),
 		ToolCalls:    calls,
 		FinishReason: fromAPIFinishReason(c.FinishReason, len(calls) > 0),
-		Usage: output.LLMTokenUsage{
-			Model:            model,
-			PromptTokens:     resp.Usage.PromptTokens,
-			CompletionTokens: resp.Usage.CompletionTokens,
-			TotalTokens:      resp.Usage.TotalTokens,
-		},
+		Usage:        tokenUsage(model, resp.Usage),
 	}, nil
 }
 
@@ -237,4 +227,22 @@ func fromAPIFinishReason(s string, hasToolCalls bool) output.FinishReason {
 
 func errf(sentinel error, format string, args ...any) error {
 	return fmt.Errorf(format+": %w", append(args, sentinel)...)
+}
+
+// tokenUsage maps OpenAI usage onto the port, whose PromptTokens is the
+// non-cached input only: OpenAI's prompt_tokens includes the cached part and
+// reports it again under prompt_tokens_details.cached_tokens.
+func tokenUsage(model string, u chatUsage) output.LLMTokenUsage {
+	cached := u.PromptTokensDetails.CachedTokens
+	prompt := u.PromptTokens - cached
+	if prompt < 0 {
+		prompt = 0
+	}
+	return output.LLMTokenUsage{
+		Model:            model,
+		PromptTokens:     prompt,
+		CompletionTokens: u.CompletionTokens,
+		TotalTokens:      u.TotalTokens,
+		CacheReadTokens:  cached,
+	}
 }

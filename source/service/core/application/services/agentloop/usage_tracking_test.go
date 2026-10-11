@@ -32,9 +32,12 @@ func (f *fakeUsageRepo) StartTurn(_ context.Context, attr llmusage.Attribution) 
 	turn := llmusage.Turn{
 		ID:             "turn-1",
 		OrganizationID: attr.OrganizationID,
+		ProjectID:      attr.ProjectID,
+		AccountID:      attr.AccountID,
 		TurnKind:       attr.TurnKind,
 		PlateKind:      attr.PlateKind,
 		PlateID:        attr.PlateID,
+		JobID:          attr.JobID,
 		Model:          attr.Model,
 		CurrencyCode:   attr.CurrencyCode,
 	}
@@ -68,6 +71,13 @@ func (f *fakeUsageRepo) FinalizeTurn(ctx context.Context, in output.FinalizeTurn
 	f.msgs = append(f.msgs, in.Messages...)
 	patch := in.Patch
 	patch.ID = turnID
+	patch.OrganizationID = in.Attr.OrganizationID
+	patch.ProjectID = in.Attr.ProjectID
+	patch.AccountID = in.Attr.AccountID
+	patch.TurnKind = in.Attr.TurnKind
+	patch.PlateKind = in.Attr.PlateKind
+	patch.PlateID = in.Attr.PlateID
+	patch.JobID = in.Attr.JobID
 	f.turns = append(f.turns, patch)
 	f.totals.TurnCount++
 	f.totals.TotalTokens += patch.TotalTokens

@@ -9,7 +9,7 @@ import (
 
 func (r *Repository) ListPendingByOrganization(ctx context.Context) ([]invite.InviteToken, error) {
 	rows, err := r.pg.Conn(ctx).QueryContext(ctx,
-		`SELECT id, token, organization_id, email, role_id, accepted_by, expires_at, created_at, used
+		`SELECT id, organization_id, email, role_id, accepted_by, expires_at, created_at, used
 		 FROM invite_tokens
 		 WHERE organization_id = $1
 		   AND used = false
@@ -26,7 +26,7 @@ func (r *Repository) ListPendingByOrganization(ctx context.Context) ([]invite.In
 	for rows.Next() {
 		var t invite.InviteToken
 		if err := rows.Scan(
-			&t.ID, &t.Token, &t.OrganizationID, &t.Email, &t.RoleID,
+			&t.ID, &t.OrganizationID, &t.Email, &t.RoleID,
 			&t.AcceptedBy, &t.ExpiresAt, &t.CreatedAt, &t.Used,
 		); err != nil {
 			return nil, fmt.Errorf("scan invite token: %w", err)

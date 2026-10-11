@@ -104,6 +104,31 @@ func (f *fakeConv) List(_ context.Context, q conversations.List) (conversations.
 	return conversations.Page{Messages: out}, nil
 }
 
+func (f *fakeConv) LatestEvents(_ context.Context, q conversations.LatestEvents) (map[string]conversations.Message, error) {
+	out := make(map[string]conversations.Message)
+	for _, tid := range q.ThreadIDs {
+		var best conversations.Message
+		var bestPos int64 = -1
+		for _, m := range f.history(tid) {
+			if m.Type != conversations.TypeEvent {
+				continue
+			}
+			var v conversations.EventView
+			if m.Payload.DecodeView(&v) != nil || v.Kind != q.Kind || v.State == nil {
+				continue
+			}
+			if *m.Position > bestPos {
+				bestPos = *m.Position
+				best = m
+			}
+		}
+		if bestPos >= 0 {
+			out[tid] = best
+		}
+	}
+	return out, nil
+}
+
 func (f *fakeConv) Tail(_ context.Context, q conversations.Tail) ([]conversations.Message, error) {
 	h := f.history(q.ThreadID)
 	var out []conversations.Message
@@ -204,6 +229,17 @@ func (f *fakeConv) assistant(t *testing.T, thread, turn string, ask bool) conver
 	return f.put(thread, conversations.Message{Type: conversations.TypeAssistant, TurnID: &turn, Payload: p})
 }
 
+func (f *fakeConv) state(t *testing.T, thread, title string) conversations.Message {
+	t.Helper()
+	p, err := conversations.NewPayload(conversations.EventView{
+		Kind: conversations.EventState, State: &conversations.StateView{Title: title},
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f.put(thread, conversations.Message{Type: conversations.TypeEvent, Payload: p})
+}
+
 func (f *fakeConv) ended(t *testing.T, thread, turn, sha string) conversations.Message {
 	t.Helper()
 	v := conversations.EventView{Kind: conversations.EventTurnEnded, Status: conversations.TurnCompleted}
@@ -244,6 +280,7 @@ type world struct {
 	restorer *fakeRestorer
 	tickets  *testutil.MockTicketRepository
 	state    *testutil.MockSessionStateRepository
+	ticket   ticket.Ticket
 	chat     string
 	lease    string
 	busy     bool
@@ -253,13 +290,23 @@ type world struct {
 }
 
 func newWorld() *world {
-	w := &world{conv: newConv(), restorer: &fakeRestorer{res: interfaces.SessionCodeRestoreResult{Restored: true}}, chat: chatID}
+	w := &world{
+		conv: newConv(), restorer: &fakeRestorer{res: interfaces.SessionCodeRestoreResult{Restored: true}}, chat: chatID,
+		ticket: ticket.Ticket{ID: tkt, OrganizationID: org, Kind: ticket.KindInteractive, Status: ticket.StatusInProgress},
+	}
 	w.tickets = &testutil.MockTicketRepository{
 		GetByIDFn: func(_ context.Context, id string) (*ticket.Ticket, error) {
 			if id != tkt {
 				return nil, nil
 			}
-			return &ticket.Ticket{ID: id, OrganizationID: org, Kind: ticket.KindInteractive, Status: ticket.StatusInProgress}, nil
+			tk := w.ticket
+			return &tk, nil
+		},
+		UpdateFn: func(_ context.Context, tk ticket.Ticket) error {
+			if tk.ID == tkt {
+				w.ticket = tk
+			}
+			return nil
 		},
 	}
 	w.state = &testutil.MockSessionStateRepository{
@@ -304,6 +351,42 @@ func (w *world) forkedEvents(thread string) []conversations.EventView {
 		}
 	}
 	return out
+}
+
+func TestRewind_RestoresAutomaticTicketTitle(t *testing.T) {
+	w := newWorld()
+	w.conv.turn(t, chatID, me, "add a login page", oldSHA)
+	w.conv.state(t, chatID, "Login page")
+	m := w.conv.turn(t, chatID, me, "make the header blue", lastSHA)
+	w.conv.state(t, chatID, "Blue header")
+	w.ticket.Name = "Blue header"
+
+	resp, err := w.rewind(chatID, m.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w.ticket.Name != "Login page" {
+		t.Fatalf("name = %q, want the first turn's state title", w.ticket.Name)
+	}
+	if resp.ThreadID == "" {
+		t.Fatal("expected a fork")
+	}
+}
+
+func TestRewind_LeavesAManualTicketTitle(t *testing.T) {
+	w := newWorld()
+	w.conv.turn(t, chatID, me, "add a login page", oldSHA)
+	w.conv.state(t, chatID, "Login page")
+	m := w.conv.turn(t, chatID, me, "make the header blue", lastSHA)
+	w.conv.state(t, chatID, "Blue header")
+	w.ticket.Name = "Q4 theming"
+
+	if _, err := w.rewind(chatID, m.ID); err != nil {
+		t.Fatal(err)
+	}
+	if w.ticket.Name != "Q4 theming" {
+		t.Fatalf("name = %q, want the manual title untouched", w.ticket.Name)
+	}
 }
 
 func TestRewind_ForksBeforeTheMessageAndRestoresTheLastCheckpoint(t *testing.T) {

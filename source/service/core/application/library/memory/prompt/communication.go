@@ -19,7 +19,7 @@ const RememberPreferenceRule = "When you notice how this person prefers to be sp
 
 // ProfileFirstRule goes in the session prompt next to the project memory: the
 // repository profile answers most "where is X" questions without exploring.
-const ProfileFirstRule = "Before exploring the codebase, check the repository profile in the project memory (open the section you need with memory_read) and verify what it says against the code."
+const ProfileFirstRule = "Read the repository profile in the project memory (memory_read, sections you need); confirm only the facts your change depends on by reading files—not by running build/tests. Make the edit, then run build/tests to verify."
 
 var communicationLabels = map[string]string{
 	"NON_TECHNICAL": "not technical: plain language, no jargon or code",

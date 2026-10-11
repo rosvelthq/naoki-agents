@@ -10,9 +10,11 @@ import (
 	"unicode/utf8"
 
 	wshelpers "naokiagents/service/core/application/usecases/workspace/library"
+	"naokiagents/service/core/domain/llmusage"
 	domainlog "naokiagents/service/core/domain/log"
 	"naokiagents/service/core/domain/naokifile"
 	"naokiagents/service/core/domain/vcs"
+	"naokiagents/service/core/ports/input"
 	"naokiagents/service/core/ports/output"
 )
 
@@ -104,7 +106,11 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	tLLM := time.Now()
 	lg.Log(domainlog.NewDebug("propose llm call", domainlog.Fields("model", modelOrDefault(model), "user_msg_bytes", userBytes)))
 
-	out, err := u.llm.Complete(ctx, []output.LLMMessage{
+	out, err := u.completer.Complete(ctx, u.llm, llmusage.Attribution{
+		OrganizationID: input.OrganizationIDFromContext(ctx),
+		TurnKind:       llmusage.TurnKindNaokifileProposal,
+		PlateKind:      llmusage.PlateUnknown,
+	}, []output.LLMMessage{
 		{Role: output.LLMRoleSystem, Content: systemPrompt},
 		{Role: output.LLMRoleUser, Content: user},
 	}, output.LLMCompleteOptions{Model: u.model})

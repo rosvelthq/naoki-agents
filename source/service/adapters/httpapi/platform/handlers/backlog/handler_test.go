@@ -12,6 +12,7 @@ import (
 	backloghandler "naokiagents/service/adapters/httpapi/platform/handlers/backlog"
 	"naokiagents/service/core/application/usecases/projects/capabilities/backlog/generate"
 	domainbacklog "naokiagents/service/core/domain/backlog"
+	"naokiagents/service/core/domain/llmusage"
 	"naokiagents/service/core/ports/output"
 )
 
@@ -29,6 +30,12 @@ func (s *stubLLM) SendMessage(_ context.Context, _ []output.LLMMessage, _ []outp
 }
 func (s *stubLLM) ModelLimits(string) output.ModelLimits { return output.ModelLimits{} }
 
+type passthroughCompleter struct{}
+
+func (passthroughCompleter) Complete(ctx context.Context, client output.LLMClient, _ llmusage.Attribution, msgs []output.LLMMessage, opts output.LLMCompleteOptions) (output.LLMCompleteResult, error) {
+	return client.Complete(ctx, msgs, opts)
+}
+
 const validJSON = `{
   "backlog": [{"id":"s1","title":"Core","icon":"gear","children":[
     {"id":"t1","title":"Init","tech":"Go","priority":"High","estimate_tickets":1}
@@ -41,7 +48,7 @@ const validJSON = `{
 
 func newHandler(llmResult string, llmErr error) http.HandlerFunc {
 	llm := &stubLLM{result: output.LLMCompleteResult{Content: llmResult}, err: llmErr}
-	uc := generate.NewUseCase(llm)
+	uc := generate.NewUseCase(llm, passthroughCompleter{})
 	h := backloghandler.NewHandler(uc)
 	return h.GenerateBacklog
 }

@@ -27,6 +27,32 @@ func WorkspaceDirtySample(ctx context.Context, env unit.Executor) (bool, string)
 	return true, out
 }
 
+const maxDirtyPathsLogged = 20
+
+// PorcelainDirtySummary counts non-empty porcelain lines and returns up to
+// maxDirtyPathsLogged file paths with the XY status prefix stripped.
+func PorcelainDirtySummary(porcelain string) (dirtyFiles int, paths []string) {
+	for _, line := range strings.Split(porcelain, "\n") {
+		line = strings.TrimRight(line, " \t\r")
+		if line == "" {
+			continue
+		}
+		dirtyFiles++
+		if len(paths) >= maxDirtyPathsLogged {
+			continue
+		}
+		path := line
+		if len(line) >= 3 && line[2] == ' ' {
+			path = line[3:]
+		}
+		if idx := strings.LastIndex(path, " -> "); idx >= 0 {
+			path = path[idx+len(" -> "):]
+		}
+		paths = append(paths, path)
+	}
+	return dirtyFiles, paths
+}
+
 func PushBranch(ctx context.Context, env unit.Executor, branch string) error {
 	res, err := env.Exec(ctx,
 		[]string{"git", "-C", agentlooptools.WorkspacePath, "push", "--set-upstream", "origin", branch},

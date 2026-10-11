@@ -8,6 +8,7 @@ import (
 
 	backlogcommand "naokiagents/service/core/application/errors/backlogcommand"
 	"naokiagents/service/core/application/usecases/projects/capabilities/backlog/generate"
+	"naokiagents/service/core/domain/llmusage"
 	"naokiagents/service/core/ports/output"
 )
 
@@ -23,6 +24,15 @@ func (m *mockLLM) SendMessage(_ context.Context, _ []output.LLMMessage, _ []outp
 	return output.LLMSendResponse{}, nil
 }
 func (m *mockLLM) ModelLimits(string) output.ModelLimits { return output.ModelLimits{} }
+
+type passthroughCompleter struct {
+	attrs []llmusage.Attribution
+}
+
+func (m *passthroughCompleter) Complete(ctx context.Context, client output.LLMClient, attr llmusage.Attribution, msgs []output.LLMMessage, opts output.LLMCompleteOptions) (output.LLMCompleteResult, error) {
+	m.attrs = append(m.attrs, attr)
+	return client.Complete(ctx, msgs, opts)
+}
 
 const validBacklogJSON = `{
   "backlog": [
@@ -62,7 +72,8 @@ func TestExecute_HappyPath(t *testing.T) {
 		},
 	}
 
-	uc := generate.NewUseCase(llm)
+	completer := &passthroughCompleter{}
+	uc := generate.NewUseCase(llm, completer)
 	resp, err := uc.Execute(context.Background(), generate.Command{
 		Name:        "My App",
 		Description: "A todo list app",
@@ -83,6 +94,9 @@ func TestExecute_HappyPath(t *testing.T) {
 	if len(resp.Backlog.Routes) != 1 {
 		t.Fatalf("routes = %d, want 1", len(resp.Backlog.Routes))
 	}
+	if len(completer.attrs) != 1 || completer.attrs[0].TurnKind != llmusage.TurnKindBacklogGeneration || completer.attrs[0].PlateKind != llmusage.PlateUnknown {
+		t.Fatalf("usage attribution = %+v", completer.attrs)
+	}
 }
 
 func TestExecute_StripMarkdownFences(t *testing.T) {
@@ -93,7 +107,7 @@ func TestExecute_StripMarkdownFences(t *testing.T) {
 		},
 	}
 
-	uc := generate.NewUseCase(llm)
+	uc := generate.NewUseCase(llm, &passthroughCompleter{})
 	_, err := uc.Execute(context.Background(), generate.Command{Name: "App"})
 	if err != nil {
 		t.Fatalf("unexpected error stripping fences: %v", err)
@@ -108,7 +122,7 @@ func TestExecute_ExtractsJSONObjectFromText(t *testing.T) {
 		},
 	}
 
-	uc := generate.NewUseCase(llm)
+	uc := generate.NewUseCase(llm, &passthroughCompleter{})
 	_, err := uc.Execute(context.Background(), generate.Command{Name: "App"})
 	if err != nil {
 		t.Fatalf("unexpected error extracting JSON object: %v", err)
@@ -136,7 +150,7 @@ func TestExecute_RetriesTruncatedJSONWithCompactPrompt(t *testing.T) {
 		},
 	}
 
-	uc := generate.NewUseCase(llm)
+	uc := generate.NewUseCase(llm, &passthroughCompleter{})
 	resp, err := uc.Execute(context.Background(), generate.Command{Name: "App"})
 	if err != nil {
 		t.Fatalf("unexpected error after retry: %v", err)
@@ -166,7 +180,7 @@ func TestExecute_EstimateTicketsFloorOne(t *testing.T) {
 		},
 	}
 
-	uc := generate.NewUseCase(llm)
+	uc := generate.NewUseCase(llm, &passthroughCompleter{})
 	resp, err := uc.Execute(context.Background(), generate.Command{Name: "App"})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -177,7 +191,7 @@ func TestExecute_EstimateTicketsFloorOne(t *testing.T) {
 }
 
 func TestExecute_NameRequired(t *testing.T) {
-	uc := generate.NewUseCase(&mockLLM{})
+	uc := generate.NewUseCase(&mockLLM{}, &passthroughCompleter{})
 	_, err := uc.Execute(context.Background(), generate.Command{Name: ""})
 	if !errors.Is(err, backlogcommand.ErrNameRequired) {
 		t.Fatalf("err = %v, want ErrNameRequired", err)
@@ -189,7 +203,7 @@ func TestExecute_DescriptionTooLong(t *testing.T) {
 	for i := range long {
 		long[i] = 'a'
 	}
-	uc := generate.NewUseCase(&mockLLM{})
+	uc := generate.NewUseCase(&mockLLM{}, &passthroughCompleter{})
 	_, err := uc.Execute(context.Background(), generate.Command{
 		Name:        "App",
 		Description: string(long),
@@ -207,7 +221,7 @@ func TestExecute_LLMError(t *testing.T) {
 		},
 	}
 
-	uc := generate.NewUseCase(llm)
+	uc := generate.NewUseCase(llm, &passthroughCompleter{})
 	_, err := uc.Execute(context.Background(), generate.Command{Name: "App"})
 	if err == nil {
 		t.Fatal("expected error from LLM")
@@ -221,7 +235,7 @@ func TestExecute_MalformedJSON(t *testing.T) {
 		},
 	}
 
-	uc := generate.NewUseCase(llm)
+	uc := generate.NewUseCase(llm, &passthroughCompleter{})
 	_, err := uc.Execute(context.Background(), generate.Command{Name: "App"})
 	if err == nil {
 		t.Fatal("expected parse error")
@@ -241,7 +255,7 @@ func TestExecute_EmptyDescriptionFallsBack(t *testing.T) {
 		},
 	}
 
-	uc := generate.NewUseCase(llm)
+	uc := generate.NewUseCase(llm, &passthroughCompleter{})
 	_, err := uc.Execute(context.Background(), generate.Command{Name: "My App", Description: ""})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)

@@ -780,9 +780,11 @@ func (u *UseCase) captureOutcomes(ctx context.Context, jobID, ticketID string, p
 	for _, s := range sessions {
 		cap := proclib.CaptureSession(ctx, purpose, att, s, out.finalMessage)
 		if cap.UncommittedSample != "" {
+			dirtyFiles, paths := proclib.PorcelainDirtySummary(cap.UncommittedSample)
 			u.log.Log(domainlog.NewWarn("execution succeeded with uncommitted workspace changes",
 				domainlog.Fields("job_id", att.JobID, "ticket_id", ticketID,
-					"workspace", s.Env.ShortName, "head_sha", cap.Outcome.HeadSHA, "base_sha", cap.Outcome.BaseSHA, "sample", cap.UncommittedSample)))
+					"workspace", s.Env.ShortName, "head_sha", cap.Outcome.HeadSHA, "base_sha", cap.Outcome.BaseSHA,
+					"dirty_files", dirtyFiles, "paths", paths)))
 		}
 		if cap.TryPush && !pushedPhase {
 			_ = u.broadcast.Publish(ctx, broadcastutil.TicketJobUpdate{

@@ -1,4 +1,4 @@
-package statekeeper
+package sessionstate
 
 import (
 	"strings"
@@ -29,7 +29,9 @@ var descriptionPlaceholders = map[string]bool{
 	"interactive workspace session": true,
 }
 
-func automaticName(current, previousTitle string, opening func() string) bool {
+// AutomaticName reports whether the ticket name is still one the session state
+// keeper may overwrite.
+func AutomaticName(current, previousTitle string, opening func() string) bool {
 	n := normalize(current)
 	if namePlaceholders[n] || dateLabel(n) {
 		return true
@@ -40,7 +42,9 @@ func automaticName(current, previousTitle string, opening func() string) bool {
 	return derivedFrom(n, opening())
 }
 
-func automaticDescription(current, previousSummary string, opening func() string) bool {
+// AutomaticDescription reports whether the ticket description is still one the
+// session state keeper may overwrite.
+func AutomaticDescription(current, previousSummary string, opening func() string) bool {
 	n := normalize(current)
 	if descriptionPlaceholders[n] {
 		return true

@@ -14,6 +14,7 @@ type Config struct {
 // UseCase runs the DECOMPOSITION agent LLM step.
 type UseCase struct {
 	llm            output.LLMClient
+	completer      interfaces.MeteredCompleter
 	broadcast      interfaces.BroadcastService
 	tickets        output.TicketRepository
 	trackers       output.TicketTrackerRepository
@@ -27,6 +28,7 @@ var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
 
 func NewUseCase(
 	llm output.LLMClient,
+	completer interfaces.MeteredCompleter,
 	broadcast interfaces.BroadcastService,
 	tickets output.TicketRepository,
 	trackers output.TicketTrackerRepository,
@@ -37,6 +39,7 @@ func NewUseCase(
 ) *UseCase {
 	return &UseCase{
 		llm:            llm,
+		completer:      completer,
 		broadcast:      broadcast,
 		tickets:        tickets,
 		trackers:       trackers,

@@ -13,6 +13,7 @@ import (
 type Conversations interface {
 	GetMessage(ctx context.Context, q conversations.GetMessage) (conversations.Message, error)
 	List(ctx context.Context, q conversations.List) (conversations.Page, error)
+	LatestEvents(ctx context.Context, q conversations.LatestEvents) (map[string]conversations.Message, error)
 	Tail(ctx context.Context, q conversations.Tail) ([]conversations.Message, error)
 	ThreadState(ctx context.Context, q conversations.GetThread) (conversations.ThreadState, error)
 	Append(ctx context.Context, cmd conversations.Append) ([]conversations.Message, error)

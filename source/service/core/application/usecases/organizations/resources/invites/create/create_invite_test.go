@@ -108,6 +108,9 @@ func TestExecute_CreatesInviteToken(t *testing.T) {
 	if created.Email != "invitee@example.com" {
 		t.Fatalf("token = %#v", created)
 	}
+	if created.Token != dominvite.HashToken(resp.InviteToken) {
+		t.Fatalf("stored token hash = %q, want %q", created.Token, dominvite.HashToken(resp.InviteToken))
+	}
 	if resp.InviteToken == "" || !strings.HasPrefix(resp.InviteURL, "https://app/callback/") {
 		t.Fatalf("resp = %#v", resp)
 	}

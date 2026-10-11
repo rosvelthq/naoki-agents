@@ -46,7 +46,24 @@ type ChatUsage struct {
 	PromptTokens     int `json:"prompt_tokens"`
 	CompletionTokens int `json:"completion_tokens"`
 	TotalTokens      int `json:"total_tokens"`
+	// DeepSeek reports prompt-cache activity at the top level.
+	PromptCacheHitTokens  int `json:"prompt_cache_hit_tokens"`
+	PromptCacheMissTokens int `json:"prompt_cache_miss_tokens"`
+	// OpenAI reports it under prompt_tokens_details.
+	PromptTokensDetails struct {
+		CachedTokens int `json:"cached_tokens"`
+	} `json:"prompt_tokens_details"`
 }
+
+// StreamOptions asks an OpenAI-compatible server for the usage of a streamed
+// completion. Without include_usage neither OpenAI nor DeepSeek sends it, and
+// a streamed turn reports zero tokens.
+type StreamOptions struct {
+	IncludeUsage bool `json:"include_usage"`
+}
+
+// UsageStreamOptions is the StreamOptions every streamed request sends.
+var UsageStreamOptions = &StreamOptions{IncludeUsage: true}
 
 type streamChunk struct {
 	ID      string `json:"id"`

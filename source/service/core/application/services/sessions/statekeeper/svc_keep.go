@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"naokiagents/service/core/application/interfaces"
+	"naokiagents/service/core/application/library/sessionstate"
 	domainlog "naokiagents/service/core/domain/log"
 	"naokiagents/service/core/ports/output"
 	"naokiagents/services/conversations"
@@ -69,20 +70,11 @@ func (s *service) latest(ctx context.Context, orgID, threadID string) (*conversa
 	if !ok {
 		return nil, nil
 	}
-	return decodeState(row)
-}
-
-// decodeState reads the state out of a state event row; nil when the row is
-// not one.
-func decodeState(row conversations.Message) (*conversations.StateView, error) {
-	var view conversations.EventView
-	if err := row.Payload.DecodeView(&view); err != nil {
-		return nil, fmt.Errorf("statekeeper: decode state: %w", err)
+	state, err := sessionstate.StateFromEvent(row)
+	if err != nil {
+		return nil, fmt.Errorf("statekeeper: %w", err)
 	}
-	if view.Kind != conversations.EventState || view.State == nil {
-		return nil, nil
-	}
-	return view.State, nil
+	return state, nil
 }
 
 func (s *service) store(ctx context.Context, turn interfaces.SessionStateTurn, state conversations.StateView) error {
@@ -132,14 +124,14 @@ func (s *service) updateTicket(ctx context.Context, turn interfaces.SessionState
 	if prev != nil {
 		prevTitle, prevSummary = prev.Title, prev.Summary
 	}
-	opening := lazyOpening(func() string { return s.openingMessage(ctx, turn.OrganizationID, turn.ThreadID) })
+	opening := lazyOpening(func() string { return sessionstate.OpeningMessage(ctx, s.history, turn.OrganizationID, turn.ThreadID) })
 
 	changed := false
-	if state.Title != "" && tk.Name != state.Title && automaticName(tk.Name, prevTitle, opening) {
+	if state.Title != "" && tk.Name != state.Title && sessionstate.AutomaticName(tk.Name, prevTitle, opening) {
 		tk.Name = state.Title
 		changed = true
 	}
-	if tk.Description != state.Summary && automaticDescription(tk.Description, prevSummary, opening) {
+	if tk.Description != state.Summary && sessionstate.AutomaticDescription(tk.Description, prevSummary, opening) {
 		tk.Description = state.Summary
 		changed = true
 	}
@@ -151,36 +143,6 @@ func (s *service) updateTicket(ctx context.Context, turn interfaces.SessionState
 		return fmt.Errorf("statekeeper: update ticket: %w", err)
 	}
 	return nil
-}
-
-// openingMessage is the text of the thread's first user row: a session named
-// after it was named automatically. Best effort — empty when unreadable.
-func (s *service) openingMessage(ctx context.Context, orgID, threadID string) string {
-	const pageSize = 20
-	var after int64
-	for range 5 {
-		page, err := s.history.List(ctx, conversations.List{
-			OrganizationID: orgID, ThreadID: threadID, AfterPosition: after, Limit: pageSize,
-		})
-		if err != nil {
-			return ""
-		}
-		for _, row := range page.Messages {
-			if row.Type != conversations.TypeUser {
-				continue
-			}
-			var view conversations.UserView
-			if err := row.Payload.DecodeView(&view); err != nil {
-				return ""
-			}
-			return view.Text
-		}
-		if page.Next == 0 {
-			return ""
-		}
-		after = page.Next
-	}
-	return ""
 }
 
 // lazyOpening reads the opening message at most once, and only when a name

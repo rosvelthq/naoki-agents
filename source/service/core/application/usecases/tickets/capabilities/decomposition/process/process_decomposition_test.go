@@ -12,6 +12,7 @@ import (
 	"naokiagents/service/core/application/usecases/tickets/capabilities/decomposition/process"
 	proclib "naokiagents/service/core/application/usecases/tickets/capabilities/decomposition/process/library"
 	evalapplib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsevaluation/apply/library"
+	"naokiagents/service/core/domain/llmusage"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/ticketevent"
 	"naokiagents/service/core/ports/output"
@@ -24,6 +25,14 @@ type fakeLLM struct {
 	err         error
 	gotMessages []output.LLMMessage
 	gotOpts     output.LLMCompleteOptions
+	gotAttr     llmusage.Attribution
+}
+
+type fakeCompleter struct{ llm *fakeLLM }
+
+func (f fakeCompleter) Complete(ctx context.Context, client output.LLMClient, attr llmusage.Attribution, msgs []output.LLMMessage, opts output.LLMCompleteOptions) (output.LLMCompleteResult, error) {
+	f.llm.gotAttr = attr
+	return client.Complete(ctx, msgs, opts)
 }
 
 func (f *fakeLLM) Complete(_ context.Context, msgs []output.LLMMessage, opts output.LLMCompleteOptions) (output.LLMCompleteResult, error) {
@@ -159,7 +168,7 @@ func newFixture(t *testing.T, body string, llmErr error) (*process.UseCase, *fak
 			ID: "eval-1", TicketID: "tkt-1", Kind: ticketevent.KindEvaluated, Payload: payload,
 		},
 	}}
-	return process.NewUseCase(llm, broadcastutil.NoopBroadcast, tk, nil, nil, events, nil, process.Config{}), llm
+	return process.NewUseCase(llm, fakeCompleter{llm: llm}, broadcastutil.NoopBroadcast, tk, nil, nil, events, nil, process.Config{}), llm
 }
 
 func mustExecute(t *testing.T, uc *process.UseCase) process.Response {
@@ -224,6 +233,14 @@ func TestExecute_HappyPath(t *testing.T) {
 	if !strings.Contains(llm.gotMessages[1].Content, "split auth, session, and UI surfaces") {
 		t.Errorf("user prompt missing evaluation context: %q", llm.gotMessages[1].Content)
 	}
+	if got, want := llm.gotAttr, (llmusage.Attribution{
+		TurnKind:  llmusage.TurnKindTicketDecomposition,
+		PlateKind: llmusage.PlateTicket,
+		PlateID:   "tkt-1",
+		JobID:     "job-1",
+	}); got.TurnKind != want.TurnKind || got.PlateKind != want.PlateKind || got.PlateID != want.PlateID || got.JobID != want.JobID {
+		t.Errorf("usage attribution = %+v, want %+v", got, want)
+	}
 }
 
 func TestExecute_RejectsInteractive(t *testing.T) {
@@ -232,7 +249,8 @@ func TestExecute_RejectsInteractive(t *testing.T) {
 		Kind: ticket.KindInteractive,
 		Name: "session",
 	}}
-	uc := process.NewUseCase(&fakeLLM{}, broadcastutil.NoopBroadcast, tk, nil, nil, &fakeEvents{}, nil, process.Config{})
+	llm := &fakeLLM{}
+	uc := process.NewUseCase(llm, fakeCompleter{llm: llm}, broadcastutil.NoopBroadcast, tk, nil, nil, &fakeEvents{}, nil, process.Config{})
 	_, err := uc.Execute(context.Background(), process.Command{
 		JobID: "job-1", TicketID: "tkt-1", EvaluationRef: "eval-1",
 	})

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 
 	"naokiagents/service/core/application/interfaces"
@@ -103,6 +104,9 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 			return Response{}, fmt.Errorf("switch session chat thread: %w", err)
 		}
 		return Response{}, ticket.ErrBusy
+	}
+	if err := u.syncTicketTitleAfterRewind(ctx, org, cmd.TicketID, chat, fork.ID); err != nil {
+		slog.Warn("ticket title not restored after rewind", "ticket", cmd.TicketID, "err", err)
 	}
 
 	typed := withoutDirectives(target.text)

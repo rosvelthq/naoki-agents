@@ -278,6 +278,7 @@ func registerWorkerTicketPipelineUseCases(app *App, deps WorkerRegisterDeps) {
 	AddScoped(app, func(r di.Resolver) (*processdecomposition.UseCase, error) {
 		return processdecomposition.NewUseCase(
 			deps.LLMRegistry.StrictRoutingClient(),
+			di.MustGet[interfaces.MeteredCompleter](r),
 			deps.Broadcast,
 			di.MustGet[output.TicketRepository](r),
 			di.MustGet[output.TicketTrackerRepository](r),

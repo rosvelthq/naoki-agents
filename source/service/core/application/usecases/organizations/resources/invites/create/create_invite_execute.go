@@ -61,7 +61,7 @@ func (uc *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	token := hex.EncodeToString(b)
 
 	it := dominvite.InviteToken{
-		Token:     token,
+		Token:     dominvite.HashToken(token),
 		Email:     cmd.Email,
 		RoleID:    roleID,
 		ExpiresAt: time.Now().Add(7 * 24 * time.Hour),

@@ -29,6 +29,7 @@ import (
 	"naokiagents/service/core/application/interfaces"
 	broadcastdecorators "naokiagents/service/core/application/library/broadcast/decorators"
 	envshared "naokiagents/service/core/application/library/environments"
+	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	workeractivitysvc "naokiagents/service/core/application/services/jobs/workeractivity"
 	applyseatsync "naokiagents/service/core/application/usecases/billing/capabilities/seatsync/apply"
 	destroyenvironment "naokiagents/service/core/application/usecases/orchestrator/resources/environments/destroy"
@@ -80,11 +81,13 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state, work
 	}
 
 	backlogProvider := env.GetString("INTERNAL:LLM:PROVIDER").Default("deepseek")
-	d.UseCases.GenerateBacklog = generatebacklog.NewUseCase(llmReg.Client(backlogProvider))
 	// Expose the global backlog generator to the scoped graph so the chat
 	// planning tools (assistantplan) can resolve it per request.
-	composition.AddSingleton(d.App, func(di.Resolver) (*generatebacklog.UseCase, error) {
-		return d.UseCases.GenerateBacklog, nil
+	composition.AddSingleton(d.App, func(r di.Resolver) (*generatebacklog.UseCase, error) {
+		return generatebacklog.NewUseCase(
+			llmReg.Client(backlogProvider),
+			meteredCompleter(r, d.Infra.LLMPricing, logger),
+		), nil
 	})
 
 	var imageSmoker output.ImageSmoker
@@ -155,6 +158,7 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state, work
 	})
 
 	d.App.Build()
+	d.UseCases.GenerateBacklog = di.MustGet[*generatebacklog.UseCase](d.App.Container())
 
 	// The proxy asks the Ecosystems service where a unit answers, so what has to
 	// exist is that service and not the driver under it. They are built from the
@@ -353,4 +357,14 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state, work
 		)
 	}
 	return nil
+}
+
+// meteredCompleter uses the composition-root singleton in normal bootstrap.
+// A minimal wire test intentionally skips RegisterAll, where no usage
+// repository exists; preserve the repository-nil behavior for that fixture.
+func meteredCompleter(r di.Resolver, pricing output.LLMPricingCatalog, logger output.Logger) interfaces.MeteredCompleter {
+	if completer, err := di.Get[interfaces.MeteredCompleter](r); err == nil {
+		return completer
+	}
+	return agentloopsvc.NewMeteredCompleter(nil, pricing, logger)
 }

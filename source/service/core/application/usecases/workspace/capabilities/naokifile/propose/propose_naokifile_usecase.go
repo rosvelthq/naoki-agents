@@ -65,12 +65,13 @@ type snapshotFile struct {
 // deliberately one-shot: multi-turn tool-use is the fallback if v1
 // quality is insufficient (see plan §"Out of scope").
 type UseCase struct {
-	repos    output.VCSRepositoryRepository
-	registry output.VCSProviderRegistry
-	llm      output.LLMClient
-	parser   output.NaokifileParser
-	model    string
-	logger   output.Logger
+	repos     output.VCSRepositoryRepository
+	registry  output.VCSProviderRegistry
+	llm       output.LLMClient
+	completer interfaces.MeteredCompleter
+	parser    output.NaokifileParser
+	model     string
+	logger    output.Logger
 }
 
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
@@ -83,6 +84,7 @@ func NewUseCase(
 	repos output.VCSRepositoryRepository,
 	registry output.VCSProviderRegistry,
 	llm output.LLMClient,
+	completer interfaces.MeteredCompleter,
 	parser output.NaokifileParser,
 	model string,
 	log output.Logger,
@@ -90,7 +92,7 @@ func NewUseCase(
 	if log == nil {
 		log = output.Discard
 	}
-	return &UseCase{repos: repos, registry: registry, llm: llm, parser: parser, model: model, logger: log}
+	return &UseCase{repos: repos, registry: registry, llm: llm, completer: completer, parser: parser, model: model, logger: log}
 }
 
 func (u *UseCase) log(cmd *Command) output.Logger {

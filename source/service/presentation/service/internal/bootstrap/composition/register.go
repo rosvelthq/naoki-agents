@@ -32,6 +32,7 @@ import (
 	agenticprompt "naokiagents/service/core/application/library/agenticprompt"
 	nfworkspace "naokiagents/service/core/application/library/tools/namespaces/naokifile/workspace"
 	agenticagent "naokiagents/service/core/application/services/agenticagent"
+	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	entitlements "naokiagents/service/core/application/services/billing/entitlements"
 	assistantplan "naokiagents/service/core/application/services/chat/assistantplan"
 	assistantreads "naokiagents/service/core/application/services/chat/assistantreads"
@@ -443,6 +444,11 @@ func RegisterAll(app *App, deps RegisterDeps) error {
 	})
 	AddSingleton(app, func(r di.Resolver) (output.LLMUsageRepository, error) {
 		return llmusagerepo.NewRepository(deps.PG), nil
+	})
+	AddSingleton(app, func(r di.Resolver) (interfaces.MeteredCompleter, error) {
+		return agentloopsvc.NewMeteredCompleter(
+			di.MustGet[output.LLMUsageRepository](r), deps.PricingCatalog, deps.Logger,
+		), nil
 	})
 	AddSingleton(app, func(di.Resolver) (output.NaokifileRepository, error) {
 		return deps.Platform.Naokifile, nil

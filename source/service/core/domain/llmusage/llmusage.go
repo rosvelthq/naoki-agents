@@ -17,15 +17,18 @@ const (
 
 // Turn kinds identify what triggered one agentloop.Run (product turn).
 const (
-	TurnKindChat             = "chat"
-	TurnKindSession          = "session"
-	TurnKindAgentic          = "agentic"
-	TurnKindPersistAgent     = "persist_agent"
-	TurnKindTicketExecution  = "ticket_execution"
-	TurnKindTicketEvaluation = "ticket_evaluation"
-	TurnKindCodeReview       = "code_review"
-	TurnKindNaokifile        = "naokifile"
-	TurnKindUnattributed     = "unattributed"
+	TurnKindChat                = "chat"
+	TurnKindSession             = "session"
+	TurnKindAgentic             = "agentic"
+	TurnKindPersistAgent        = "persist_agent"
+	TurnKindTicketExecution     = "ticket_execution"
+	TurnKindTicketEvaluation    = "ticket_evaluation"
+	TurnKindCodeReview          = "code_review"
+	TurnKindNaokifile           = "naokifile"
+	TurnKindTicketDecomposition = "ticket_decomposition"
+	TurnKindBacklogGeneration   = "backlog_generation"
+	TurnKindNaokifileProposal   = "naokifile_proposal"
+	TurnKindUnattributed        = "unattributed"
 )
 
 // MessageErrorFailed is the only value persisted in orc_llm_usage_messages.error.
@@ -83,15 +86,15 @@ type Turn struct {
 	CacheReadTokens     int
 	CacheCreationTokens int
 	// CostScaled is fixed-point spend in currency_code major units (see CostScaleFactor).
-	CostScaled        int64
-	CostScaleFactor   int64
-	CreditsScaled     int64
+	CostScaled         int64
+	CostScaleFactor    int64
+	CreditsScaled      int64
 	CreditsScaleFactor int64
-	CurrencyCode      string
-	StartedAt    time.Time
-	CompletedAt  *time.Time
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	CurrencyCode       string
+	StartedAt          time.Time
+	CompletedAt        *time.Time
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
 }
 
 // Message is one LLM SendMessage attempt inside a turn.
@@ -107,10 +110,10 @@ type Message struct {
 	CacheReadTokens     int
 	CacheCreationTokens int
 	CostScaled          int64
-	CostScaleFactor       int64
-	CreditsScaled         int64
-	CreditsScaleFactor    int64
-	CurrencyCode          string
+	CostScaleFactor     int64
+	CreditsScaled       int64
+	CreditsScaleFactor  int64
+	CurrencyCode        string
 	ModelPricingID      string
 	ConversionID        string
 	USDCreditID         string
@@ -159,17 +162,17 @@ type PlateTotals struct {
 // PeriodTotals is completed-turn spend for one tenant+currency in a half-open
 // window [From, To). Billing/invoicing reads this, not plate lifetime rollups.
 type PeriodTotals struct {
-	OrganizationID   string
-	CurrencyCode     string
-	TurnCount        int64
-	PromptTokens     int64
-	CompletionTokens int64
-	TotalTokens      int64
-	CostScaled       int64
-	CostScaleFactor  int64
-	CreditsScaled    int64
+	OrganizationID     string
+	CurrencyCode       string
+	TurnCount          int64
+	PromptTokens       int64
+	CompletionTokens   int64
+	TotalTokens        int64
+	CostScaled         int64
+	CostScaleFactor    int64
+	CreditsScaled      int64
 	CreditsScaleFactor int64
-	UnpricedMessages int64
+	UnpricedMessages   int64
 }
 
 // NormalizeAttribution fills defaults so every turn is measurable.

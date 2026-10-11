@@ -9,6 +9,8 @@ import (
 	backlogcommand "naokiagents/service/core/application/errors/backlogcommand"
 	"naokiagents/service/core/application/usecases/projects/capabilities/backlog/generate/library"
 	"naokiagents/service/core/domain/backlog"
+	"naokiagents/service/core/domain/llmusage"
+	"naokiagents/service/core/ports/input"
 	"naokiagents/service/core/ports/output"
 )
 
@@ -82,7 +84,12 @@ func (uc *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 
 	userContent := fmt.Sprintf("App name: %s\n\nDescription: %s", cmd.Name, desc)
 
-	result, err := uc.llm.Complete(ctx, []output.LLMMessage{
+	attr := llmusage.Attribution{
+		OrganizationID: input.OrganizationIDFromContext(ctx),
+		TurnKind:       llmusage.TurnKindBacklogGeneration,
+		PlateKind:      llmusage.PlateUnknown,
+	}
+	result, err := uc.completer.Complete(ctx, uc.llm, attr, []output.LLMMessage{
 		{Role: output.LLMRoleSystem, Content: library.BuildSystemPrompt(pt)},
 		{Role: output.LLMRoleUser, Content: userContent},
 	}, output.LLMCompleteOptions{
@@ -98,7 +105,7 @@ func (uc *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		if !isTruncatedBacklogResponse(err) {
 			return Response{}, fmt.Errorf("parse backlog response: %w", err)
 		}
-		retry, retryErr := uc.llm.Complete(ctx, []output.LLMMessage{
+		retry, retryErr := uc.completer.Complete(ctx, uc.llm, attr, []output.LLMMessage{
 			{Role: output.LLMRoleSystem, Content: library.BuildCompactRetrySystemPrompt(pt)},
 			{Role: output.LLMRoleUser, Content: userContent},
 		}, output.LLMCompleteOptions{

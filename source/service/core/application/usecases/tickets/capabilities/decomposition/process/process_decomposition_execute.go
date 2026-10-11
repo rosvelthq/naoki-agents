@@ -11,6 +11,7 @@ import (
 	"naokiagents/service/core/application/services/promptresolver"
 	proclib "naokiagents/service/core/application/usecases/tickets/capabilities/decomposition/process/library"
 	"naokiagents/service/core/domain/job"
+	"naokiagents/service/core/domain/llmusage"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/ticketevent"
 	"naokiagents/service/core/ports/output"
@@ -40,6 +41,14 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if parent.IsInteractive() {
 		return Response{}, fmt.Errorf("%w: ticket %s", ticket.ErrPipelineNotAllowed, parent.ID)
 	}
+	// The project only attributes the usage: a tracker that cannot be read
+	// leaves it empty rather than failing the decomposition.
+	projectID := ""
+	if u.trackers != nil {
+		if tracker, err := u.trackers.GetByID(ctx, parent.TicketTrackerID); err == nil && tracker != nil {
+			projectID = tracker.ProjectID
+		}
+	}
 
 	evalContext, err := u.evaluationContext(ctx, cmd.TicketID, cmd.EvaluationRef)
 	if err != nil {
@@ -55,7 +64,14 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	_ = u.broadcast.Publish(ctx, broadcastutil.TicketJobUpdate{
 		TicketIDs: []string{cmd.TicketID}, JobID: cmd.JobID, JobKind: string(job.KindDecomposition), Action: broadcastutil.ActionEnteringAgentLoop,
 	})
-	resp, err := u.llm.Complete(ctx, []output.LLMMessage{
+	resp, err := u.completer.Complete(ctx, u.llm, llmusage.Attribution{
+		OrganizationID: parent.OrganizationID,
+		ProjectID:      projectID,
+		TurnKind:       llmusage.TurnKindTicketDecomposition,
+		PlateKind:      llmusage.PlateTicket,
+		PlateID:        parent.ID,
+		JobID:          cmd.JobID,
+	}, []output.LLMMessage{
 		{Role: output.LLMRoleSystem, Content: system},
 		{Role: output.LLMRoleUser, Content: user},
 	}, output.LLMCompleteOptions{Model: u.cfg.Model})

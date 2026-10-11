@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"naokiagents/service/core/application/usecases/testutil"
+	"naokiagents/service/core/domain/llmusage"
 	"naokiagents/service/core/domain/naokifile"
 	"naokiagents/service/core/domain/vcs"
 	"naokiagents/service/core/ports/output"
@@ -57,6 +58,14 @@ type fakeLLM struct {
 	gotOpts output.LLMCompleteOptions
 	resp    output.LLMCompleteResult
 	err     error
+	attr    llmusage.Attribution
+}
+
+type fakeCompleter struct{ llm *fakeLLM }
+
+func (f fakeCompleter) Complete(ctx context.Context, client output.LLMClient, attr llmusage.Attribution, msgs []output.LLMMessage, opts output.LLMCompleteOptions) (output.LLMCompleteResult, error) {
+	f.llm.attr = attr
+	return client.Complete(ctx, msgs, opts)
 }
 
 func (f *fakeLLM) Complete(_ context.Context, msgs []output.LLMMessage, opts output.LLMCompleteOptions) (output.LLMCompleteResult, error) {
@@ -100,7 +109,7 @@ func newFixture(t *testing.T) (*UseCase, *fakeLLM, *testutil.MockVCSProvider, *t
 	registry := &testutil.MockVCSProviderRegistry{
 		ForInstallationFn: func(_ context.Context, _ string) (output.VCSProvider, error) { return provider, nil },
 	}
-	uc := NewUseCase(repos, registry, llm, &fakeParser{}, "test-model", nil)
+	uc := NewUseCase(repos, registry, llm, fakeCompleter{llm: llm}, &fakeParser{}, "test-model", nil)
 	return uc, llm, provider, repos
 }
 
@@ -131,6 +140,9 @@ func TestExecute_HappyPath(t *testing.T) {
 	}
 	if !strings.Contains(llm.got[1].Content, "go.mod") {
 		t.Errorf("user msg missing go.mod content")
+	}
+	if llm.attr.TurnKind != llmusage.TurnKindNaokifileProposal || llm.attr.PlateKind != llmusage.PlateUnknown {
+		t.Errorf("usage attribution = %+v", llm.attr)
 	}
 }
 

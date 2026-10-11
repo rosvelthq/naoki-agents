@@ -16,7 +16,7 @@ func (s *Service) CheckWithinQuota(ctx context.Context, organizationID string) e
 		return err
 	}
 	for _, feature := range billing.AllFeatures() {
-		if feature == billing.FeatureThreadsPerTicket {
+		if feature == billing.FeatureThreadsPerTicket || feature.IsPreviewResource() {
 			continue
 		}
 		ev, ok := snap.Values[feature]

@@ -24,6 +24,8 @@ type ListEnvironmentsFn func(ctx context.Context) ([]EnvironmentCandidate, error
 type DestroyFn func(ctx context.Context, orgID, environmentID string) error
 type ExistsFn func(ctx context.Context, environmentID string) (bool, error)
 type MarkGoneFn func(ctx context.Context, orgID, environmentID string) error
+// SweepFn runs extra per-tick work (preview limits); nil skips it.
+type SweepFn func(ctx context.Context) error
 
 type Reaper struct {
 	listExpired ListEnvironmentsFn
@@ -31,6 +33,7 @@ type Reaper struct {
 	listRunning ListEnvironmentsFn
 	exists      ExistsFn
 	markGone    MarkGoneFn
+	sweep       SweepFn
 	logger      output.Logger
 	cfg         Config
 }
@@ -43,6 +46,7 @@ func New(
 	markGone MarkGoneFn,
 	cfg Config,
 	logger output.Logger,
+	sweep SweepFn,
 ) *Reaper {
 	if cfg.Interval <= 0 {
 		cfg.Interval = DefaultInterval
@@ -50,7 +54,7 @@ func New(
 	if logger == nil {
 		logger = output.Discard
 	}
-	return &Reaper{
+	r := &Reaper{
 		listExpired: listExpired,
 		destroy:     destroy,
 		listRunning: listRunning,
@@ -59,6 +63,8 @@ func New(
 		logger:      logger,
 		cfg:         cfg,
 	}
+	r.sweep = sweep
+	return r
 }
 
 func (r *Reaper) Run(ctx context.Context) {
@@ -80,7 +86,13 @@ func (r *Reaper) sweepOnce(ctx context.Context) error {
 	if err := r.destroyExpired(ctx); err != nil {
 		return err
 	}
-	return r.reconcileGone(ctx)
+	if err := r.reconcileGone(ctx); err != nil {
+		return err
+	}
+	if r.sweep != nil {
+		return r.sweep(ctx)
+	}
+	return nil
 }
 
 func (r *Reaper) destroyExpired(ctx context.Context) error {

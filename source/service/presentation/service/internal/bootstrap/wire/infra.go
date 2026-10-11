@@ -286,6 +286,7 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 		return nil, err
 	}
 	countOrg := currentorganization.New("")
+	envUsage := environmentrepo.NewUsageRepository(pg)
 	globalEntitlements := entitlementssvc.NewService(
 		cfg.Billing.Enabled,
 		cfg.Billing.DefaultPlanCode,
@@ -299,8 +300,18 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 		r.Thread,
 		mcpserverrepo.NewRepository(pg, countOrg, cfg.Secrets.ProjectKey),
 		r.LLMOrgCredential,
+		envUsage,
 	)
 	d.Services.JobDispatch = jobdispatchsvc.New(jobQueueAll, globalEntitlements)
+	var app *composition.App
+	d.Infra.PreviewLimits = composition.NewPreviewLimits(
+		cfg.Billing.Enabled,
+		cfg.Environments.BootDisabled,
+		globalEntitlements,
+		envUsage,
+		func() *composition.App { return app },
+		logger,
+	)
 
 	var billingProvider output.BillingProvider = billingnoop.New()
 	if cfg.Billing.Enabled {
@@ -403,7 +414,7 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 	d.UseCases.DeleteLLMCredential = deletellmcredential.NewUseCase(r.LLMOrgCredential, orgKeys)
 	d.UseCases.VerifyLLMCredential = verifyllmcredential.NewUseCase(r.LLMOrgCredential, orgKeys, d.Infra.LLMRegistry)
 
-	app := composition.NewApp()
+	app = composition.NewApp()
 	if err := composition.RegisterAll(app, composition.RegisterDeps{
 		PG:            pg,
 		Conversations: conversationsService,
@@ -428,6 +439,7 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 			BillingOverride:     r.BillingOverride,
 			BillingEvent:        r.BillingEvent,
 			LLMOrgCredential:    r.LLMOrgCredential,
+			EnvironmentUsage:    envUsage,
 			Thread:              r.Thread,
 		},
 		ObjectStorage:                  objectStorageSvc,
@@ -493,6 +505,7 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 			MaxHistoryTokens:   cfg.Agentic.MaxHistoryTokens,
 		},
 		BillingEnabled:         cfg.Billing.Enabled,
+		PreviewLimits:          d.Infra.PreviewLimits,
 		BillingDefaultPlanCode: cfg.Billing.DefaultPlanCode,
 		Subscriptions:          d.Services.Subscriptions,
 		BillingProvider:        billingProvider,

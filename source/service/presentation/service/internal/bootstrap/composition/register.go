@@ -218,6 +218,7 @@ type PlatformRepos struct {
 	BillingOverride     output.BillingEntitlementOverrideRepository
 	BillingEvent        output.BillingWebhookEventRepository
 	LLMOrgCredential    output.LLMOrgCredentialRepository
+	EnvironmentUsage    output.EnvironmentUsageRepository
 	Thread              output.ThreadRepository
 }
 
@@ -333,7 +334,9 @@ type RegisterDeps struct {
 	SupabaseIntegrationRepository output.SupabaseIntegrationRepository
 	SupabaseIntegrationService    interfaces.SupabaseIntegrationService
 
-	BillingEnabled         bool
+	BillingEnabled bool
+	// PreviewLimits gates every preview boot (nil = no caps).
+	PreviewLimits          interfaces.PreviewLimitsService
 	BillingDefaultPlanCode string
 	Subscriptions          interfaces.SubscriptionsService
 	BillingProvider        output.BillingProvider
@@ -634,6 +637,7 @@ func registerBillingUseCases(app *App, deps RegisterDeps) {
 			deps.Platform.Thread,
 			di.MustGet[output.MCPServerRepository](r),
 			deps.Platform.LLMOrgCredential,
+			deps.Platform.EnvironmentUsage,
 		), nil
 	})
 	AddScoped(app, func(r di.Resolver) (*getentitlement.UseCase, error) {

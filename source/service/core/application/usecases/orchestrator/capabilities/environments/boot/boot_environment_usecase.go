@@ -47,6 +47,13 @@ type UseCase struct {
 	ecosystems    Provisioner
 	shellSteps    interfaces.WorkspaceShellStepsService
 	broadcast     interfaces.BroadcastService
+	previewLimits interfaces.PreviewLimitsService
+}
+
+// WithPreviewLimits adds resource admission after NAOKIFILE limits are resolved.
+func (u *UseCase) WithPreviewLimits(limits interfaces.PreviewLimitsService) *UseCase {
+	u.previewLimits = limits
+	return u
 }
 
 func NewUseCase(

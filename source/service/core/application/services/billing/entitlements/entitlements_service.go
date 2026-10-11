@@ -22,6 +22,7 @@ type Service struct {
 	threads         output.ThreadRepository
 	mcp             output.MCPServerRepository
 	credentials     output.LLMOrgCredentialRepository
+	previewUsage    output.EnvironmentUsageRepository
 }
 
 type disabledService struct{}
@@ -42,6 +43,7 @@ func NewService(
 	threads output.ThreadRepository,
 	mcp output.MCPServerRepository,
 	credentials output.LLMOrgCredentialRepository,
+	previewUsage output.EnvironmentUsageRepository,
 ) interfaces.EntitlementsService {
 	if !enabled {
 		return &disabledService{}
@@ -79,6 +81,9 @@ func NewService(
 	if credentials == nil {
 		panic("entitlements: LLM credential repository is required")
 	}
+	if previewUsage == nil {
+		panic("entitlements: environment usage repository is required")
+	}
 	return &Service{
 		enabled:         true,
 		defaultPlanCode: defaultPlanCode,
@@ -92,6 +97,7 @@ func NewService(
 		threads:         threads,
 		mcp:             mcp,
 		credentials:     credentials,
+		previewUsage:    previewUsage,
 	}
 }
 
@@ -110,6 +116,7 @@ func (s *disabledService) Snapshot(context.Context, string) (interfaces.Entitlem
 			Limits: billing.Limits{
 				Seats: unlimited, Projects: unlimited, Repositories: unlimited,
 				Tickets: unlimited, ThreadsPerTicket: unlimited, MCPServers: unlimited, CustomLLMKeys: unlimited,
+				PreviewConcurrentVCPU: unlimited, PreviewConcurrentMemoryMiB: unlimited, PreviewVCPUHoursMonth: unlimited,
 			},
 			Active: true,
 		},

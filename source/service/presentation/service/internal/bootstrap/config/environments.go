@@ -13,6 +13,9 @@ type EnvironmentsConfig struct {
 	ProviderMode string
 	OCI          OCIConfig
 	MicroVM      MicroVMConfig
+	// BootDisabled is the preview kill switch: "all", "free" (orgs on the free
+	// plan) or "" (INTERNAL:ENVIRONMENT:BOOT_DISABLED).
+	BootDisabled string
 }
 
 type MicroVMConfig struct {
@@ -69,8 +72,16 @@ func loadEnvironments() (EnvironmentsConfig, error) {
 		providerMode = strings.TrimSpace(strings.ToLower(env.GetString("INTERNAL:ENVIRONMENT:PROVIDER").Default("")))
 	}
 
+	bootDisabled := strings.TrimSpace(strings.ToLower(env.GetString("INTERNAL:ENVIRONMENT:BOOT_DISABLED").Default("")))
+	switch bootDisabled {
+	case "", "all", "free":
+	default:
+		return EnvironmentsConfig{}, fmt.Errorf("INTERNAL:ENVIRONMENT:BOOT_DISABLED must be all, free or empty, got %q", bootDisabled)
+	}
+
 	return EnvironmentsConfig{
 		ProviderMode: providerMode,
+		BootDisabled: bootDisabled,
 		OCI:          loadOCI(),
 		MicroVM: MicroVMConfig{
 			NodeURL:          strings.TrimSpace(env.GetString("INTERNAL:ENVIRONMENT:MICROVM:NODE_URL").Default("")),

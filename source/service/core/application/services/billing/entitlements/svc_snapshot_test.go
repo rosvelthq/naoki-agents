@@ -47,5 +47,5 @@ func TestNewService_EnabledRequiresRepos(t *testing.T) {
 			t.Fatal("expected panic")
 		}
 	}()
-	entitlements.NewService(true, "free", nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	entitlements.NewService(true, "free", nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 }

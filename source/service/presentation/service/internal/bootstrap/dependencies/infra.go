@@ -63,14 +63,16 @@ type InfraDeps struct {
 	EnvironmentProxy   interface {
 		Wrap(http.Handler) http.Handler
 	}
-	StorageReaper      *storagereaper.Reaper
-	LLMUsageReaper     *llmusagereaper.Reaper
-	MemoryReaper       *memoryreaper.Reaper
-	JobQueue           output.JobQueue
-	LLMRegistry        *llmregistry.Registry
-	LLMPricing         output.LLMPricingCatalog
+	StorageReaper  *storagereaper.Reaper
+	LLMUsageReaper *llmusagereaper.Reaper
+	MemoryReaper   *memoryreaper.Reaper
+	JobQueue       output.JobQueue
+	LLMRegistry    *llmregistry.Registry
+	LLMPricing     output.LLMPricingCatalog
 	// OrgKeys is nil when no KMS key or local master key is configured.
 	OrgKeys interfaces.OrgKeysService
+	// PreviewLimits caps preview boots by resources and sweeps monthly overuse.
+	PreviewLimits      interfaces.PreviewLimitsService
 	WebSearch          output.WebSearchProvider
 	WebFetch           output.WebFetchProvider
 	MCP                output.MCPProvider

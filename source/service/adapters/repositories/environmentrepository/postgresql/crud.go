@@ -14,7 +14,7 @@ import (
 
 const (
 	environmentColumns = `id, organization_id, project_id, ticket_id, repository_id, branch,
-		image_digest, status, phase, last_error, expires_at, created_by, created_at, updated_at`
+		image_digest, status, phase, last_error, expires_at, cpu_millis, memory_mib, created_by, created_at, updated_at`
 
 	endpointColumns = `id, environment_id, container_name, host_port, container_port, container_ref, created_at, updated_at`
 )
@@ -97,14 +97,15 @@ func (r *Repository) List(ctx context.Context, filter output.EnvironmentListFilt
 func (r *Repository) Update(ctx context.Context, p environment.Environment) error {
 	_, err := r.pg.Conn(ctx).ExecContext(ctx,
 		`UPDATE orc_environments SET
-			status = $3, image_digest = $4, last_error = $5, expires_at = $6, updated_at = now()
+			status = $3, image_digest = $4, last_error = $5, expires_at = $6,
+			cpu_millis = COALESCE($7, cpu_millis), memory_mib = COALESCE($8, memory_mib), updated_at = now()
 		 WHERE organization_id = $1 AND id = $2`,
-		r.org.ID(), p.ID, string(p.Status), p.ImageDigest, p.LastError, p.ExpiresAt,
+		r.org.ID(), p.ID, string(p.Status), p.ImageDigest, p.LastError, p.ExpiresAt, p.CPUMillis, p.MemoryMiB,
 	)
 	if err != nil {
 		return fmt.Errorf("update environment: %w", err)
 	}
-	return nil
+	return r.syncUsageInterval(ctx, p.ID, p.Status == environment.StatusRunning)
 }
 
 func (r *Repository) SetPhase(ctx context.Context, id string, phase environment.Phase) error {
@@ -229,7 +230,7 @@ func scanEnvironment(row scannable) (environment.Environment, error) {
 	var phase sql.NullString
 	err := row.Scan(
 		&p.ID, &p.OrganizationID, &p.ProjectID, &ticketID, &p.RepositoryID, &p.Branch,
-		&p.ImageDigest, &status, &phase, &p.LastError, &expiresAt, &createdBy, &p.CreatedAt, &p.UpdatedAt,
+		&p.ImageDigest, &status, &phase, &p.LastError, &expiresAt, &p.CPUMillis, &p.MemoryMiB, &createdBy, &p.CreatedAt, &p.UpdatedAt,
 	)
 	if err != nil {
 		return environment.Environment{}, fmt.Errorf("scan environment: %w", err)
@@ -254,7 +255,7 @@ func scanEnvironmentRow(rows *sql.Rows) (environment.Environment, int, error) {
 	var total int
 	err := rows.Scan(
 		&p.ID, &p.OrganizationID, &p.ProjectID, &ticketID, &p.RepositoryID, &p.Branch,
-		&p.ImageDigest, &status, &phase, &p.LastError, &expiresAt, &createdBy, &p.CreatedAt, &p.UpdatedAt, &total,
+		&p.ImageDigest, &status, &phase, &p.LastError, &expiresAt, &p.CPUMillis, &p.MemoryMiB, &createdBy, &p.CreatedAt, &p.UpdatedAt, &total,
 	)
 	if err != nil {
 		return environment.Environment{}, 0, fmt.Errorf("scan environment row: %w", err)

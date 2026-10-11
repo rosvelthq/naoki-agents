@@ -436,6 +436,7 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state, work
 			markGone,
 			environmentreaper.Config{},
 			logger,
+			previewSweep(d.Infra.PreviewLimits),
 		)
 	}
 	return nil
@@ -449,4 +450,12 @@ func meteredCompleter(r di.Resolver, pricing output.LLMPricingCatalog, logger ou
 		return completer
 	}
 	return agentloopsvc.NewMeteredCompleter(nil, pricing, logger)
+}
+
+// previewSweep runs the preview-limit sweep on the reaper tick, when wired.
+func previewSweep(limits interfaces.PreviewLimitsService) environmentreaper.SweepFn {
+	if limits == nil {
+		return nil
+	}
+	return limits.Sweep
 }

@@ -11,6 +11,7 @@ import (
 	invitecommand "naokiagents/service/core/application/errors/invitecommand"
 	orgcommand "naokiagents/service/core/application/errors/orgcommand"
 	publishticket "naokiagents/service/core/application/usecases/tickets/capabilities/publishticket"
+	domainenvironment "naokiagents/service/core/domain/environment"
 	dominvite "naokiagents/service/core/domain/invite"
 	"naokiagents/service/core/domain/llmcredential"
 	domorganization "naokiagents/service/core/domain/organization"
@@ -54,6 +55,8 @@ func WriteUseCaseError(w http.ResponseWriter, err error, logPrefix string) {
 		httputil.WriteError(w, http.StatusConflict, err.Error())
 	case errors.Is(err, output.ErrInfrastructure):
 		httputil.WriteError(w, http.StatusServiceUnavailable, "service unavailable")
+	case errors.Is(err, domainenvironment.ErrBootDisabled):
+		httputil.WriteError(w, http.StatusServiceUnavailable, err.Error())
 	case errors.Is(err, domorganization.ErrAccountDisabled):
 		httputil.WriteError(w, http.StatusForbidden, err.Error())
 	default:

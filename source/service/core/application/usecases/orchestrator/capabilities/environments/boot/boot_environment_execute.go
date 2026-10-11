@@ -54,6 +54,20 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		u.markError(ctx, row, err)
 		return Response{}, err
 	}
+	// Admission runs here because every boot path (API, evaluation, execution,
+	// git sync, the session agent) ends in this use case with resolved limits.
+	cpuMillis, memoryMiB := resourceLimits(workspaces)
+	if u.previewLimits != nil {
+		if err := u.previewLimits.CheckBoot(ctx, row.OrganizationID, row.ID, cpuMillis, memoryMiB); err != nil {
+			u.markError(ctx, row, err)
+			return Response{}, err
+		}
+	}
+	// Reserve from BOOTING on, so concurrent boots see each other.
+	row.CPUMillis, row.MemoryMiB = &cpuMillis, &memoryMiB
+	if err := u.environments.Update(ctx, *row); err != nil {
+		return Response{}, fmt.Errorf("reserve environment resources: %w", err)
+	}
 
 	endpoints, bootErr := u.bootEnvironment(ctx, row, workspaces, execlib.BranchName(row.TicketID), runMode, target)
 	if bootErr != nil {
@@ -349,6 +363,16 @@ func (u *UseCase) bootEnvironment(ctx context.Context, row *domainenvironment.En
 	// caller holds refs and the service owns the ecosystem, so letting go is simply
 	// returning. Teardown finds it later by the same ref.
 	return envshared.OrderEndpointsEntryLast(endpoints, entryKey), nil
+}
+
+func resourceLimits(workspaces []proclib.Workspace) (int, int) {
+	var cpuMillis, memoryMiB int
+	for _, ws := range workspaces {
+		limits := envshared.LimitsFromNaokifile(ws.Naoki.MergedWorkflowsEnvironment())
+		cpuMillis += limits.CPUMillis
+		memoryMiB += limits.MemoryMiB
+	}
+	return cpuMillis, memoryMiB
 }
 
 // servicePlan is what setting one unit up needs, computed before anything booted.

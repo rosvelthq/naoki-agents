@@ -35,6 +35,7 @@ func TestSweepOnceDestroysExpiredAndReconcilesOnlyGone(t *testing.T) {
 		},
 		Config{},
 		nil,
+		nil,
 	)
 
 	if err := reaper.sweepOnce(context.Background()); err != nil {
@@ -65,6 +66,7 @@ func TestSweepOnceProviderFailureNeverMarksEnvironmentGone(t *testing.T) {
 		},
 		Config{},
 		nil,
+		nil,
 	)
 
 	if err := reaper.sweepOnce(context.Background()); err != nil {
@@ -76,7 +78,7 @@ func TestSweepOnceProviderFailureNeverMarksEnvironmentGone(t *testing.T) {
 }
 
 func TestSweepOnceReconciliationIsOptional(t *testing.T) {
-	reaper := New(nil, nil, nil, nil, nil, Config{}, nil)
+	reaper := New(nil, nil, nil, nil, nil, Config{}, nil, nil)
 	if err := reaper.sweepOnce(context.Background()); err != nil {
 		t.Fatal(err)
 	}

@@ -45,6 +45,8 @@ type Environment struct {
 	// Phase is non-empty only while a boot is in flight (status BOOTING).
 	Phase     Phase
 	LastError string
+	CPUMillis *int
+	MemoryMiB *int
 	ExpiresAt *time.Time
 	CreatedBy string
 	CreatedAt time.Time

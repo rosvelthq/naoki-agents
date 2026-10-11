@@ -75,7 +75,7 @@ func (f *fixture) service() interfaces.EntitlementsService {
 		fakePlans{pkg: &f.free},
 		fakeSubs{sub: &f.sub},
 		fakeOverrides{values: f.overrides},
-		f.orgs, f.projects, f.links, f.tickets, f.threads, f.mcp, fakeCredentials{},
+		f.orgs, f.projects, f.links, f.tickets, f.threads, f.mcp, fakeCredentials{}, fakeEnvUsage{},
 	)
 }
 
@@ -109,7 +109,9 @@ func (f fakeSubs) GetBySubscriptionRID(context.Context, string) (*billing.Subscr
 	return f.sub, nil
 }
 
-type fakeOverrides struct{ values map[billing.Feature]billing.Limit }
+type fakeOverrides struct {
+	values map[billing.Feature]billing.Limit
+}
 
 func (f fakeOverrides) ListByOrganization(context.Context, string) (map[billing.Feature]billing.Limit, error) {
 	return f.values, nil
@@ -155,3 +157,11 @@ type fakeCredentials struct {
 }
 
 func (f fakeCredentials) CountByOrganization(context.Context, string) (int64, error) { return f.n, nil }
+
+type fakeEnvUsage struct {
+	output.EnvironmentUsageRepository
+}
+
+func (fakeEnvUsage) PreviewUsage(context.Context, string, string, time.Time, time.Time) (output.EnvironmentUsage, error) {
+	return output.EnvironmentUsage{ConcurrentCPUMillis: 1500, VCPUSeconds: 7200}, nil
+}

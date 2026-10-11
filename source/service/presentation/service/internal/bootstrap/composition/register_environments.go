@@ -87,7 +87,7 @@ func registerEnvironmentUseCases(app *App, deps RegisterDeps, org func(di.Resolv
 		return useCase, nil
 	})
 	AddScoped(app, func(r di.Resolver) (*bootenvironment.UseCase, error) {
-		return bootenvironment.NewUseCase(
+		uc := bootenvironment.NewUseCase(
 			bootenvironment.Config{
 				EnvironmentDomain: deps.EnvironmentDomain,
 				PublicBaseURL:     deps.EnvironmentPublicBaseURL,
@@ -105,7 +105,8 @@ func registerEnvironmentUseCases(app *App, deps RegisterDeps, org func(di.Resolv
 			deps.Ecosystem,
 			di.MustGet[interfaces.WorkspaceShellStepsService](r),
 			deps.Broadcast,
-		), nil
+		)
+		return uc.WithPreviewLimits(deps.PreviewLimits), nil
 	})
 	AddScoped(app, func(r di.Resolver) (*getenvironment.UseCase, error) {
 		return getenvironment.NewUseCase(readCfg, di.MustGet[output.EnvironmentRepository](r)), nil

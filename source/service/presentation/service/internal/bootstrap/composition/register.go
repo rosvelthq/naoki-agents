@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	ghblobreader "naokiagents/service/adapters/naokifileblobreader/github"
 	yamlparser "naokiagents/service/adapters/naokifileparser/yaml"
 	"naokiagents/service/adapters/permissionenforcer"
 	chatrepo "naokiagents/service/adapters/repositories/chatrepository/postgresql"
@@ -38,6 +39,9 @@ import (
 	organizationinvitesvc "naokiagents/service/core/application/services/organizationinvite"
 	declaredreqs "naokiagents/service/core/application/services/projects"
 	"naokiagents/service/core/application/services/promptresolver"
+	naokifiledrafts "naokiagents/service/core/application/services/workspace/naokifiledrafts"
+	naokifilepipeline "naokiagents/service/core/application/services/workspace/naokifilepipeline"
+	naokifilesource "naokiagents/service/core/application/services/workspace/naokifilesource"
 	sessionagent "naokiagents/service/core/application/services/sessionagent"
 	objectstorage "naokiagents/service/core/application/services/storage/objectstorage"
 	ticketmove "naokiagents/service/core/application/services/ticketmove"
@@ -158,6 +162,19 @@ import (
 	listrepolinks "naokiagents/service/core/application/usecases/vcs/resources/links/list"
 	initializerepo "naokiagents/service/core/application/usecases/vcs/resources/repositories/initialize"
 	listforinstallation "naokiagents/service/core/application/usecases/vcs/resources/repositories/listforinstallation"
+	cancelevaluation "naokiagents/service/core/application/usecases/workspace/capabilities/naokifile/cancelevaluation"
+	createnaokifilethread "naokiagents/service/core/application/usecases/threads/resources/naokifilethreads/create"
+	listnaokifilethreads "naokiagents/service/core/application/usecases/threads/resources/naokifilethreads/list"
+	requestevaluation "naokiagents/service/core/application/usecases/workspace/capabilities/naokifile/requestevaluation"
+	validate "naokiagents/service/core/application/usecases/workspace/capabilities/naokifile/validate"
+	deletedraft "naokiagents/service/core/application/usecases/workspace/resources/drafts/delete"
+	upsertdraft "naokiagents/service/core/application/usecases/workspace/resources/drafts/upsert"
+	getevaluation "naokiagents/service/core/application/usecases/workspace/resources/evaluations/get"
+	listevaluations "naokiagents/service/core/application/usecases/workspace/resources/evaluations/list"
+	getnaokifile "naokiagents/service/core/application/usecases/workspace/resources/naokifiles/get"
+	acceptproposal "naokiagents/service/core/application/usecases/workspace/resources/proposals/accept"
+	rejectproposal "naokiagents/service/core/application/usecases/workspace/resources/proposals/reject"
+	promotenaokifile "naokiagents/service/core/application/usecases/vcs/capabilities/naokifile/promote"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/ports/input"
 	"naokiagents/service/core/ports/output"
@@ -173,8 +190,13 @@ type PlatformRepos struct {
 	OrgRole         output.OrgRoleRepository
 	ProjectRole     output.ProjectRoleRepository
 	OrgSubStatus    output.OrgSubStatusRepository
-	Naokifile       output.NaokifileRepository
-	VCSInstallation output.VCSInstallationRepository
+	Naokifile           output.NaokifileRepository
+	NaokifileRevision   output.NaokifileRevisionRepository
+	NaokifileHead       output.NaokifileHeadRepository
+	NaokifileEvaluation output.NaokifileEvaluationRepository
+	NaokifilePromotion  output.NaokifilePromotionRepository
+	NaokifileThread     output.NaokifileThreadRepository
+	VCSInstallation     output.VCSInstallationRepository
 	VCSRepository   output.VCSRepositoryRepository
 	RepoImageBuild  output.RepoImageBuildRepository
 	Template        output.TemplateRepository
@@ -241,6 +263,7 @@ type RegisterDeps struct {
 
 	LLMRegistry *llmregistry.Registry
 	Parser      yamlparser.Parser
+	ImageBuilder output.ImageBuilder
 
 	JobsEnabled bool
 
@@ -462,6 +485,7 @@ func RegisterAll(app *App, deps RegisterDeps) error {
 	registerOrgInviteUseCases(app, deps)
 	registerCatalogUseCases(app, deps)
 	registerProjectUseCases(app, deps)
+	registerNaokifileLabUseCases(app, deps)
 	registerTicketUseCases(app, deps)
 	registerEnvironmentUseCases(app, deps, org)
 	if deps.Chat.Enabled {
@@ -778,6 +802,108 @@ func registerProjectUseCases(app *App, deps RegisterDeps) {
 			di.MustGet[output.ProjectRepository](r),
 			di.MustGet[output.MCPServerRepository](r),
 		), nil
+	})
+}
+
+func registerNaokifileLabUseCases(app *App, deps RegisterDeps) {
+	AddScoped(app, func(r di.Resolver) (output.NaokifileThreadRepository, error) {
+		return deps.Platform.NaokifileThread, nil
+	})
+	AddScoped(app, func(r di.Resolver) (output.NaokifileEvaluationRepository, error) {
+		return deps.Platform.NaokifileEvaluation, nil
+	})
+	AddScoped(app, func(r di.Resolver) (interfaces.NaokifileDraftsService, error) {
+		return naokifiledrafts.NewService(deps.Parser, deps.Platform.NaokifileRevision, deps.Platform.NaokifileHead), nil
+	})
+	if deps.VCSRegistry != nil {
+		blobReader := ghblobreader.NewReader(deps.VCSRegistry)
+		AddScoped(app, func(r di.Resolver) (interfaces.NaokifileSourceService, error) {
+			return naokifilesource.NewService(deps.Platform.VCSRepository, blobReader, deps.Platform.NaokifileRevision), nil
+		})
+	}
+	if deps.ImageBuilder != nil {
+		AddScoped(app, func(r di.Resolver) (interfaces.NaokifilePipelineService, error) {
+			return naokifilepipeline.NewService(
+				deps.Parser,
+				deps.ImageBuilder,
+				deps.Platform.NaokifileEvaluation,
+				deps.Platform.JobQueue,
+			), nil
+		})
+	}
+
+	AddScoped(app, func(r di.Resolver) (*getnaokifile.UseCase, error) {
+		var blobs output.NaokifileBlobReader
+		if deps.VCSRegistry != nil {
+			blobs = ghblobreader.NewReader(deps.VCSRegistry)
+		}
+		return getnaokifile.NewUseCase(
+			di.MustGet[interfaces.NaokifileDraftsService](r),
+			di.MustGet[output.VCSRepositoryLinkRepository](r),
+			deps.Platform.VCSRepository,
+			deps.Platform.VCSInstallation,
+			blobs,
+			deps.Platform.NaokifileEvaluation,
+			deps.Parser,
+		), nil
+	})
+	AddScoped(app, func(r di.Resolver) (*upsertdraft.UseCase, error) {
+		return upsertdraft.NewUseCase(di.MustGet[interfaces.NaokifileDraftsService](r)), nil
+	})
+	AddScoped(app, func(r di.Resolver) (*deletedraft.UseCase, error) {
+		return deletedraft.NewUseCase(di.MustGet[interfaces.NaokifileDraftsService](r)), nil
+	})
+	AddScoped(app, func(r di.Resolver) (*getevaluation.UseCase, error) {
+		return getevaluation.NewUseCase(deps.Platform.NaokifileEvaluation), nil
+	})
+	AddScoped(app, func(r di.Resolver) (*listevaluations.UseCase, error) {
+		return listevaluations.NewUseCase(deps.Platform.NaokifileEvaluation), nil
+	})
+	AddScoped(app, func(r di.Resolver) (*acceptproposal.UseCase, error) {
+		return acceptproposal.NewUseCase(di.MustGet[interfaces.NaokifileDraftsService](r)), nil
+	})
+	AddScoped(app, func(r di.Resolver) (*rejectproposal.UseCase, error) {
+		return rejectproposal.NewUseCase(di.MustGet[interfaces.NaokifileDraftsService](r)), nil
+	})
+	AddScoped(app, func(r di.Resolver) (*validate.UseCase, error) {
+		return validate.NewUseCase(deps.Parser), nil
+	})
+	if deps.ImageBuilder != nil {
+		AddScoped(app, func(r di.Resolver) (*cancelevaluation.UseCase, error) {
+			return cancelevaluation.NewUseCase(di.MustGet[interfaces.NaokifilePipelineService](r)), nil
+		})
+	}
+	AddScoped(app, func(r di.Resolver) (*requestevaluation.UseCase, error) {
+		return requestevaluation.NewUseCase(
+			deps.Platform.NaokifileRevision,
+			deps.Platform.NaokifileEvaluation,
+			deps.JobDispatch,
+		), nil
+	})
+	if deps.VCSRegistry != nil {
+		AddScoped(app, func(r di.Resolver) (*promotenaokifile.UseCase, error) {
+			return promotenaokifile.NewUseCase(
+				deps.Platform.NaokifileRevision,
+				deps.Platform.NaokifileHead,
+				deps.Platform.NaokifileEvaluation,
+				deps.Platform.NaokifilePromotion,
+				deps.Platform.VCSRepository,
+				di.MustGet[output.VCSRepositoryLinkRepository](r),
+				deps.Platform.VCSInstallation,
+				deps.VCSRegistry,
+				deps.Platform.RepoImageBuild,
+				deps.EnvironmentsProvider,
+				deps.Parser,
+				di.MustGet[output.TicketTrackerRepository](r),
+				di.MustGet[*createticket.UseCase](r),
+			), nil
+		})
+	}
+	AddScoped(app, func(r di.Resolver) (*createnaokifilethread.UseCase, error) {
+		return createnaokifilethread.NewUseCase(deps.Platform.NaokifileThread), nil
+	})
+	AddScoped(app, func(r di.Resolver) (*listnaokifilethreads.UseCase, error) {
+		return listnaokifilethreads.NewUseCase(deps.Platform.NaokifileThread), nil
 	})
 }
 
@@ -1149,6 +1275,13 @@ func registerSessionUseCases(app *App, deps RegisterDeps) {
 		if w, err := di.Get[interfaces.AssistantWritesService](r); err == nil {
 			writes = w
 		}
+		// A session edits the repository, so it needs the NAOKIFILE surface. The
+		// pipeline only exists when an image builder is configured; without it
+		// the tools still validate, they just cannot build.
+		var naokifilePipeline interfaces.NaokifilePipelineService
+		if deps.ImageBuilder != nil {
+			naokifilePipeline = di.MustGet[interfaces.NaokifilePipelineService](r)
+		}
 		return sessionagent.NewService(sessionagent.Deps{
 			Writes:        writes,
 			Lifecycle:     lifecycle,
@@ -1164,6 +1297,8 @@ func registerSessionUseCases(app *App, deps RegisterDeps) {
 				MaxIterations: deps.Sessions.MaxIterations,
 				MaxWallClock:  time.Duration(deps.Sessions.MaxMinutesTimeout) * time.Minute,
 			}, deps.Logger),
+			NaokifileParser:   deps.Parser,
+			NaokifilePipeline: naokifilePipeline,
 			EnvTTL:            time.Duration(deps.Sessions.EnvTTLHours) * time.Hour,
 			BootWait:          time.Duration(deps.Sessions.MaxMinutesTimeout) * time.Minute,
 			EnvironmentDomain: deps.EnvironmentDomain,

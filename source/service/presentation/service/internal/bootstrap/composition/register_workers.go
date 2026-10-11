@@ -306,7 +306,7 @@ func registerWorkerTicketPipelineUseCases(app *App, deps WorkerRegisterDeps) {
 			CompactionThresholdBytes: 200_000,
 			KeepRecentToolResults:    8,
 		}, deps.Logger)
-		return processexecution.NewUseCase(
+		uc := processexecution.NewUseCase(
 			deps.EnvironmentsProvider,
 			deps.VCSRegistry,
 			di.MustGet[output.TicketRepository](r),
@@ -329,7 +329,11 @@ func registerWorkerTicketPipelineUseCases(app *App, deps WorkerRegisterDeps) {
 			di.MustGet[ticketmove.TicketMoveService](r),
 			di.MustGet[promptresolver.Service](r),
 			di.MustGet[dependencyanalyzer.Service](r),
-		).WithLogger(deps.Logger).WithMCP(mcpProviderIfEnabled(deps), mcpServersIfEnabled(deps, r)), nil
+		).WithLogger(deps.Logger).WithMCP(mcpProviderIfEnabled(deps), mcpServersIfEnabled(deps, r))
+		if deps.ImageBuilder != nil {
+			uc = uc.WithNaokifilePipeline(di.MustGet[interfaces.NaokifilePipelineService](r))
+		}
+		return uc, nil
 	})
 	AddScoped(app, func(r di.Resolver) (*applyexecution.UseCase, error) {
 		return applyexecution.NewUseCase(

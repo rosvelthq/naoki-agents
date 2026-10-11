@@ -46,6 +46,10 @@ func (stubWorkspace) Resolve(context.Context, string) (*resolverepofile.Resolved
 	return nil, nil
 }
 
+func (s stubWorkspace) ResolveWith(ctx context.Context, repoID string, _ resolverepofile.SourcePin) (*resolverepofile.ResolvedFile, error) {
+	return s.Resolve(ctx, repoID)
+}
+
 type stubProjects struct{}
 
 func (stubProjects) AggregateDeclared(context.Context, string, string, string) (*declaredreqs.DeclaredView, error) {

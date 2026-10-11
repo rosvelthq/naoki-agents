@@ -28,6 +28,7 @@ import (
 	virtualreportblocked "naokiagents/service/core/application/library/tools/namespaces/virtual/reportblocked"
 	virtualreportproblem "naokiagents/service/core/application/library/tools/namespaces/virtual/reportproblem"
 	virtualupdateplan "naokiagents/service/core/application/library/tools/namespaces/virtual/updateplan"
+	nfworkspace "naokiagents/service/core/application/library/tools/namespaces/naokifile/workspace"
 	webhttprequest "naokiagents/service/core/application/library/tools/namespaces/web/httprequest"
 	"naokiagents/service/core/application/library/tools/namespaces/web/webfetch"
 	"naokiagents/service/core/application/library/tools/namespaces/web/websearch"
@@ -47,7 +48,8 @@ type MCPDeps struct {
 }
 
 // ExecutionLoopTools is the tool surface for the ticket execution agent loop.
-func ExecutionLoopTools(workspaceHost *agentlooptools.Host, naokiHost naokihost.Host, webSearch output.WebSearchProvider, webFetch output.WebFetchProvider, mcpDeps MCPDeps) []agentloopsvc.Tool {
+// doneGate may be nil, in which case done exits unconditionally.
+func ExecutionLoopTools(workspaceHost *agentlooptools.Host, naokiHost naokihost.Host, webSearch output.WebSearchProvider, webFetch output.WebFetchProvider, mcpDeps MCPDeps, naokifileDeps nfworkspace.Deps, doneGate virtualdone.Gate) []agentloopsvc.Tool {
 	tools := []agentloopsvc.Tool{
 		fsreadfile.New(workspaceHost),
 		fseditfile.New(workspaceHost),
@@ -69,7 +71,7 @@ func ExecutionLoopTools(workspaceHost *agentlooptools.Host, naokiHost naokihost.
 		websearch.New(webSearch),
 		webfetch.New(webFetch),
 		virtualupdateplan.New(),
-		virtualdone.New(),
+		virtualdone.New().WithGate(doneGate),
 		virtualgiveup.New(),
 		virtualaskclarification.New(),
 		virtualreportblocked.New(),
@@ -80,6 +82,9 @@ func ExecutionLoopTools(workspaceHost *agentlooptools.Host, naokiHost naokihost.
 	}
 	if mcpDeps.Provider != nil && mcpDeps.Servers != nil {
 		tools = append(tools, mcp.Tools(mcpDeps.Provider, mcpDeps.Servers, mcpDeps.OrgID, mcpDeps.ProjectID)...)
+	}
+	if workspaceHost != nil {
+		tools = append(tools, nfworkspace.Tools(workspaceHost, naokifileDeps)...)
 	}
 	return tools
 }

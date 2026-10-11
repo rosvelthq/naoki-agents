@@ -112,16 +112,56 @@ func applyEnvironmentLab(ctx context.Context, deps *wiring.Deps) error {
 }
 
 func upsertNaokifile(ctx context.Context, deps *wiring.Deps, repoID, content string) error {
+	var organizationID, projectID string
+	if err := deps.DB.QueryRowContext(ctx,
+		`SELECT organization_id, project_id
+		 FROM vcs_links
+		 WHERE repository_id = $1
+		   AND organization_id = (SELECT id FROM org_organizations WHERE name = $2)
+		 LIMIT 1`,
+		repoID, orgName,
+	).Scan(&organizationID, &projectID); err != nil {
+		return fmt.Errorf("resolve naokifile scope for %s: %w", repoID, err)
+	}
+
+	var revisionID string
+	if err := deps.DB.QueryRowContext(ctx,
+		`WITH inserted AS (
+		    INSERT INTO wsp_naokifile_revisions (
+		        organization_id, project_id, repository_id, source_kind, authored_content, normalized_content,
+		        document_hash, image_fingerprint, base_branch, base_commit_sha, author_kind, idempotency_key, proposal_state
+		    ) VALUES (
+		        $1, $2, $3, 'DRAFT', $4, $4, 'environment-lab-seed', 'environment-lab-seed',
+		        'main', 'environment-lab-seed', 'SYSTEM', md5('environment-lab:' || $3)::uuid, 'NONE'
+		    )
+		    ON CONFLICT (organization_id, project_id, repository_id, idempotency_key) DO NOTHING
+		    RETURNING id
+		 )
+		 SELECT id FROM inserted
+		 UNION ALL
+		 SELECT id FROM wsp_naokifile_revisions
+		 WHERE organization_id = $1
+		   AND project_id = $2
+		   AND repository_id = $3
+		   AND idempotency_key = md5('environment-lab:' || $3)::uuid
+		 LIMIT 1`,
+		organizationID, projectID, repoID, []byte(content),
+	).Scan(&revisionID); err != nil {
+		return fmt.Errorf("upsert naokifile revision for %s: %w", repoID, err)
+	}
 	if _, err := deps.DB.ExecContext(ctx,
-		`INSERT INTO wsp_naokifiles (repository_id, content, updated_at)
-		 VALUES ($1, $2, now())
-		 ON CONFLICT (repository_id) DO UPDATE SET
-		    content = EXCLUDED.content,
+		`INSERT INTO wsp_naokifiles (
+		    organization_id, project_id, repository_id, head_revision_id, source_kind, version, updated_at, superseded_at
+		 ) VALUES ($1, $2, $3, $4, 'DRAFT', 1, now(), NULL)
+		 ON CONFLICT (organization_id, project_id, repository_id) DO UPDATE SET
+		    head_revision_id = EXCLUDED.head_revision_id,
+		    source_kind = EXCLUDED.source_kind,
+		    version = wsp_naokifiles.version + 1,
 		    updated_at = now(),
 		    superseded_at = NULL`,
-		repoID, []byte(content),
+		organizationID, projectID, repoID, revisionID,
 	); err != nil {
-		return fmt.Errorf("upsert naokifile for %s: %w", repoID, err)
+		return fmt.Errorf("upsert naokifile head for %s: %w", repoID, err)
 	}
 	return nil
 }

@@ -12,6 +12,7 @@ type JobRequest struct {
 	jobenqueue.JobConfiguration
 	RepositoryID      string
 	IdempotencySuffix string
+	Payload           JobPayload
 }
 
 var (
@@ -41,5 +42,9 @@ func (r JobRequest) MaxAttempts() int {
 }
 
 func (r JobRequest) PayloadBytes() ([]byte, error) {
-	return json.Marshal(JobPayload{RepositoryID: r.RepositoryID})
+	p := r.Payload
+	if p.RepositoryID == "" {
+		p.RepositoryID = r.RepositoryID
+	}
+	return json.Marshal(p)
 }

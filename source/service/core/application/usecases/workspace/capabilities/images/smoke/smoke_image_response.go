@@ -1,10 +1,10 @@
 package smoke
 
 import (
-	"errors"
 	"time"
 
 	"naokiagents/service/core/application/interfaces"
+	"naokiagents/service/core/application/library/naokifilepipeline"
 	"naokiagents/service/core/domain/repoimagebuild"
 )
 
@@ -22,4 +22,4 @@ type Response struct {
 // but the project did not pass. The propose loop (step 18) routes it
 // as SMOKE_FAILED feedback. The usecase wraps the underlying smoker
 // result so the caller can still inspect it via [errors.As].
-var ErrSmokeFailed = errors.New("smoke failed")
+var ErrSmokeFailed = naokifilepipeline.ErrSmoke

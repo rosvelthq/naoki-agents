@@ -14,6 +14,14 @@ import (
 // as input, not an error.
 var ErrFileNotFound = errors.New("vcs: file not found")
 
+// ErrBranchAlreadyExists is returned by [VCSProvider.CreateBranch] when the ref
+// is already present.
+//
+// It is a normal signal, not a failure: flows that create a deterministic branch
+// name and then force-push it are retryable by design, and a first attempt that
+// died after creating the ref must not poison every later attempt.
+var ErrBranchAlreadyExists = errors.New("vcs: branch already exists")
+
 // ListOpenPROpts filters open pull requests returned by [VCSProvider.ListOpenPullRequests].
 type ListOpenPROpts struct {
 	// HeadBranchPrefix, when non-empty, keeps only PRs whose head branch starts with this prefix.

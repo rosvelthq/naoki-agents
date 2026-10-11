@@ -7,6 +7,7 @@ import (
 
 	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/application/library/ticketcontext"
+	nfworkspace "naokiagents/service/core/application/library/tools/namespaces/naokifile/workspace"
 	"naokiagents/service/core/application/library/tools/namespaces/naoki"
 	getticket "naokiagents/service/core/application/library/tools/namespaces/naoki/getticket"
 	"naokiagents/service/core/ports/output"
@@ -38,7 +39,7 @@ func (noopMCPServers) EndpointForCatalog(context.Context, string, string) (outpu
 
 func TestExecutionLoopToolsIncludesNaokiTools(t *testing.T) {
 	host := naoki.NewHost(ticketcontext.JobScope{ProjectID: "p-a", PrimaryTicketID: "t-1"}, ticketcontext.Repos{Log: output.Discard})
-	tools := ExecutionLoopTools(nil, host, nil, nil, MCPDeps{})
+	tools := ExecutionLoopTools(nil, host, nil, nil, MCPDeps{}, nfworkspace.Deps{}, nil)
 	var found bool
 	for _, tool := range tools {
 		if tool.Schema().Name == getticket.Name {
@@ -57,7 +58,7 @@ func TestExecutionLoopToolsInjectsMCPWhenConfigured(t *testing.T) {
 		Servers:   &noopMCPServers{},
 		OrgID:     "org",
 		ProjectID: "prj",
-	})
+	}, nfworkspace.Deps{}, nil)
 	var found bool
 	for _, tool := range tools {
 		if tool.Schema().Name == "mcp_list_servers" {
@@ -71,7 +72,7 @@ func TestExecutionLoopToolsInjectsMCPWhenConfigured(t *testing.T) {
 }
 
 func TestExecutionLoopToolsSkipsMCPWhenNil(t *testing.T) {
-	tools := ExecutionLoopTools(nil, nil, nil, nil, MCPDeps{})
+	tools := ExecutionLoopTools(nil, nil, nil, nil, MCPDeps{}, nfworkspace.Deps{}, nil)
 	for _, tool := range tools {
 		if tool.Schema().Name == "mcp_list_servers" {
 			t.Fatal("did not expect MCP tools when provider/servers are nil")

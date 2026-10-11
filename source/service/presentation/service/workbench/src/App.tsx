@@ -16,6 +16,7 @@ import { AppOrganizationMembersPage } from "@/app/AppOrganizationMembersPage";
 import { AppOrganizationsPage } from "@/app/AppOrganizationsPage";
 import { AppOrgRolesPage } from "@/app/AppOrgRolesPage";
 import { AppMcpServersPage } from "@/app/AppMcpServersPage";
+import { AppNaokifileLabPage } from "@/app/AppNaokifileLabPage";
 import { AppProjectDetailPage } from "@/app/AppProjectDetailPage";
 import { AppProjectMembersPage } from "@/app/AppProjectMembersPage";
 import { AppProjectRolesPage } from "@/app/AppProjectRolesPage";
@@ -58,6 +59,10 @@ export default function App() {
             <Route path="organizations/:orgId/members" element={<AppOrganizationMembersPage />} />
             <Route path="projects" element={<AppProjectsPage />} />
             <Route path="projects/:projectId" element={<AppProjectDetailPage />} />
+            <Route
+              path="projects/:projectId/repositories/:repositoryId/naokifile"
+              element={<AppNaokifileLabPage />}
+            />
             <Route path="agents" element={<AppAgentsPage />} />
             <Route path="agents/:agentId" element={<AppAgentDetailPage />} />
             <Route path="chat" element={<AppChatPage />} />

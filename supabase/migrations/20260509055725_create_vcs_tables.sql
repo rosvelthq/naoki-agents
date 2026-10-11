@@ -204,3 +204,62 @@ CREATE INDEX vcs_templates_stacks_gin_idx
 ON vcs_templates USING gin ("stacks");
 
 ALTER TABLE vcs_templates ENABLE ROW LEVEL SECURITY;
+
+/**
+ * vcs_naokifile_promotions
+ */
+CREATE TABLE vcs_naokifile_promotions (
+    "id"
+        UUID PRIMARY KEY
+        DEFAULT uuidv7(),
+    "organization_id"
+        UUID NOT NULL
+        REFERENCES org_organizations (id)
+        ON DELETE CASCADE,
+    "project_id"
+        UUID NOT NULL,
+    "repository_id"
+        UUID NOT NULL
+        REFERENCES vcs_repositories (id)
+        ON DELETE CASCADE,
+    "revision_id"
+        UUID NOT NULL,
+    "document_hash"
+        TEXT NOT NULL,
+    "base_branch"
+        TEXT NOT NULL,
+    "base_commit_sha"
+        TEXT NOT NULL,
+    "head_branch"
+        TEXT NOT NULL,
+    "commit_sha"
+        TEXT NULL,
+    "provider"
+        TEXT NOT NULL,
+    "pull_request_number"
+        BIGINT NULL,
+    "pull_request_url"
+        TEXT NULL,
+    "state"
+        TEXT NOT NULL
+        CHECK ("state" IN ('REQUESTED', 'PUSHED', 'OPEN', 'FAILED', 'SUPERSEDED')),
+    "requested_by_account_id"
+        UUID NOT NULL
+        REFERENCES idn_accounts (id)
+        ON DELETE RESTRICT,
+    "error_code"
+        TEXT NULL,
+    "created_at"
+        TIMESTAMPTZ NOT NULL
+        DEFAULT now(),
+    "updated_at"
+        TIMESTAMPTZ NOT NULL
+        DEFAULT now(),
+
+    FOREIGN KEY ("organization_id", "project_id")
+        REFERENCES prj_projects ("organization_id", "id")
+        ON DELETE CASCADE,
+    UNIQUE ("organization_id", "project_id", "repository_id", "revision_id")
+);
+
+ALTER TABLE vcs_naokifile_promotions ENABLE ROW LEVEL SECURITY;

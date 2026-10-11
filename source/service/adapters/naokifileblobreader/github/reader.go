@@ -8,6 +8,8 @@ package github
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -31,7 +33,7 @@ func NewReader(registry output.VCSProviderRegistry) *Reader {
 	return &Reader{registry: registry}
 }
 
-func (r *Reader) Get(ctx context.Context, repo vcs.Repository) ([]byte, error) {
+func (r *Reader) Get(ctx context.Context, repo vcs.Repository) (*output.NaokifileBlob, error) {
 	// Local/dev: skip the GitHub content API and fall through to the
 	// virtual_naokifiles draft in resolve_for_repo (no App token needed).
 	switch strings.TrimSpace(strings.ToLower(os.Getenv("INTERNAL__DEV__SKIP_REPO_BLOB"))) {
@@ -49,14 +51,30 @@ func (r *Reader) Get(ctx context.Context, repo vcs.Repository) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("acquire provider: %w", err)
 	}
-	body, err := provider.GetFileContent(ctx, owner, name, repo.DefaultBranch, naokifilePath)
+	branch := strings.TrimSpace(repo.DefaultBranch)
+	if branch == "" {
+		branch, err = provider.GetDefaultBranch(ctx, owner, name)
+		if err != nil {
+			return nil, fmt.Errorf("resolve default branch: %w", err)
+		}
+	}
+	body, err := provider.GetFileContent(ctx, owner, name, branch, naokifilePath)
 	if errors.Is(err, output.ErrFileNotFound) {
 		return nil, output.ErrNaokifileBlobNotFound
 	}
 	if err != nil {
 		return nil, fmt.Errorf("read NAOKIFILE: %w", err)
 	}
-	return body, nil
+	sum := sha256.Sum256(body)
+	out := &output.NaokifileBlob{
+		Content:     body,
+		Branch:      branch,
+		ContentHash: hex.EncodeToString(sum[:]),
+	}
+	if tip, cerr := provider.GetLatestCommit(ctx, owner, name, branch); cerr == nil && tip != nil {
+		out.CommitSHA = tip.SHA
+	}
+	return out, nil
 }
 
 func splitFullName(full string) (owner, repo string, err error) {

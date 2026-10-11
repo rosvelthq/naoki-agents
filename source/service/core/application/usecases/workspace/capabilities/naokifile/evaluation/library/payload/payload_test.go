@@ -33,6 +33,29 @@ func TestDecodePayload_roundTrip(t *testing.T) {
 	}
 }
 
+func TestDecodePayload_optionalFields(t *testing.T) {
+	raw := []byte(`{
+		"repository_id":"repo-1",
+		"organization_id":"org-1",
+		"project_id":"proj-1",
+		"revision_id":"rev-1",
+		"evaluation_id":"eval-1",
+		"operation":"BUILD",
+		"document_hash":"abc",
+		"base_commit_sha":"sha",
+		"config_hash":"cfg"
+	}`)
+	p, err := payload.DecodePayload(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.RepositoryID != "repo-1" || p.OrganizationID != "org-1" || p.ProjectID != "proj-1" ||
+		p.RevisionID != "rev-1" || p.EvaluationID != "eval-1" || p.Operation != "BUILD" ||
+		p.DocumentHash != "abc" || p.BaseCommitSHA != "sha" || p.ConfigHash != "cfg" {
+		t.Fatalf("got %+v", p)
+	}
+}
+
 func TestDecodePayload_invalidJSON(t *testing.T) {
 	if _, err := payload.DecodePayload([]byte("not-json")); err == nil {
 		t.Fatal("expected error")

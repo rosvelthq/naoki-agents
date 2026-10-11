@@ -212,7 +212,10 @@ type scopedNaokifileEvalWorker struct {
 func (w *scopedNaokifileEvalWorker) Kind() job.Kind { return job.KindNaokifileEvaluation }
 
 func (w *scopedNaokifileEvalWorker) naokifileEvalHandler(scope *di.Scope) *naokifileevalworker.Handler {
-	return naokifileevalworker.New(di.MustGet[*naokifileeval.UseCase](scope))
+	return naokifileevalworker.New(
+		di.MustGet[*naokifileeval.UseCase](scope),
+		di.MustGet[output.NaokifileEvaluationRepository](scope),
+	)
 }
 
 func (w *scopedNaokifileEvalWorker) IsHandleable(ctx context.Context, j job.Job) (interfaces.WorkerReadyResult, error) {

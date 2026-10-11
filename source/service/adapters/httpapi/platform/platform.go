@@ -12,6 +12,7 @@ import (
 	integrationspkg "naokiagents/service/adapters/httpapi/platform/handlers/integrations"
 	orgspkg "naokiagents/service/adapters/httpapi/platform/handlers/organizations"
 	projectmemberspkg "naokiagents/service/adapters/httpapi/platform/handlers/projectmembers"
+	naokifilespkg "naokiagents/service/adapters/httpapi/platform/handlers/naokifiles"
 	projectruntimepkg "naokiagents/service/adapters/httpapi/platform/handlers/projectruntime"
 	projectspkg "naokiagents/service/adapters/httpapi/platform/handlers/projects"
 	repositoriespkg "naokiagents/service/adapters/httpapi/platform/handlers/repositories"
@@ -52,6 +53,7 @@ type OrganizationsHandler = orgspkg.Handler
 type ProjectMembersHandler = projectmemberspkg.Handler
 type ProjectsHandler = projectspkg.Handler
 type ProjectRuntimeHandler = projectruntimepkg.Handler
+type NaokifilesHandler = naokifilespkg.Handler
 type RolesHandler = rolespkg.Handler
 type TicketsHandler = ticketspkg.Handler
 type EnvironmentsHandler = environmentspkg.Handler
@@ -77,6 +79,10 @@ func NewAgenticHandler() *AgenticHandler {
 
 func NewProjectRuntimeHandler() *ProjectRuntimeHandler {
 	return projectruntimepkg.NewHandler()
+}
+
+func NewNaokifilesHandler() *NaokifilesHandler {
+	return naokifilespkg.NewHandler()
 }
 
 func NewAuthHandler(

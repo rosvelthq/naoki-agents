@@ -38,6 +38,7 @@ type UseCase struct {
 	ticketMove     ticketmove.TicketMoveService
 	promptResolver promptresolver.Service
 	deps           dependencyanalyzer.Service
+	naokifilePipeline interfaces.NaokifilePipelineService
 	mcpProvider    output.MCPProvider
 	mcpServers     interfaces.MCPServersService
 	log            output.Logger
@@ -103,6 +104,11 @@ func (u *UseCase) WithLogger(l output.Logger) *UseCase {
 	if l != nil {
 		u.log = l
 	}
+	return u
+}
+
+func (u *UseCase) WithNaokifilePipeline(p interfaces.NaokifilePipelineService) *UseCase {
+	u.naokifilePipeline = p
 	return u
 }
 

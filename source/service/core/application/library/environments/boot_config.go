@@ -35,9 +35,19 @@ func BootConfig(environmentID string, ws proclib.WorkspaceEnv, serviceKey string
 		env[k] = v
 	}
 
+	// Prefer the evaluated OCI image digest; fall back to the NAOKIFILE base image
+	// for zero-config development boots that never baked an image (ws.Build == nil).
+	image := strings.TrimSpace(ws.Naoki.Image.Base)
+	if ws.Build != nil && strings.TrimSpace(ws.Build.Digest) != "" {
+		image = ws.Build.Digest
+	}
+	if image == "" {
+		return output.EnvironmentConfig{}, fmt.Errorf("boot config: no image digest and no IMAGE.BASE for %s/%s", ws.Owner, ws.Name)
+	}
+
 	rtLim := ws.Naoki.MergedWorkflowsEnvironment().ResolvedLimits()
 	cfg := output.EnvironmentConfig{
-		Image: ws.Build.Digest,
+		Image: image,
 		Command: []string{"/bin/sh", "-c", keepAliveUntilSupervisor()},
 		Mounts: []output.Mount{{
 			Path:      agentlooptools.WorkspacePath,

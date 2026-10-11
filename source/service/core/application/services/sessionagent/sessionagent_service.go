@@ -29,6 +29,8 @@ type service struct {
 	provider          output.EnvironmentsProvider
 	llm               output.LLMClient
 	loop              agentloopsvc.AgentLoop
+	naokifilePars     output.NaokifileParser
+	naokifilePipeline interfaces.NaokifilePipelineService
 	envTTL            time.Duration
 	bootWait          time.Duration
 	environmentDomain string
@@ -48,6 +50,8 @@ type Deps struct {
 	Provider          output.EnvironmentsProvider
 	LLM               output.LLMClient
 	Loop              agentloopsvc.AgentLoop
+	NaokifileParser   output.NaokifileParser
+	NaokifilePipeline interfaces.NaokifilePipelineService
 	EnvTTL            time.Duration
 	BootWait          time.Duration
 	EnvironmentDomain string
@@ -79,6 +83,8 @@ func NewService(d Deps) interfaces.SessionAgentService {
 		provider:          d.Provider,
 		llm:               d.LLM,
 		loop:              d.Loop,
+		naokifilePars:     d.NaokifileParser,
+		naokifilePipeline: d.NaokifilePipeline,
 		envTTL:            d.EnvTTL,
 		bootWait:          d.BootWait,
 		environmentDomain: d.EnvironmentDomain,
@@ -139,7 +145,7 @@ func (s *service) RunTurn(ctx context.Context, req interfaces.SessionAgentTurnRe
 	}
 
 	result, err := s.loop.Run(ctx, agentloopsvc.RunInput{
-		Conversation: agentloopsvc.Conversation(req.History),
+		Conversation: withSystemSkills(req.History, tools, req.ProjectID),
 		Tools:        tools,
 		LLMClient:    llm,
 		Options:      agentloopsvc.RunOptions{Model: req.Model},

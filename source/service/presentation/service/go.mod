@@ -36,7 +36,12 @@ require (
 	naokiagents/service/adapters/repositories/invitetokenrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/mcpconnectionstore/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/mcpserverrepository/postgresql v0.0.0
+	naokiagents/service/adapters/repositories/naokifileevaluationrepository/postgresql v0.0.0
+	naokiagents/service/adapters/repositories/naokifileheadrepository/postgresql v0.0.0
+	naokiagents/service/adapters/repositories/naokifilepromotionrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/naokifilerepository/postgresql v0.0.0
+	naokiagents/service/adapters/repositories/naokifilerevisionrepository/postgresql v0.0.0
+	naokiagents/service/adapters/repositories/naokifilethreadrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/objectrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/organizationrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/orgrolerepository/postgresql v0.0.0
@@ -167,7 +172,12 @@ replace (
 	naokiagents/service/adapters/repositories/invitetokenrepository/postgresql => ../../adapters/repositories/invitetokenrepository/postgresql
 	naokiagents/service/adapters/repositories/mcpconnectionstore/postgresql => ../../adapters/repositories/mcpconnectionstore/postgresql
 	naokiagents/service/adapters/repositories/mcpserverrepository/postgresql => ../../adapters/repositories/mcpserverrepository/postgresql
+	naokiagents/service/adapters/repositories/naokifileevaluationrepository/postgresql => ../../adapters/repositories/naokifileevaluationrepository/postgresql
+	naokiagents/service/adapters/repositories/naokifileheadrepository/postgresql => ../../adapters/repositories/naokifileheadrepository/postgresql
+	naokiagents/service/adapters/repositories/naokifilepromotionrepository/postgresql => ../../adapters/repositories/naokifilepromotionrepository/postgresql
 	naokiagents/service/adapters/repositories/naokifilerepository/postgresql => ../../adapters/repositories/naokifilerepository/postgresql
+	naokiagents/service/adapters/repositories/naokifilerevisionrepository/postgresql => ../../adapters/repositories/naokifilerevisionrepository/postgresql
+	naokiagents/service/adapters/repositories/naokifilethreadrepository/postgresql => ../../adapters/repositories/naokifilethreadrepository/postgresql
 	naokiagents/service/adapters/repositories/objectrepository/postgresql => ../../adapters/repositories/objectrepository/postgresql
 	naokiagents/service/adapters/repositories/organizationrepository/postgresql => ../../adapters/repositories/organizationrepository/postgresql
 	naokiagents/service/adapters/repositories/orgrolerepository/postgresql => ../../adapters/repositories/orgrolerepository/postgresql

@@ -11,6 +11,7 @@ import (
 	ticketloop "naokiagents/service/core/application/library/agentloop/ticketloop"
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
 	"naokiagents/service/core/application/library/ensurepr"
+	"naokiagents/service/core/application/library/naokifile/completiongate"
 	evalappend "naokiagents/service/core/application/library/ticketeventappend/evaluated"
 	agentlooptools "naokiagents/service/core/application/library/tools"
 	"naokiagents/service/core/application/library/tools/namespaces/naoki"
@@ -102,11 +103,34 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if resolved.Ticket.AssignedAgentID != nil {
 		agentID = *resolved.Ticket.AssignedAgentID
 	}
+	jobScope := proclib.JobScopeFromTracker(tracker, cmd.TicketID)
+	naokiHost := naoki.NewHost(jobScope, proclib.NaokiRepos(u.tickets, u.trackers, u.events, u.projects, u.log))
+
+	// The NAOKIFILE tools record what they proved here; the done gate reads it.
+	// One ledger per run, so evidence cannot leak between executions.
+	naokifileLedger := completiongate.NewLedger()
+	tools := proclib.ExecutionLoopTools(host, naokiHost, u.webSearch, u.webFetch, proclib.MCPDeps{
+		Provider:  u.mcpProvider,
+		Servers:   u.mcpServers,
+		OrgID:     tracker.OrganizationID,
+		ProjectID: tracker.ProjectID,
+	}, proclib.NaokifileToolDeps(resolved, sessions, u.naokifilePars, u.naokifilePipeline, naokifileLedger),
+		proclib.NaokifileCompletionGate(sessions, naokifileLedger, u.log))
+
+	// Tools are built before the prompt because system skills attach off what is
+	// actually mounted: resolving the prompt first would describe a tool surface
+	// the agent may not have.
+	toolNames := make([]string, 0, len(tools))
+	for _, t := range tools {
+		toolNames = append(toolNames, t.Schema().Name)
+	}
+
 	system, err := u.promptResolver.ResolveSystem(ctx, promptresolver.Input{
 		AgentID:           agentID,
 		ProjectID:         tracker.ProjectID,
 		RepoLinkIDs:       linkIDs,
 		JobKind:           string(job.KindExecution),
+		ToolNames:         toolNames,
 		Ticket:            resolved.Ticket,
 		EvaluationSummary: summary,
 		Workspaces:        catalog,
@@ -117,18 +141,11 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 			ticketexecution.StoppedReasonProviderError, fmt.Sprintf("resolve system prompt: %v", err), out), nil
 	}
 	loopEvents := ticketloop.BroadcastRunEvents(u.broadcast, u.workerActivity, []string{cmd.TicketID}, cmd.JobID, string(job.KindExecution))
-	jobScope := proclib.JobScopeFromTracker(tracker, cmd.TicketID)
-	naokiHost := naoki.NewHost(jobScope, proclib.NaokiRepos(u.tickets, u.trackers, u.events, u.projects, u.log))
 	loopRes, err := u.loop.Run(ctx, agentloopsvc.RunInput{
 		Conversation: agentloopsvc.Conversation{
 			{Role: output.LLMRoleSystem, Content: system + "\n\n" + proclib.NaokiToolsPromptSection},
 		},
-		Tools: proclib.ExecutionLoopTools(host, naokiHost, u.webSearch, u.webFetch, proclib.MCPDeps{
-			Provider:  u.mcpProvider,
-			Servers:   u.mcpServers,
-			OrgID:     tracker.OrganizationID,
-			ProjectID: tracker.ProjectID,
-		}),
+		Tools:     tools,
 		LLMClient: u.llm,
 		Events:    &loopEvents,
 	})

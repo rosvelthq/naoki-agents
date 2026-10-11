@@ -123,12 +123,31 @@ func TestExecute_BuildCacheHit(t *testing.T) {
 // fakes
 
 type fakeResolver struct {
-	resp *workspace.ResolvedFile
-	err  error
+	resp   *workspace.ResolvedFile
+	err    error
+	gotPin workspace.SourcePin
 }
 
-func (f *fakeResolver) Resolve(_ context.Context, _ string) (*workspace.ResolvedFile, error) {
+func (f *fakeResolver) ResolveWith(_ context.Context, _ string, pin workspace.SourcePin) (*workspace.ResolvedFile, error) {
+	f.gotPin = pin
 	return f.resp, f.err
+}
+
+func TestExecute_PreferDraft_PassesPin(t *testing.T) {
+	r := &fakeResolver{resp: &workspace.ResolvedFile{
+		Content: []byte("draft"), Origin: naokifile.OriginDatabase,
+	}}
+	p := &fakeParser{result: validParseResult()}
+	b := &fakeBuilder{resp: build.Response{Digest: "sha256:x", Fingerprint: "fp"}}
+	uc := NewUseCase(r, p, b, nil)
+
+	_, err := uc.Execute(context.Background(), Command{RepoID: "repo-1", PreferDraft: true})
+	if err != nil {
+		t.Fatalf("unexpected: %v", err)
+	}
+	if !r.gotPin.PreferDraft {
+		t.Fatalf("expected PreferDraft pin to reach resolver")
+	}
 }
 
 type fakeParser struct {

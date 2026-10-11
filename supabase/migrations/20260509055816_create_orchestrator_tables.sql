@@ -46,7 +46,13 @@ CREATE TABLE orc_jobs (
         TIMESTAMPTZ NOT NULL
         DEFAULT now(),
     "last_activity_at"
-        TIMESTAMPTZ NULL
+        TIMESTAMPTZ NULL,
+    "cancel_requested_at"
+        TIMESTAMPTZ NULL,
+    "cancel_requested_by"
+        UUID NULL
+        REFERENCES idn_accounts (id)
+        ON DELETE SET NULL
 );
 
 CREATE UNIQUE INDEX jobs_one_open_per_idempotency_idx

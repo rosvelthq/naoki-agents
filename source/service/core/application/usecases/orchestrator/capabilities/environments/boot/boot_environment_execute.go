@@ -45,7 +45,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, fmt.Errorf("environment %s is %s, expected BOOTING", row.ID, row.Status)
 	}
 
-	workspaces, runMode, err := u.resolveWorkspaces(ctx, row.TicketID)
+	workspaces, runMode, err := u.resolveWorkspaces(ctx, row.ID, row.TicketID)
 	if err != nil {
 		u.markError(ctx, row, err)
 		return Response{}, err
@@ -81,7 +81,7 @@ func (u *UseCase) markError(ctx context.Context, row *domainenvironment.Environm
 // A shared home is blocked until the legacy services/projects and services/workspace
 // contracts move to interfaces.*; see
 // docs/source/service/flows/orchestrator/environment-workspace-resolution.md.
-func (u *UseCase) resolveWorkspaces(ctx context.Context, ticketID string) ([]proclib.WorkspaceEnv, variable.RunMode, error) {
+func (u *UseCase) resolveWorkspaces(ctx context.Context, environmentID, ticketID string) ([]proclib.WorkspaceEnv, variable.RunMode, error) {
 	tk, err := u.tickets.GetByID(ctx, ticketID)
 	if err != nil {
 		return nil, "", fmt.Errorf("get ticket: %w", err)
@@ -119,7 +119,7 @@ func (u *UseCase) resolveWorkspaces(ctx context.Context, ticketID string) ([]pro
 
 	workspaces := make([]proclib.WorkspaceEnv, 0, len(links))
 	for _, row := range links {
-		ws, gate, err := u.resolveOne(ctx, tracker.ProjectID, row.Link, row.Repository, ticketID, valueTarget)
+		ws, gate, err := u.resolveOne(ctx, environmentID, tracker.ProjectID, row.Link, row.Repository, ticketID, valueTarget)
 		if err != nil {
 			return nil, "", err
 		}
@@ -131,7 +131,13 @@ func (u *UseCase) resolveWorkspaces(ctx context.Context, ticketID string) ([]pro
 	return workspaces, runMode, nil
 }
 
-func (u *UseCase) resolveOne(ctx context.Context, projectID string, link vcs.RepositoryLink, repo vcs.Repository, ticketID string, valueTarget variable.ValueTarget) (proclib.WorkspaceEnv, *proclib.GateFailure, error) {
+func (u *UseCase) resolveOne(ctx context.Context, environmentID, projectID string, link vcs.RepositoryLink, repo vcs.Repository, ticketID string, valueTarget variable.ValueTarget) (proclib.WorkspaceEnv, *proclib.GateFailure, error) {
+	// zeroConfig relaxes the strict preflight gates for interactive development
+	// boots so a plain repo — no evaluated OCI image, no (or broken) NAOKIFILE,
+	// missing dev secrets — still boots into a live, agent-workable environment,
+	// mirroring Cursor's cloud model. Production/pipeline targets keep every gate.
+	zeroConfig := valueTarget == variable.ValueTargetDevelopment
+
 	owner, name, err := execlib.SplitFullName(repo.FullName)
 	if err != nil {
 		return proclib.WorkspaceEnv{}, nil, fmt.Errorf("link %s: %w", link.ID, err)
@@ -159,19 +165,35 @@ func (u *UseCase) resolveOne(ctx context.Context, projectID string, link vcs.Rep
 		return ws, nil, fmt.Errorf("repo image lookup: %w", err)
 	}
 	if gate := proclib.GateMissingRepoImage(build, repo.FullName); gate != nil {
-		return ws, gate, nil
+		if !zeroConfig {
+			return ws, gate, nil
+		}
+		// Dev: no evaluated OCI image → boot on the universal base image directly
+		// (Build stays nil; BootConfig falls back to IMAGE.BASE).
+		build = nil
 	}
 	ws.Build = build
 
-	nfBytes, err := u.naokifileRes.Resolve(ctx, repo.ID)
-	if err != nil {
-		return ws, proclib.GateSetupFailed(repo.FullName, "resolve naokifile", err), nil
+	// Resolve + parse the repo's NAOKIFILE. In dev, any failure falls through to
+	// a synthesized, domain-valid NAOKIFILE so the boot never chokes on a repo
+	// that simply has not been adapted for Naoki yet.
+	parsedOK := false
+	if nfBytes, resolveErr := u.naokifileRes.Resolve(ctx, repo.ID); resolveErr != nil {
+		if !zeroConfig {
+			return ws, proclib.GateSetupFailed(repo.FullName, "resolve naokifile", resolveErr), nil
+		}
+	} else if parsed, parseErr := u.naokifilePars.Parse(ctx, nfBytes.Content); parseErr != nil {
+		if !zeroConfig {
+			return ws, proclib.GateSetupFailed(repo.FullName, "parse naokifile", parseErr), nil
+		}
+	} else {
+		ws.Naoki = parsed.Naokifile
+		parsedOK = true
 	}
-	parsed, err := u.naokifilePars.Parse(ctx, nfBytes.Content)
-	if err != nil {
-		return ws, proclib.GateSetupFailed(repo.FullName, "parse naokifile", err), nil
+	if !parsedOK {
+		hostPort := DevHostPortFor(environmentID, ws.ShortName)
+		ws.Naoki = SynthesizeZeroConfigNaokifile(ws.ShortName, hostPort, 0)
 	}
-	ws.Naoki = parsed.Naokifile
 
 	envRes, err := u.envResolver.ResolveRuntime(ctx, resolveenv.ResolveRuntimeInput{
 		ProjectID: projectID, RepositoryID: repo.ID, ValueTarget: valueTarget, TicketID: ticketID,
@@ -181,7 +203,9 @@ func (u *UseCase) resolveOne(ctx context.Context, projectID string, link vcs.Rep
 	if err != nil {
 		return ws, nil, fmt.Errorf("resolve runtime env: %w", err)
 	}
-	if gate := proclib.GateAwaitingConfiguration(envRes, repo.FullName); gate != nil {
+	if gate := proclib.GateAwaitingConfiguration(envRes, repo.FullName); gate != nil && !zeroConfig {
+		// Dev boots don't block on missing secrets — the environment comes up and
+		// the "need N keys" state is surfaced to the user instead of gating.
 		return ws, gate, nil
 	}
 	ws.Env = envRes
@@ -361,6 +385,12 @@ func (u *UseCase) bootOneService(
 
 	if err := envshared.ConfigureNextPreviewRuntime(ctx, wsEnv, wsPath, previewIn); err != nil {
 		return "", nil, fmt.Errorf("configure next preview runtime: %w", err)
+	}
+	// Set skip-worktree before the build runs so the agent's commits never sweep
+	// the env-specific preview patches (nor Next's tsconfig rewrite below) into
+	// the branch.
+	if err := envshared.IgnorePreviewManagedEdits(ctx, wsEnv, wsPath); err != nil {
+		return "", nil, fmt.Errorf("ignore preview-managed edits: %w", err)
 	}
 
 	if runMode == variable.RunModeBuildStart {

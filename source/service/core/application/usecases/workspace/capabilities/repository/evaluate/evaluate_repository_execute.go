@@ -6,14 +6,17 @@ import (
 	"fmt"
 	"time"
 
+	"naokiagents/service/core/application/library/naokifilepipeline"
 	"naokiagents/service/core/application/usecases/workspace/capabilities/images/build"
 	domainlog "naokiagents/service/core/domain/log"
 )
 
 // ErrParseNaokifile marks a NAOKIFILE parse failure from the evaluate pipeline.
-var ErrParseNaokifile = errors.New("parse naokifile")
+var ErrParseNaokifile = naokifilepipeline.ErrParse
 
-// ErrBuildImage marks an image build/verify failure from the evaluate pipeline.
+// ErrBuildImage marks an image build/verify/publish failure from evaluate.
+// Underlying phase (verify vs build vs publish) remains inspectable via errors.Is
+// on [naokifilepipeline] sentinels wrapped by the build use case.
 var ErrBuildImage = errors.New("build image")
 
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
@@ -22,13 +25,14 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 
 	lg.Log(domainlog.NewDebug("evaluate: resolve start"))
 	tRes := time.Now()
-	res, err := u.resolver.Resolve(ctx, cmd.RepoID)
+	res, err := u.resolve(ctx, cmd.RepoID, cmd.PreferDraft)
 	if err != nil {
 		lg.Log(domainlog.NewDebug("evaluate: resolve failed", domainlog.Fields("err", errStr(err), "duration_ms", msSince(tRes))))
 		return Response{}, fmt.Errorf("resolve naokifile: %w", err)
 	}
 	lg.Log(domainlog.NewDebug("evaluate: resolved",
-		domainlog.Fields("origin", string(res.Origin), "duration_ms", msSince(tRes), "duration_total_ms", msSince(t0)),
+		domainlog.Fields("origin", string(res.Origin), "prefer_draft", cmd.PreferDraft,
+			"duration_ms", msSince(tRes), "duration_total_ms", msSince(t0)),
 	))
 
 	lg.Log(domainlog.NewDebug("evaluate: parse start"))
@@ -40,10 +44,8 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}
 	lg.Log(domainlog.NewDebug("evaluate: parse ok", domainlog.Field("duration_ms", msSince(tParse))))
 
-	// build_image performs Validate before Fingerprint, so an invalid
-	// committed blob fails here with the blob's error — we do not fall
-	// back to a draft. This matches the strict-precedence rule in the
-	// step plan: once committed, the blob is the source of truth.
+	// When PreferDraft is set we intentionally evaluate the draft even if a
+	// committed blob exists. Otherwise a bad blob remains source of truth.
 	tBuild := time.Now()
 	built, err := u.builder.Execute(ctx, build.Command{
 		Naokifile: parsed.Naokifile,

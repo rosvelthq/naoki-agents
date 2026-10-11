@@ -9,11 +9,12 @@ const (
 	TypeSystem     Type = "SYSTEM"
 	TypeChat       Type = "CHAT"
 	TypeAssistant  Type = "ASSISTANT"
+	TypeNaokifile  Type = "NAOKIFILE"
 )
 
 // RequiresTicket is true when a thr_ticket_threads row is expected.
 func (t Type) RequiresTicket() bool {
-	return t != TypeAssistant
+	return t != TypeAssistant && t != TypeNaokifile
 }
 
 // AllowsReplies reports whether parent_message_id is permitted (L-MSG-02).
@@ -21,9 +22,10 @@ func (t Type) AllowsReplies() bool {
 	return t == TypeDiscussion
 }
 
-// AllowsHumanMessageCreate reports whether humans may POST via the generic messages API (D-THR-10).
+// AllowsHumanMessageCreate reports whether humans may POST prose via a messages API.
+// DISCUSSION uses the ticket generic route; NAOKIFILE uses Lab-scoped routes (D-NFL-08).
 func (t Type) AllowsHumanMessageCreate() bool {
-	return t == TypeDiscussion
+	return t == TypeDiscussion || t == TypeNaokifile
 }
 
 // AllowsHTTPCreate reports whether POST /v1/tickets/{id}/threads may create this type (D-THR-10).

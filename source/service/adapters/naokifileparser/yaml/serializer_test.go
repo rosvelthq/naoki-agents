@@ -17,6 +17,7 @@ func sampleNaokifile() naokifile.Naokifile {
 			Name:    "my/repo",
 			Base:    "node:20-alpine",
 			Workdir: "/app",
+			Ports:   []string{"8080:8080", "10001:3000"},
 			Build: naokifile.Script{
 				{Kind: naokifile.ActionRun, Run: "apk add --no-cache git"},
 				{Kind: naokifile.ActionRun, Run: "echo hello\necho world"},
@@ -27,6 +28,35 @@ func sampleNaokifile() naokifile.Naokifile {
 			naokifile.SetupScriptName: {{Kind: naokifile.ActionRun, Run: "npm install"}},
 			naokifile.RunScriptName:   {{Kind: naokifile.ActionRun, Run: "npm start"}},
 		}},
+	}
+}
+
+func TestMarshal_ImagePortsRoundTrip(t *testing.T) {
+	in := sampleNaokifile()
+	bytes, err := Parser{}.Marshal(in)
+	if err != nil {
+		t.Fatalf("Marshal: %v", err)
+	}
+	s := string(bytes)
+	for _, want := range []string{`PORTS:`, `"8080:8080"`, `"10001:3000"`} {
+		if !strings.Contains(s, want) {
+			t.Errorf("marshal missing %q\n--- output ---\n%s", want, s)
+		}
+	}
+	parsed, err := Parser{}.Parse(context.Background(), bytes)
+	if err != nil {
+		t.Fatalf("Parse: %v\n--- bytes ---\n%s", err, bytes)
+	}
+	if !reflect.DeepEqual(in.Image.Ports, parsed.Naokifile.Image.Ports) {
+		t.Errorf("PORTS lost on round-trip\nin:  %#v\nout: %#v", in.Image.Ports, parsed.Naokifile.Image.Ports)
+	}
+	// Normalize path (Parse → NormalizedBytes) must also retain PORTS.
+	again, err := Parser{}.Parse(context.Background(), parsed.NormalizedBytes)
+	if err != nil {
+		t.Fatalf("Parse(normalized): %v", err)
+	}
+	if !reflect.DeepEqual(in.Image.Ports, again.Naokifile.Image.Ports) {
+		t.Errorf("PORTS lost after normalize\nin:  %#v\nout: %#v", in.Image.Ports, again.Naokifile.Image.Ports)
 	}
 }
 

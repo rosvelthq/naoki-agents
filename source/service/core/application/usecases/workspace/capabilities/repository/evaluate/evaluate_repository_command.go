@@ -13,6 +13,11 @@ type Command struct {
 
 	RepoID string
 
+	// PreferDraft pins resolution to the database draft when one exists,
+	// even if a committed blob is present. Used after set_naokifile /
+	// commit so a bad blob cannot override a repaired draft (D-NFL-04).
+	PreferDraft bool
+
 	// Log is optional correlation logger (e.g. job_id + repository_id). Nil
 	// falls back to the use case default from [NewUseCase].
 	Log output.Logger

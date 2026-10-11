@@ -28,8 +28,8 @@ func (*stubProvider) CreateBranch(context.Context, string, string, string, strin
 	panic("unused")
 }
 func (*stubProvider) DeleteBranch(context.Context, string, string, string) error { panic("unused") }
-func (*stubProvider) GetLatestCommit(context.Context, string, string, string) (*vcs.Commit, error) {
-	panic("unused")
+func (*stubProvider) GetLatestCommit(_ context.Context, _, _, _ string) (*vcs.Commit, error) {
+	return &vcs.Commit{SHA: "abc123"}, nil
 }
 func (*stubProvider) CreatePR(context.Context, string, string, vcs.CreatePRInput) (*vcs.PullRequest, error) {
 	panic("unused")
@@ -103,8 +103,11 @@ func TestReader_Get_dotNaokiPath(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
-	if string(body) != "from-dot-naoki" {
-		t.Fatalf("got %q want from-dot-naoki", body)
+	if string(body.Content) != "from-dot-naoki" {
+		t.Fatalf("got %q want from-dot-naoki", body.Content)
+	}
+	if body.Branch != "main" || body.CommitSHA != "abc123" || body.ContentHash == "" {
+		t.Fatalf("missing source identity: %+v", body)
 	}
 }
 

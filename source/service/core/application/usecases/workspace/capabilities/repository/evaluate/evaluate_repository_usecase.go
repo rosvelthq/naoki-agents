@@ -10,7 +10,7 @@ import (
 )
 
 type resolver interface {
-	Resolve(ctx context.Context, repoID string) (*workspace.ResolvedFile, error)
+	ResolveWith(ctx context.Context, repoID string, pin workspace.SourcePin) (*workspace.ResolvedFile, error)
 }
 
 type builder interface {
@@ -31,6 +31,10 @@ func NewUseCase(r resolver, p output.NaokifileParser, b builder, log output.Logg
 		log = output.Discard
 	}
 	return &UseCase{resolver: r, parser: p, builder: b, logger: log}
+}
+
+func (u *UseCase) resolve(ctx context.Context, repoID string, preferDraft bool) (*workspace.ResolvedFile, error) {
+	return u.resolver.ResolveWith(ctx, repoID, workspace.SourcePin{PreferDraft: preferDraft})
 }
 
 func (u *UseCase) log(cmd *Command) output.Logger {

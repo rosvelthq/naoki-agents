@@ -405,6 +405,12 @@ export function AppProjectDetailPage() {
                     </span>
                   </span>
                   <span className="flex shrink-0 items-center gap-2">
+                    <Link
+                      to={`/app/projects/${encodeURIComponent(projectId)}/repositories/${encodeURIComponent(link.repository_id)}/naokifile`}
+                      className="text-sm font-medium text-primary hover:underline"
+                    >
+                      Open Lab · {link.repo_full_name}
+                    </Link>
                     {branches ? (
                       <label className="flex items-center gap-1">
                         <span className="text-xs text-ink-muted">Branch:</span>

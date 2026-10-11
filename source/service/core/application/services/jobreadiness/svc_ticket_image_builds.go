@@ -61,6 +61,17 @@ func (s *service) ForTicketImageBuilds(ctx context.Context, ticketID string, opt
 			}
 			return res, nil
 		}
+		if !repoimagebuild.SmokeSatisfiesReadiness(build.SmokeStatus, build.SmokeSkipReason) {
+			res := interfaces.WorkerReadyResult{
+				Pass:      false,
+				Reason:    fmt.Sprintf("image smoke not ready for repo %s (smoke=%s)", row.Repository.FullName, build.SmokeStatus),
+				BlockKind: interfaces.WorkerBlockMinor,
+			}
+			if opts.PendingSnooze > 0 {
+				res.SnoozeDuration = opts.PendingSnooze
+			}
+			return res, nil
+		}
 	}
 
 	return interfaces.WorkerReadyResult{Pass: true}, nil

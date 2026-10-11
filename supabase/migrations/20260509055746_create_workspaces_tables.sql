@@ -343,17 +343,190 @@ ALTER TABLE wsp_image_builds ENABLE ROW LEVEL SECURITY;
  * wsp_naokifiles
  */
 CREATE TABLE wsp_naokifiles (
+    "organization_id"
+        UUID NOT NULL
+        REFERENCES org_organizations (id)
+        ON DELETE CASCADE,
+    "project_id"
+        UUID NOT NULL,
     "repository_id"
-        UUID PRIMARY KEY
+        UUID NOT NULL
         REFERENCES vcs_repositories (id)
         ON DELETE CASCADE,
-    "content"
-        BYTEA NOT NULL,
+    "head_revision_id"
+        UUID NULL,
+    "source_kind"
+        TEXT NULL
+        CHECK ("source_kind" IN ('DRAFT', 'AI_PROPOSAL', 'TICKET_PROPOSAL', 'REPO_BLOB')),
+    "version"
+        BIGINT NOT NULL
+        DEFAULT 0,
     "updated_at"
         TIMESTAMPTZ NOT NULL
         DEFAULT now(),
     "superseded_at"
-        TIMESTAMPTZ NULL
+        TIMESTAMPTZ NULL,
+
+    PRIMARY KEY ("organization_id", "project_id", "repository_id"),
+    FOREIGN KEY ("organization_id", "project_id")
+        REFERENCES prj_projects ("organization_id", "id")
+        ON DELETE CASCADE
 );
 
 ALTER TABLE wsp_naokifiles ENABLE ROW LEVEL SECURITY;
+
+/**
+ * wsp_naokifile_revisions
+ */
+CREATE TABLE wsp_naokifile_revisions (
+    "id"
+        UUID PRIMARY KEY
+        DEFAULT uuidv7(),
+    "organization_id"
+        UUID NOT NULL
+        REFERENCES org_organizations (id)
+        ON DELETE CASCADE,
+    "project_id"
+        UUID NOT NULL,
+    "repository_id"
+        UUID NOT NULL
+        REFERENCES vcs_repositories (id)
+        ON DELETE CASCADE,
+    "source_kind"
+        TEXT NOT NULL
+        CHECK ("source_kind" IN ('DRAFT', 'AI_PROPOSAL', 'TICKET_PROPOSAL', 'REPO_BLOB')),
+    "authored_content"
+        BYTEA NOT NULL,
+    "normalized_content"
+        BYTEA NOT NULL,
+    "document_hash"
+        TEXT NOT NULL,
+    "image_fingerprint"
+        TEXT NOT NULL,
+    "parent_revision_id"
+        UUID NULL,
+    "base_branch"
+        TEXT NOT NULL,
+    "base_commit_sha"
+        TEXT NOT NULL,
+    "author_kind"
+        TEXT NOT NULL
+        CHECK ("author_kind" IN ('ACCOUNT', 'AGENT', 'TICKET', 'SYSTEM')),
+    "author_id"
+        TEXT NULL,
+    "idempotency_key"
+        UUID NOT NULL,
+    "proposal_state"
+        TEXT NOT NULL
+        CHECK ("proposal_state" IN ('NONE', 'PROPOSED', 'ACCEPTED', 'REJECTED')),
+    "decided_by_account_id"
+        UUID NULL
+        REFERENCES idn_accounts (id)
+        ON DELETE SET NULL,
+    "created_at"
+        TIMESTAMPTZ NOT NULL
+        DEFAULT now(),
+    "decided_at"
+        TIMESTAMPTZ NULL,
+
+    FOREIGN KEY ("organization_id", "project_id")
+        REFERENCES prj_projects ("organization_id", "id")
+        ON DELETE CASCADE
+);
+
+CREATE INDEX wsp_naokifile_revisions_scope_created_idx
+ON wsp_naokifile_revisions ("organization_id", "project_id", "repository_id", "created_at" DESC);
+
+CREATE UNIQUE INDEX wsp_naokifile_revisions_scope_idempotency_uidx
+ON wsp_naokifile_revisions ("organization_id", "project_id", "repository_id", "idempotency_key");
+
+ALTER TABLE wsp_naokifile_revisions ENABLE ROW LEVEL SECURITY;
+
+/**
+ * wsp_naokifile_evaluations
+ */
+CREATE TABLE wsp_naokifile_evaluations (
+    "id"
+        UUID PRIMARY KEY
+        DEFAULT uuidv7(),
+    "organization_id"
+        UUID NOT NULL
+        REFERENCES org_organizations (id)
+        ON DELETE CASCADE,
+    "project_id"
+        UUID NOT NULL,
+    "repository_id"
+        UUID NOT NULL
+        REFERENCES vcs_repositories (id)
+        ON DELETE CASCADE,
+    "revision_id"
+        UUID NOT NULL,
+    "retry_of_evaluation_id"
+        UUID NULL,
+    "operation"
+        TEXT NOT NULL
+        CHECK ("operation" IN ('BUILD', 'SMOKE', 'RUN', 'BUILD_SERVE', 'AUTOMATIC')),
+    "state"
+        TEXT NOT NULL
+        CHECK ("state" IN ('QUEUED', 'RUNNING', 'CANCEL_REQUESTED', 'AWAITING_APPROVAL', 'AWAITING_CONFIGURATION', 'READY', 'FAILED', 'UNWORKABLE', 'CANCELLED', 'STALE')),
+    "phase"
+        TEXT NULL
+        CHECK ("phase" IS NULL OR "phase" IN ('RESOLVING', 'VALIDATING', 'BUILDING', 'VERIFYING', 'PUBLISHING', 'PREPARING_RUNTIME', 'SETUP', 'SMOKING', 'RUNNING_WORKFLOW', 'SERVING', 'FINALIZING')),
+    "sequence"
+        BIGINT NOT NULL
+        DEFAULT 0,
+    "idempotency_key"
+        UUID NOT NULL,
+    "document_hash"
+        TEXT NOT NULL,
+    "image_fingerprint"
+        TEXT NOT NULL,
+    "base_commit_sha"
+        TEXT NOT NULL,
+    "config_hash"
+        TEXT NOT NULL,
+    "job_id"
+        UUID NULL,
+    "image_build_id"
+        UUID NULL,
+    "environment_id"
+        UUID NULL,
+    "error_code"
+        TEXT NULL,
+    "error_summary"
+        TEXT NULL,
+    "log_tail"
+        TEXT NULL,
+    "requested_by_account_id"
+        UUID NULL
+        REFERENCES idn_accounts (id)
+        ON DELETE SET NULL,
+    "created_at"
+        TIMESTAMPTZ NOT NULL
+        DEFAULT now(),
+    "started_at"
+        TIMESTAMPTZ NULL,
+    "finished_at"
+        TIMESTAMPTZ NULL,
+    "cancelled_at"
+        TIMESTAMPTZ NULL,
+
+    FOREIGN KEY ("organization_id", "project_id")
+        REFERENCES prj_projects ("organization_id", "id")
+        ON DELETE CASCADE
+);
+
+CREATE INDEX wsp_naokifile_evaluations_scope_created_idx
+ON wsp_naokifile_evaluations ("organization_id", "project_id", "repository_id", "created_at" DESC);
+
+CREATE INDEX wsp_naokifile_evaluations_job_idx
+ON wsp_naokifile_evaluations ("job_id");
+
+CREATE UNIQUE INDEX wsp_naokifile_evaluations_scope_idempotency_uidx
+ON wsp_naokifile_evaluations ("organization_id", "project_id", "repository_id", "idempotency_key");
+
+CREATE UNIQUE INDEX wsp_naokifile_evaluations_one_active_scope_uidx
+ON wsp_naokifile_evaluations ("organization_id", "project_id", "repository_id")
+WHERE "state" IN ('QUEUED', 'RUNNING', 'CANCEL_REQUESTED', 'AWAITING_APPROVAL', 'AWAITING_CONFIGURATION');
+
+ALTER TABLE wsp_naokifile_evaluations ENABLE ROW LEVEL SECURITY;

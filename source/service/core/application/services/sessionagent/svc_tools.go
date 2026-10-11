@@ -23,6 +23,7 @@ import (
 	gitdiff "naokiagents/service/core/application/library/tools/namespaces/git/gitdiff"
 	gitlog "naokiagents/service/core/application/library/tools/namespaces/git/gitlog"
 	gitstatus "naokiagents/service/core/application/library/tools/namespaces/git/gitstatus"
+	nfworkspace "naokiagents/service/core/application/library/tools/namespaces/naokifile/workspace"
 	shellprocesslist "naokiagents/service/core/application/library/tools/namespaces/shell/processlist"
 	shellprocesslogs "naokiagents/service/core/application/library/tools/namespaces/shell/processlogs"
 	shellprocessstart "naokiagents/service/core/application/library/tools/namespaces/shell/processstart"
@@ -52,8 +53,58 @@ func (s *service) tools(_ context.Context, req toolsRequest) ([]agentloopsvc.Too
 	if s.envs != nil && s.provider != nil {
 		host := agentlooptools.NewHost(sessionworkspace.NewGroup(req.Ticket.ID, s.envs, s.provider))
 		tools = append(tools, sessionWorkspaceToolset(host)...)
+		// A session can edit the repository, so it can break the NAOKIFILE — and
+		// can be asked to change the runtime, which lives nowhere else. It gets
+		// the same NAOKIFILE surface as an execution job.
+		tools = append(tools, nfworkspace.Tools(host, s.naokifileDeps(req))...)
 	}
 	return tools, nil
+}
+
+// naokifileDeps resolves a workspace name to the repository it was provisioned
+// from. The lookup is deferred because a session provisions its environment
+// mid-turn: at the time these tools are built there is usually nothing to map.
+func (s *service) naokifileDeps(req toolsRequest) nfworkspace.Deps {
+	return nfworkspace.Deps{
+		Parser:   s.naokifilePars,
+		Pipeline: s.naokifilePipeline,
+		Scope: func(ctx context.Context, workspace string) (interfaces.NaokifileScope, bool) {
+			if workspace == "" || s.links == nil {
+				return interfaces.NaokifileScope{}, false
+			}
+			projectID := req.ProjectID
+			orgID := req.OrgID
+			if req.Ticket != nil {
+				if orgID == "" {
+					orgID = req.Ticket.OrganizationID
+				}
+				if projectID == "" && s.trackers != nil {
+					if tr, err := s.trackers.GetByID(ctx, req.Ticket.TicketTrackerID); err == nil && tr != nil {
+						projectID, orgID = tr.ProjectID, tr.OrganizationID
+					}
+				}
+			}
+			if projectID == "" {
+				return interfaces.NaokifileScope{}, false
+			}
+			rows, err := s.links.ListByProjectWithRepo(ctx, projectID)
+			if err != nil || len(rows) == 0 {
+				return interfaces.NaokifileScope{}, false
+			}
+			// naoki_enable_workspace provisions from the first link, and the
+			// container is named after that repository.
+			for _, row := range rows {
+				if strings.Contains(workspace, row.Repository.ID) {
+					return interfaces.NaokifileScope{
+						OrganizationID: orgID, ProjectID: projectID, RepositoryID: row.Repository.ID,
+					}, true
+				}
+			}
+			return interfaces.NaokifileScope{
+				OrganizationID: orgID, ProjectID: projectID, RepositoryID: rows[0].Repository.ID,
+			}, true
+		},
+	}
 }
 
 func sessionWorkspaceToolset(host *agentlooptools.Host) []agentloopsvc.Tool {

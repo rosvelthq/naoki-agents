@@ -266,7 +266,7 @@ func newTestMux(t *testing.T) http.Handler {
 	integrationsH.WithUserOAuth(newTestUserOAuthDeps())
 
 	mux := http.NewServeMux()
-	platform.RegisterRoutes(mux, app.Container(), fakeOrgRepo{}, nil, authH, platform.AuthRoutes{}, projectsH, nil, ticketsH, nil, nil, integrationsH, nil, orgsH, prjMembersH, rolesH, nil, nil, nil, nil, nil, nil,
+	platform.RegisterRoutes(mux, app.Container(), fakeOrgRepo{}, nil, authH, platform.AuthRoutes{}, projectsH, nil, nil, ticketsH, nil, nil, integrationsH, nil, orgsH, prjMembersH, rolesH, nil, nil, nil, nil, nil, nil,
 		middleware.Auth(authProvider),
 		noopPerm, noopPerm,
 	)
@@ -526,7 +526,7 @@ func newTestMuxWithChat(t *testing.T) http.Handler {
 	chatH := platform.NewChatHandler()
 
 	mux := http.NewServeMux()
-	platform.RegisterRoutes(mux, app.Container(), fakeOrgRepo{}, nil, authH, platform.AuthRoutes{}, projectsH, nil, ticketsH, nil, nil, nil, nil, orgsH, prjMembersH, rolesH, nil, chatH, nil, nil, nil, nil,
+	platform.RegisterRoutes(mux, app.Container(), fakeOrgRepo{}, nil, authH, platform.AuthRoutes{}, projectsH, nil, nil, ticketsH, nil, nil, nil, nil, orgsH, prjMembersH, rolesH, nil, chatH, nil, nil, nil, nil,
 		middleware.Auth(authProvider),
 		noopPerm, noopPerm,
 	)
@@ -618,7 +618,7 @@ func newTestMuxWithRepositories(t *testing.T) http.Handler {
 	repositoriesH := platform.NewRepositoriesHandler(&testutil.MockTemplateRepository{}, false)
 
 	mux := http.NewServeMux()
-	platform.RegisterRoutes(mux, app.Container(), fakeOrgRepo{}, nil, authH, platform.AuthRoutes{}, projectsH, nil, ticketsH, nil, nil, nil, repositoriesH, orgsH, prjMembersH, rolesH, nil, nil, nil, nil, nil, nil,
+	platform.RegisterRoutes(mux, app.Container(), fakeOrgRepo{}, nil, authH, platform.AuthRoutes{}, projectsH, nil, nil, ticketsH, nil, nil, nil, repositoriesH, orgsH, prjMembersH, rolesH, nil, nil, nil, nil, nil, nil,
 		middleware.Auth(authProvider),
 		noopPerm, noopPerm,
 	)

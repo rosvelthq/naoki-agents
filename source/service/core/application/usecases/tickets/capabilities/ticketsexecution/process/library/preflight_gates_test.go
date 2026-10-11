@@ -11,9 +11,30 @@ func TestGateMissingRepoImage(t *testing.T) {
 	if GateMissingRepoImage(nil, "acme/r") == nil {
 		t.Fatal("expected gate")
 	}
-	build := &repoimagebuild.Build{Status: repoimagebuild.StatusSucceeded, Digest: "sha256:x"}
+	build := &repoimagebuild.Build{
+		Status:      repoimagebuild.StatusSucceeded,
+		Digest:      "sha256:x",
+		SmokeStatus: repoimagebuild.SmokeStatusPassed,
+	}
 	if GateMissingRepoImage(build, "acme/r") != nil {
 		t.Fatal("unexpected gate")
+	}
+	build.SmokeStatus = repoimagebuild.SmokeStatusFailed
+	if GateMissingRepoImage(build, "acme/r") == nil {
+		t.Fatal("expected gate for failed smoke")
+	}
+	build.SmokeStatus = ""
+	if GateMissingRepoImage(build, "acme/r") == nil {
+		t.Fatal("expected gate for empty smoke")
+	}
+	build.SmokeStatus = repoimagebuild.SmokeStatusSkipped
+	build.SmokeSkipReason = repoimagebuild.SkipReasonNoWorkflowScripts
+	if GateMissingRepoImage(build, "acme/r") != nil {
+		t.Fatal("unexpected gate for skipped-no-scripts")
+	}
+	build.SmokeSkipReason = repoimagebuild.SkipReasonAwaitingConfiguration
+	if GateMissingRepoImage(build, "acme/r") == nil {
+		t.Fatal("expected gate for awaiting_configuration skip")
 	}
 }
 

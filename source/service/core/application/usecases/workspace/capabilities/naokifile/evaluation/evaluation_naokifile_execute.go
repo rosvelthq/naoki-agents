@@ -47,9 +47,13 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		))
 		return Response{Status: job.LogStatusSucceeded, Note: note}, nil
 	}
+	// The smoke output of the fast-path failure is the most concrete evidence
+	// this job will produce; the agent loop that follows reports notes only.
+	// Carry it so a terminal FAILED can show why instead of just failing.
+	smokeTail := smokeLogTail(err)
 	if err != nil {
 		if errors.Is(err, finalize.ErrAwaitingConfiguration) {
-			return Response{Status: job.LogStatusFailed, Note: err.Error()}, nil
+			return Response{Status: job.LogStatusFailed, Note: err.Error(), LogTail: smokeTail}, nil
 		}
 		if errors.Is(err, output.ErrRuntimeUnavailable) || errors.Is(err, output.ErrInfrastructure) {
 			return Response{}, err
@@ -62,7 +66,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		))
 	}
 
-	return u.runAgentLoop(ctx, pipe, p, cmd.JobID, msSince(tFast))
+	return u.runAgentLoop(ctx, pipe, p, cmd.JobID, msSince(tFast), smokeTail)
 }
 
 func (u *UseCase) runAgentLoop(
@@ -71,6 +75,7 @@ func (u *UseCase) runAgentLoop(
 	p evalpayload.Payload,
 	jobID string,
 	fastPathMs int64,
+	smokeTail string,
 ) (Response, error) {
 	pipe.Log(domainlog.NewInfo("naokifile_eval: entering agent loop",
 		domainlog.Field("fast_path_ms", fastPathMs),
@@ -81,13 +86,13 @@ func (u *UseCase) runAgentLoop(
 	})
 	if agentErr != nil {
 		if errors.Is(agentErr, finalize.ErrAwaitingConfiguration) {
-			return Response{Status: job.LogStatusFailed, Note: agentErr.Error()}, nil
+			return Response{Status: job.LogStatusFailed, Note: agentErr.Error(), LogTail: agentSmokeTail(agentErr, smokeTail)}, nil
 		}
 		if naokifileagent.IsUnworkable(agentErr) {
 			pipe.Log(domainlog.NewWarn("naokifile_eval: repository inaccessible; marking job unworkable",
 				domainlog.Fields("err", agentErr, "duration_ms", msSince(tAgent)),
 			))
-			return Response{Status: job.LogStatusUnworkable, Note: agentErr.Error()}, nil
+			return Response{Status: job.LogStatusUnworkable, Note: agentErr.Error(), LogTail: agentSmokeTail(agentErr, smokeTail)}, nil
 		}
 		pipe.Log(domainlog.NewWarn("naokifile_eval: agent loop failed",
 			domainlog.Fields("err", agentErr, "duration_ms", msSince(tAgent)),
@@ -107,7 +112,26 @@ func (u *UseCase) runAgentLoop(
 	pipe.Log(domainlog.NewWarn("naokifile_eval: agent loop budget exhausted",
 		domainlog.Fields("duration_ms", msSince(tAgent), "note", failNote),
 	))
-	return Response{Status: job.LogStatusFailed, Note: failNote}, nil
+	return Response{Status: job.LogStatusFailed, Note: failNote, LogTail: smokeTail}, nil
+}
+
+// smokeLogTail extracts the redacted smoke output from a tool-class smoke
+// failure. Any other error carries no logs worth showing.
+func smokeLogTail(err error) string {
+	var smoke *finalize.ErrSmokeToolFailure
+	if errors.As(err, &smoke) && smoke != nil {
+		return smoke.LogTail
+	}
+	return ""
+}
+
+// agentSmokeTail prefers a smoke failure raised inside the agent loop and falls
+// back to the one the fast path already produced.
+func agentSmokeTail(agentErr error, fallback string) string {
+	if tail := smokeLogTail(agentErr); tail != "" {
+		return tail
+	}
+	return fallback
 }
 
 func (u *UseCase) tryEvaluate(ctx context.Context, lg output.Logger, repoID string) (note string, terminal bool, err error) {

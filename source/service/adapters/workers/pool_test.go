@@ -21,12 +21,13 @@ type recordedTerminal struct {
 }
 
 type fakeQueue struct {
-	mu        sync.Mutex
-	jobs      []job.Job
-	claimErr  error // one-shot
-	completes []recordedTerminal
-	fails     []recordedTerminal
-	snoozes   []recordedTerminal
+	mu         sync.Mutex
+	jobs       []job.Job
+	running    map[string]*job.Job
+	claimErr   error // one-shot
+	completes  []recordedTerminal
+	fails      []recordedTerminal
+	snoozes    []recordedTerminal
 }
 
 // Claim honors the kind filter so per-kind goroutines only see their
@@ -35,6 +36,9 @@ type fakeQueue struct {
 func (q *fakeQueue) Claim(_ context.Context, _ string, kinds []job.Kind) (job.Job, job.JobLog, error) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	if q.running == nil {
+		q.running = map[string]*job.Job{}
+	}
 	if q.claimErr != nil {
 		err := q.claimErr
 		q.claimErr = nil
@@ -44,6 +48,8 @@ func (q *fakeQueue) Claim(_ context.Context, _ string, kinds []job.Kind) (job.Jo
 		if len(kinds) == 0 || containsKind(kinds, j.Kind) {
 			q.jobs = append(q.jobs[:i], q.jobs[i+1:]...)
 			j.Status = job.StatusRunning
+			cp := j
+			q.running[j.ID] = &cp
 			logEntry := job.JobLog{ID: "log-" + j.ID, JobID: j.ID, Status: job.LogStatusRunning, LockedBy: "worker", Attempt: j.Attempt, StartedAt: time.Now()}
 			return j, logEntry, nil
 		}
@@ -79,12 +85,27 @@ func (q *fakeQueue) Snooze(_ context.Context, id, note string, _ time.Time) erro
 	q.snoozes = append(q.snoozes, recordedTerminal{ID: id, Note: note})
 	return nil
 }
-func (q *fakeQueue) Cancel(context.Context, string) error                      { return nil }
+func (q *fakeQueue) Cancel(_ context.Context, id string) error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if j, ok := q.running[id]; ok {
+		j.Status = job.StatusFinished
+	}
+	return nil
+}
 func (q *fakeQueue) ListByTicketID(context.Context, string) ([]job.Job, error) { return nil, nil }
 func (q *fakeQueue) ListActiveByProjectID(context.Context, string) ([]job.Job, error) {
 	return nil, nil
 }
-func (q *fakeQueue) GetByID(context.Context, string) (*job.Job, error) { panic("unused") }
+func (q *fakeQueue) GetByID(_ context.Context, id string) (*job.Job, error) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if j, ok := q.running[id]; ok {
+		cp := *j
+		return &cp, nil
+	}
+	return nil, nil
+}
 func (q *fakeQueue) GetByIDs(context.Context, []string) (map[string]*job.Job, error) {
 	return map[string]*job.Job{}, nil
 }
@@ -314,6 +335,69 @@ func TestPool_CancelledJobSkipsTerminalWrite(t *testing.T) {
 	if len(q.completes) != 0 || len(q.fails) != 0 {
 		t.Errorf("cancelled job must not write terminal state: completes=%v fails=%v", q.completes, q.fails)
 	}
+}
+
+func TestPool_QueueCancelPropagatesToHandlerContext(t *testing.T) {
+	q := &fakeQueue{jobs: []job.Job{{ID: "j-block", Kind: job.KindEvaluation}}}
+	started := make(chan struct{})
+	finished := make(chan struct{})
+	bh := &blockingHandler{kind: job.KindEvaluation, started: started, finished: finished}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	p := NewPool(q, PoolConfig{
+		IdleBackoff:        time.Millisecond,
+		CancelPollInterval: 5 * time.Millisecond,
+	}, nil, nil)
+	p.Register(bh, 1)
+	p.sleep = func(context.Context, time.Duration) {}
+
+	done := make(chan struct{})
+	go func() {
+		p.Run(ctx)
+		close(done)
+	}()
+
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("handler did not start")
+	}
+	if err := q.Cancel(context.Background(), "j-block"); err != nil {
+		t.Fatalf("Cancel: %v", err)
+	}
+
+	select {
+	case <-finished:
+	case <-time.After(2 * time.Second):
+		t.Fatal("handler did not observe cancel via ctx")
+	}
+	cancel()
+	<-done
+	if !errors.Is(bh.gotErr, context.Canceled) {
+		t.Fatalf("gotErr=%v want context.Canceled", bh.gotErr)
+	}
+}
+
+type blockingHandler struct {
+	kind     job.Kind
+	started  chan struct{}
+	finished chan struct{}
+	gotErr   error
+	once     sync.Once
+}
+
+func (h *blockingHandler) Kind() job.Kind { return h.kind }
+func (h *blockingHandler) IsHandleable(context.Context, job.Job) (interfaces.WorkerReadyResult, error) {
+	return interfaces.WorkerReadyResult{Pass: true}, nil
+}
+func (h *blockingHandler) Handle(ctx context.Context, _ job.Job) (interfaces.WorkerHandlerResult, error) {
+	h.once.Do(func() { close(h.started) })
+	<-ctx.Done()
+	h.gotErr = ctx.Err()
+	close(h.finished)
+	return interfaces.WorkerHandlerResult{}, ctx.Err()
 }
 
 func TestPool_EmptyQueueBacksOff(t *testing.T) {

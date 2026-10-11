@@ -20,7 +20,8 @@ CREATE TABLE thr_threads (
             'DISCUSSION',
             'SYSTEM',
             'CHAT',
-            'ASSISTANT'
+            'ASSISTANT',
+            'NAOKIFILE'
         )),
     "title"
         TEXT NULL,
@@ -119,6 +120,38 @@ CREATE INDEX idx_thr_ticket_threads_ticket
 ON thr_ticket_threads ("organization_id", "ticket_id");
 
 ALTER TABLE thr_ticket_threads ENABLE ROW LEVEL SECURITY;
+
+-- ---------------------------------------------------------------------------
+-- thr_naokifile_threads — one NAOKIFILE thread per scoped thread
+-- ---------------------------------------------------------------------------
+CREATE TABLE thr_naokifile_threads (
+    "organization_id"
+        UUID NOT NULL,
+    "project_id"
+        UUID NOT NULL,
+    "repository_id"
+        UUID NOT NULL
+        REFERENCES vcs_repositories (id)
+        ON DELETE CASCADE,
+    "thread_id"
+        UUID NOT NULL,
+    "created_at"
+        TIMESTAMPTZ NOT NULL
+        DEFAULT now(),
+
+    PRIMARY KEY ("organization_id", "thread_id"),
+    FOREIGN KEY ("organization_id", "project_id")
+        REFERENCES prj_projects ("organization_id", "id")
+        ON DELETE CASCADE,
+    FOREIGN KEY ("organization_id", "thread_id")
+        REFERENCES thr_threads ("organization_id", "id")
+        ON DELETE CASCADE
+);
+
+CREATE INDEX idx_thr_naokifile_threads_scope
+ON thr_naokifile_threads ("organization_id", "project_id", "repository_id");
+
+ALTER TABLE thr_naokifile_threads ENABLE ROW LEVEL SECURITY;
 
 -- ---------------------------------------------------------------------------
 -- thr_thread_members (ex cht_conversation_members)

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"naokiagents/service/core/application/library/naokifilepipeline"
 	"naokiagents/service/core/application/usecases/workspace/capabilities/repository/finalize"
 )
 
@@ -89,18 +90,18 @@ func classifyCommitError(err error) Outcome {
 	}
 	phase := PhaseBuild
 	switch {
-	case strings.Contains(msg, "parse error:") || strings.Contains(msg, "parse naokifile:"):
+	case errors.Is(err, naokifilepipeline.ErrParse):
 		phase = PhaseParse
-	case strings.Contains(msg, "marshal error:"):
+	case errors.Is(err, naokifilepipeline.ErrMarshal), errors.Is(err, naokifilepipeline.ErrInvalid):
 		phase = PhaseValidate
-	case strings.Contains(msg, "naokifile: verify:"):
+	case errors.Is(err, naokifilepipeline.ErrVerify):
 		phase = PhaseVerify
-	case strings.Contains(msg, "build image:") || strings.Contains(msg, "naokifile:"):
-		phase = PhaseBuild
-	case strings.Contains(msg, "smoke"):
-		phase = PhaseSmoke
-	case strings.Contains(msg, "publish"):
+	case errors.Is(err, naokifilepipeline.ErrPublish):
 		phase = PhasePublish
+	case errors.Is(err, naokifilepipeline.ErrSmoke):
+		phase = PhaseSmoke
+	case errors.Is(err, naokifilepipeline.ErrBuild), errors.Is(err, naokifilepipeline.ErrExists):
+		phase = PhaseBuild
 	}
 	return Outcome{
 		Status:  StatusRetryableFailure,

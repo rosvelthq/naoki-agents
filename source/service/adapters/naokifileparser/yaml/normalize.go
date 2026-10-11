@@ -55,6 +55,9 @@ func imageNode(img naokifile.Image) *yaml.Node {
 	if len(img.Cmd) > 0 {
 		appendKV(m, "CMD", stringListNode(img.Cmd))
 	}
+	if len(img.Ports) > 0 {
+		appendKV(m, "PORTS", stringListNode(img.Ports))
+	}
 	if !img.Environment.IsZero() {
 		appendKV(m, "ENVIRONMENT", environmentNode(img.Environment, plainScalar))
 	}
@@ -203,7 +206,7 @@ func needsLiteral(s string) bool {
 
 func imageIsZero(i naokifile.Image) bool {
 	return i.Name == "" && i.Base == "" && i.Workdir == "" &&
-		len(i.Cmd) == 0 && i.Environment.IsZero() &&
+		len(i.Cmd) == 0 && len(i.Ports) == 0 && i.Environment.IsZero() &&
 		len(i.Build) == 0 && len(i.Verify) == 0
 }
 

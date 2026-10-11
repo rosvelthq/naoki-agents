@@ -214,7 +214,7 @@ func handleableHarness(t *testing.T) *Handler {
 			Repository: vcs.Repository{ID: "repo-1", FullName: "acme/app"},
 		}}},
 		stubImageBuilds{byRepo: map[string]*repoimagebuild.Build{
-			"repo-1": {Status: repoimagebuild.StatusSucceeded, Digest: "sha256:abc"},
+			"repo-1": {Status: repoimagebuild.StatusSucceeded, Digest: "sha256:abc", SmokeStatus: repoimagebuild.SmokeStatusPassed},
 		}},
 	))
 }
@@ -376,7 +376,7 @@ func TestIsHandleable_OpenBlockerSnoozesFiveMinutes(t *testing.T) {
 			Repository: vcs.Repository{ID: "repo-1", FullName: "acme/app"},
 		}}},
 		stubImageBuilds{byRepo: map[string]*repoimagebuild.Build{
-			"repo-1": {Status: repoimagebuild.StatusSucceeded, Digest: "sha256:abc"},
+			"repo-1": {Status: repoimagebuild.StatusSucceeded, Digest: "sha256:abc", SmokeStatus: repoimagebuild.SmokeStatusPassed},
 		}},
 	))
 	rr, err := h.IsHandleable(context.Background(), job.Job{

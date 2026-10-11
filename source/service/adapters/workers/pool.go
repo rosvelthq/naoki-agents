@@ -48,6 +48,10 @@ type PoolConfig struct {
 	// Default [workeractivitylib.DefaultFlushInterval].
 	ActivityHeartbeatInterval time.Duration
 
+	// CancelPollInterval is how often a running handler watches the queue
+	// for an external Cancel (job already FINISHED). Default 1s.
+	CancelPollInterval time.Duration
+
 	// ExecutionTotalCount is the instance-wide RUNNING cap passed to
 	// [output.ExecutionJobClaimer.ClaimExecution]. Zero disables capped claim.
 	ExecutionTotalCount int
@@ -69,6 +73,9 @@ func (c PoolConfig) withDefaults() PoolConfig {
 	}
 	if c.ActivityHeartbeatInterval <= 0 {
 		c.ActivityHeartbeatInterval = workeractivitylib.DefaultFlushInterval
+	}
+	if c.CancelPollInterval <= 0 {
+		c.CancelPollInterval = time.Second
 	}
 	return c
 }
@@ -247,7 +254,10 @@ func (p *Pool) process(ctx context.Context, workerID string, j job.Job, h interf
 	p.workerActivity.Touch(ctx, j.ID)
 	stopHeartbeat := p.startJobHeartbeat(ctx, j.ID)
 	defer stopHeartbeat()
-	result, runErr := h.Handle(ctx, j)
+
+	jobCtx, stopCancelWatch := p.watchJobCancel(ctx, j.ID)
+	defer stopCancelWatch()
+	result, runErr := h.Handle(jobCtx, j)
 
 	// Cancellation: if the handler *itself* reported cancellation we
 	// assume [output.JobQueue.Cancel] already moved the row terminal —
@@ -348,4 +358,36 @@ func (p *Pool) startJobHeartbeat(ctx context.Context, jobID string) (stop func()
 		}
 	}()
 	return func() { once.Do(func() { close(done) }) }
+}
+
+// watchJobCancel returns a child context cancelled when the job row is no
+// longer RUNNING (e.g. [output.JobQueue.Cancel] flipped it to FINISHED).
+// Handlers that respect ctx.Done() stop mid-run instead of ignoring DB cancel.
+func (p *Pool) watchJobCancel(parent context.Context, jobID string) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(parent)
+	done := make(chan struct{})
+	var once sync.Once
+	stop := func() { once.Do(func() { close(done); cancel() }) }
+	go func() {
+		ticker := time.NewTicker(p.cfg.CancelPollInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-done:
+				return
+			case <-ticker.C:
+				j, err := p.queue.GetByID(parent, jobID)
+				if err != nil || j == nil {
+					continue
+				}
+				if j.Status != job.StatusRunning {
+					cancel()
+					return
+				}
+			}
+		}
+	}()
+	return ctx, stop
 }

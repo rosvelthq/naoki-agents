@@ -16,12 +16,19 @@ func LinkDefaultBranch(branch string) string {
 	return branch
 }
 
-// GateMissingRepoImage returns a gate when no succeeded image build exists.
+// GateMissingRepoImage returns a gate when no succeeded image build exists
+// or smoke has not yet satisfied readiness.
 func GateMissingRepoImage(build *repoimagebuild.Build, repoFullName string) *GateFailure {
 	if build == nil || build.Status != repoimagebuild.StatusSucceeded || build.Digest == "" {
 		return &GateFailure{
 			Reason: ticketexecution.StoppedReasonNoRepoImage,
 			Note:   fmt.Sprintf("no succeeded repo image build for %s", repoFullName),
+		}
+	}
+	if !repoimagebuild.SmokeSatisfiesReadiness(build.SmokeStatus, build.SmokeSkipReason) {
+		return &GateFailure{
+			Reason: ticketexecution.StoppedReasonNoRepoImage,
+			Note:   fmt.Sprintf("repo image smoke not ready for %s (smoke=%s)", repoFullName, build.SmokeStatus),
 		}
 	}
 	return nil

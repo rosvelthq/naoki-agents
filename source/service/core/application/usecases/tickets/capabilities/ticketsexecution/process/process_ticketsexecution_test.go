@@ -272,7 +272,7 @@ func testWorkspaceEnv(owner, name string) proclib.WorkspaceEnv {
 		Branch:          "main",
 		Provider:        &bfProvider{},
 		InstallationRID: "inst-1",
-		Build:           &repoimagebuild.Build{Status: repoimagebuild.StatusSucceeded, Digest: "sha256:test"},
+		Build:           &repoimagebuild.Build{Status: repoimagebuild.StatusSucceeded, Digest: "sha256:test", SmokeStatus: repoimagebuild.SmokeStatusPassed},
 		Naoki:           naokifile.Naokifile{},
 		Env:             &resolveenv.ResolvedRuntime{},
 	}

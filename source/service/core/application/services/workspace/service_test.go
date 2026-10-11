@@ -23,6 +23,26 @@ func validRepo() *vcs.Repository {
 	}
 }
 
+func TestResolve_PreferDraft_PinsDraftOverBlob(t *testing.T) {
+	r := &fakeRepos{repo: validRepo()}
+	b := &fakeBlobs{content: []byte("bad-blob")}
+	v := &fakeVirtuals{vn: output.VirtualNaokifile{
+		RepoID: testRepoID, Content: []byte("good-draft"),
+	}}
+	rv := NewService(r, b, v)
+
+	resp, err := rv.ResolveWith(context.Background(), testRepoID, SourcePin{PreferDraft: true})
+	if err != nil {
+		t.Fatalf("unexpected: %v", err)
+	}
+	if string(resp.Content) != "good-draft" || resp.Origin != naokifile.OriginDatabase {
+		t.Fatalf("want pinned draft, got %q / %s", resp.Content, resp.Origin)
+	}
+	if resp.SupersededOrigin == nil || *resp.SupersededOrigin != naokifile.OriginRepoBlob {
+		t.Fatalf("want SupersededOrigin=RepoBlob, got %v", resp.SupersededOrigin)
+	}
+}
+
 func TestResolve_BlobOnly(t *testing.T) {
 	r := &fakeRepos{repo: validRepo()}
 	b := &fakeBlobs{content: []byte("COMPILER: 1.0\n")}
@@ -184,8 +204,11 @@ type fakeBlobs struct {
 	getErr  error
 }
 
-func (f *fakeBlobs) Get(_ context.Context, _ vcs.Repository) ([]byte, error) {
-	return f.content, f.getErr
+func (f *fakeBlobs) Get(_ context.Context, _ vcs.Repository) (*output.NaokifileBlob, error) {
+	if f.getErr != nil {
+		return nil, f.getErr
+	}
+	return &output.NaokifileBlob{Content: f.content, Branch: "main", ContentHash: "testhash"}, nil
 }
 
 type fakeVirtuals struct {

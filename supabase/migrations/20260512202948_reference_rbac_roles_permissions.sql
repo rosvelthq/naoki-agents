@@ -94,7 +94,12 @@ INSERT INTO prj_permissions (resource, action, description) VALUES
 ('environment', 'read', 'View and access environments'),
 ('environment', 'delete', 'Destroy environments'),
 ('mcp_server', 'read', 'List MCP servers and inspect metadata'),
-('mcp_server', 'write', 'Register, update, delete MCP servers and run inspect/OAuth');
+('mcp_server', 'write', 'Register, update, delete MCP servers and run inspect/OAuth'),
+('naokifile', 'read', 'Read NAOKIFILE heads, revisions, and evaluations'),
+('naokifile', 'write', 'Create, update, and discard NAOKIFILE drafts'),
+('naokifile', 'evaluate', 'Request and retry NAOKIFILE evaluations'),
+('naokifile', 'chat', 'Use NAOKIFILE threads'),
+('naokifile', 'promote', 'Promote an accepted NAOKIFILE revision');
 
 /**
  * prj_role_permissions
@@ -123,6 +128,10 @@ INNER JOIN prj_permissions AS perm
         OR (perm.resource = 'session' AND perm.action IN ('create', 'use'))
         OR (perm.resource = 'environment' AND perm.action IN ('create', 'read'))
         OR (perm.resource = 'mcp_server' AND perm.action = 'read')
+        OR (
+            perm.resource = 'naokifile'
+            AND perm.action IN ('read', 'write', 'evaluate', 'chat')
+        )
 WHERE member.name = 'member';
 
 INSERT INTO prj_role_permissions (role_id, permission_id)
@@ -132,6 +141,6 @@ SELECT
 FROM prj_roles AS viewer
 INNER JOIN
     prj_permissions AS perm
-    ON perm.resource IN ('project', 'tickets', 'environment', 'mcp_server')
+    ON perm.resource IN ('project', 'tickets', 'environment', 'mcp_server', 'naokifile')
     AND perm.action = 'read'
 WHERE viewer.name = 'viewer';

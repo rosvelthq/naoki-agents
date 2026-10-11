@@ -3,6 +3,7 @@ package smoke
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -225,6 +226,35 @@ func TestExecute_RuntimeTimeoutHonoredWhenWithinBounds(t *testing.T) {
 	})
 	if smk.gotInput.Timeout != 3*time.Minute {
 		t.Errorf("Timeout = %s (want 3m)", smk.gotInput.Timeout)
+	}
+}
+
+func TestExecute_RedactsSecretsBeforePersist(t *testing.T) {
+	smk := &fakeSmoker{res: output.SmokeResult{
+		ExitCode: 1, Failed: "CHECK", LogTail: "token=super-secret-value NODE_ENV=production boom",
+	}}
+	bld := &fakeBuilds{}
+	uc := NewUseCase(smk, bld, func() time.Time { return time.Unix(1, 0).UTC() })
+
+	_, err := uc.Execute(context.Background(), Command{
+		BuildID: "b-1", Digest: "sha256:abc",
+		Naokifile: validNaokifile(map[string]naokifile.Script{
+			"CHECK": {{Kind: naokifile.ActionRun, Run: "true"}},
+		}),
+		ResolvedSecrets: map[string]string{"TOKEN": "super-secret-value"},
+		ResolvedEnv:     map[string]string{"NODE_ENV": "production"},
+	})
+	if !errors.Is(err, ErrSmokeFailed) {
+		t.Fatalf("want ErrSmokeFailed, got %v", err)
+	}
+	if strings.Contains(bld.update.LogTail, "super-secret-value") {
+		t.Fatalf("secret leaked into persisted log: %q", bld.update.LogTail)
+	}
+	if strings.Contains(bld.update.LogTail, "production") {
+		t.Fatalf("env value leaked into persisted log: %q", bld.update.LogTail)
+	}
+	if !strings.Contains(bld.update.LogTail, "[redacted]") {
+		t.Fatalf("expected [redacted] markers, got %q", bld.update.LogTail)
 	}
 }
 

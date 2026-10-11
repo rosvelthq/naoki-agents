@@ -7,6 +7,14 @@ import (
 	"naokiagents/service/core/domain/vcs"
 )
 
+// NaokifileBlob is the committed NAOKIFILE plus source identity metadata.
+type NaokifileBlob struct {
+	Content     []byte
+	Branch      string
+	CommitSHA   string
+	ContentHash string // sha256 hex of Content
+}
+
 // NaokifileBlobReader fetches the NAOKIFILE checked into a repository's
 // default branch. Adapters may implement this against a clone (read from
 // disk after Clone) or against the provider's content API directly — the
@@ -17,10 +25,11 @@ import (
 //
 // Spec: .context/plan/IP-184/07-virtual-naokifile-and-per-repo-eval.md
 type NaokifileBlobReader interface {
-	// Get returns the raw bytes of the NAOKIFILE at the repo's default
-	// branch, or [ErrNaokifileBlobNotFound] when no NAOKIFILE exists in
-	// the tree. Other errors (auth, network, transport) propagate as-is.
-	Get(ctx context.Context, repo vcs.Repository) ([]byte, error)
+	// Get returns the NAOKIFILE at the repo's default branch with branch,
+	// tip commit SHA and content hash, or [ErrNaokifileBlobNotFound] when
+	// no NAOKIFILE exists in the tree. Other errors (auth, network,
+	// transport) propagate as-is.
+	Get(ctx context.Context, repo vcs.Repository) (*NaokifileBlob, error)
 }
 
 // ErrNaokifileBlobNotFound signals that the repository has no NAOKIFILE

@@ -17,7 +17,7 @@ type AuthRoutes struct {
 
 // RegisterRoutes sets up all routes on the given mux. jobsH may be nil
 // when the evaluation worker is disabled — the route is simply skipped.
-func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.OrganizationRepository, backlogH *BacklogHandler, authH *AuthHandler, authRoutes AuthRoutes, projectsH *ProjectsHandler, projectRuntimeH *ProjectRuntimeHandler, ticketsH *TicketsHandler, environmentsH *EnvironmentsHandler, webhooksH *WebhooksHandler, integrationsH *IntegrationsHandler, repositoriesH *RepositoriesHandler, orgsH *OrganizationsHandler, prjMembersH *ProjectMembersHandler, rolesH *RolesHandler, catalogH *CatalogHandler, chatH *ChatHandler, sessionsH *SessionsHandler, agenticH *AgenticHandler, avatarsH *AvatarsHandler, orgStorageH *OrgStorageHandler, authMw func(http.Handler) http.Handler, requirePerm, requirePrjPerm func(resource, action string) func(http.HandlerFunc) http.HandlerFunc) {
+func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.OrganizationRepository, backlogH *BacklogHandler, authH *AuthHandler, authRoutes AuthRoutes, projectsH *ProjectsHandler, projectRuntimeH *ProjectRuntimeHandler, naokifilesH *NaokifilesHandler, ticketsH *TicketsHandler, environmentsH *EnvironmentsHandler, webhooksH *WebhooksHandler, integrationsH *IntegrationsHandler, repositoriesH *RepositoriesHandler, orgsH *OrganizationsHandler, prjMembersH *ProjectMembersHandler, rolesH *RolesHandler, catalogH *CatalogHandler, chatH *ChatHandler, sessionsH *SessionsHandler, agenticH *AgenticHandler, avatarsH *AvatarsHandler, orgStorageH *OrgStorageHandler, authMw func(http.Handler) http.Handler, requirePerm, requirePrjPerm func(resource, action string) func(http.HandlerFunc) http.HandlerFunc) {
 	scopeMw := middleware.Scope(container)
 	orgMw := middleware.Organization(orgs)
 	inviteOrgMw := middleware.InviteOrganization(orgs)
@@ -240,6 +240,10 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 
 		orgProtected.HandleFunc("GET /v1/skills",
 			requirePerm("skills", "read")(catalogH.ListSkills))
+		// Built-in skills: read-only and the same for every org, but gated on the
+		// same permission so prompt content stays behind one door.
+		orgProtected.HandleFunc("GET /v1/system-skills",
+			requirePerm("skills", "read")(catalogH.ListSystemSkills))
 		orgProtected.HandleFunc("POST /v1/skills",
 			requirePerm("skills", "create")(catalogH.CreateSkill))
 		orgProtected.HandleFunc("GET /v1/skills/{skillId}",
@@ -271,6 +275,44 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 			requirePrjPerm("project", "update")(projectRuntimeH.DeleteVariable))
 		orgProtected.HandleFunc("GET /v1/projects/{projectId}/declared_requirements",
 			requirePrjPerm("project", "read")(projectRuntimeH.DeclaredRequirements))
+
+	}
+	// NAOKIFILE Lab
+	if naokifilesH != nil {
+		base := "/v1/projects/{projectId}/repositories/{repositoryId}/naokifile"
+		orgProtected.HandleFunc("GET "+base,
+			requirePrjPerm("naokifile", "read")(naokifilesH.GetSnapshot))
+		orgProtected.HandleFunc("POST "+base+"/validations",
+			requirePrjPerm("naokifile", "read")(naokifilesH.Validate))
+		orgProtected.HandleFunc("PUT "+base+"/draft",
+			requirePrjPerm("naokifile", "write")(naokifilesH.UpsertDraft))
+		orgProtected.HandleFunc("DELETE "+base+"/draft",
+			requirePrjPerm("naokifile", "write")(naokifilesH.DeleteDraft))
+		orgProtected.HandleFunc("POST "+base+"/evaluations",
+			requirePrjPerm("naokifile", "evaluate")(naokifilesH.CreateEvaluation))
+		orgProtected.HandleFunc("GET "+base+"/evaluations/{evaluationId}",
+			requirePrjPerm("naokifile", "read")(naokifilesH.GetEvaluation))
+		orgProtected.HandleFunc("GET "+base+"/evaluations",
+			requirePrjPerm("naokifile", "read")(naokifilesH.ListEvaluations))
+		orgProtected.HandleFunc("POST "+base+"/evaluations/{evaluationId}/cancel",
+			requirePrjPerm("naokifile", "evaluate")(naokifilesH.CancelEvaluation))
+		orgProtected.HandleFunc("POST "+base+"/proposals/{revisionId}/accept",
+			requirePrjPerm("naokifile", "write")(naokifilesH.AcceptProposal))
+		orgProtected.HandleFunc("POST "+base+"/proposals/{revisionId}/reject",
+			requirePrjPerm("naokifile", "write")(naokifilesH.RejectProposal))
+		orgProtected.HandleFunc("POST "+base+"/revisions/{revisionId}/pull-requests",
+			requirePrjPerm("naokifile", "promote")(naokifilesH.Promote))
+		orgProtected.HandleFunc("POST "+base+"/threads",
+			requirePrjPerm("naokifile", "chat")(naokifilesH.CreateThread))
+		orgProtected.HandleFunc("GET "+base+"/threads",
+			requirePrjPerm("naokifile", "read")(naokifilesH.ListThreads))
+		orgProtected.HandleFunc("POST "+base+"/threads/{threadId}/messages",
+			requirePrjPerm("naokifile", "chat")(naokifilesH.CreateThreadMessage))
+		orgProtected.HandleFunc("GET "+base+"/threads/{threadId}/messages",
+			requirePrjPerm("naokifile", "read")(naokifilesH.ListThreadMessages))
+	}
+	if projectRuntimeH != nil {
+		// continue MCP routes below (block reopened intentionally)
 
 		// MCP servers: organization-scoped catalog exposed to agent loops
 		// and the assistant chat. Write grants the agent external
@@ -425,6 +467,7 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 	if catalogH != nil {
 		protected.Handle("/v1/skills/", withOrg(orgProtected))
 		protected.Handle("/v1/skills", withOrg(orgProtected))
+		protected.Handle("/v1/system-skills", withOrg(orgProtected))
 		protected.Handle("/v1/directives/", withOrg(orgProtected))
 		protected.Handle("/v1/directives", withOrg(orgProtected))
 	}

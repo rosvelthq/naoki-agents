@@ -20,6 +20,11 @@ import (
 	acctrepo "naokiagents/service/adapters/repositories/accountrepository/postgresql"
 	bucketrepo "naokiagents/service/adapters/repositories/bucketrepository/postgresql"
 	environmentrepo "naokiagents/service/adapters/repositories/environmentrepository/postgresql"
+	naokifileevalrepo "naokiagents/service/adapters/repositories/naokifileevaluationrepository/postgresql"
+	naokifileheadrepo "naokiagents/service/adapters/repositories/naokifileheadrepository/postgresql"
+	naokifilepromotionrepo "naokiagents/service/adapters/repositories/naokifilepromotionrepository/postgresql"
+	naokifilerevisionrepo "naokiagents/service/adapters/repositories/naokifilerevisionrepository/postgresql"
+	naokifilethreadrepo "naokiagents/service/adapters/repositories/naokifilethreadrepository/postgresql"
 	naokifilevirtualsrepo "naokiagents/service/adapters/repositories/naokifilerepository/postgresql"
 	objectrepo "naokiagents/service/adapters/repositories/objectrepository/postgresql"
 	orgagentrepo "naokiagents/service/adapters/repositories/orgagentrepository/postgresql"
@@ -154,6 +159,11 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 	r.VCSRepository = reporepo.NewRepository(pg)
 	r.RepoImageBuild = repoimgrepo.NewRepository(pg)
 	r.Naokifile = naokifilevirtualsrepo.NewRepository(pg)
+	r.NaokifileRevision = naokifilerevisionrepo.NewRepository(pg)
+	r.NaokifileHead = naokifileheadrepo.NewRepository(pg)
+	r.NaokifileEvaluation = naokifileevalrepo.NewRepository(pg)
+	r.NaokifilePromotion = naokifilepromotionrepo.NewRepository(pg)
+	r.NaokifileThread = naokifilethreadrepo.NewRepository(pg)
 	r.Template = templaterepo.NewRepository(pg)
 	r.SlackIntegration = slackrepo.NewRepository(pg)
 
@@ -258,18 +268,24 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 		Broadcast:   d.Services.Broadcast,
 		JobDispatch: d.Services.JobDispatch,
 		Platform: composition.PlatformRepos{
-			Account:         r.Account,
-			Organization:    r.Organization,
-			OrgRole:         r.OrgRole,
-			ProjectRole:     r.ProjectRole,
-			OrgSubStatus:    r.OrgSubStatus,
-			Naokifile:       r.Naokifile,
-			VCSInstallation: r.VCSInstallation,
-			VCSRepository:   r.VCSRepository,
-			RepoImageBuild:  r.RepoImageBuild,
-			Template:        r.Template,
-			JobQueue:        jobQueueAll,
+			Account:             r.Account,
+			Organization:        r.Organization,
+			OrgRole:             r.OrgRole,
+			ProjectRole:         r.ProjectRole,
+			OrgSubStatus:        r.OrgSubStatus,
+			Naokifile:           r.Naokifile,
+			NaokifileRevision:   r.NaokifileRevision,
+			NaokifileHead:       r.NaokifileHead,
+			NaokifileEvaluation: r.NaokifileEvaluation,
+			NaokifilePromotion:  r.NaokifilePromotion,
+			NaokifileThread:     r.NaokifileThread,
+			VCSInstallation:     r.VCSInstallation,
+			VCSRepository:       r.VCSRepository,
+			RepoImageBuild:      r.RepoImageBuild,
+			Template:            r.Template,
+			JobQueue:            jobQueueAll,
 		},
+		ImageBuilder: imgBuilder,
 		ObjectStorage:                  objectStorageSvc,
 		BucketRepo:                     bucketRepo,
 		OrgLogoPointer:                 orgLogoPtr,

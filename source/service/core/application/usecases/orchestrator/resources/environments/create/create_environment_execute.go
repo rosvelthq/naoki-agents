@@ -8,6 +8,7 @@ import (
 	"naokiagents/service/core/application/interfaces"
 	envshared "naokiagents/service/core/application/library/environments"
 	resolveenv "naokiagents/service/core/application/services/projects"
+	boot "naokiagents/service/core/application/usecases/orchestrator/capabilities/environments/boot"
 	execlib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/library"
 	proclib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/process/library"
 	"naokiagents/service/core/domain/variable"
@@ -25,13 +26,20 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}
 	entry := envshared.EntryWorkspace(ws)
 
+	// ImageDigest is an informational snapshot; a zero-config development boot has
+	// no evaluated image (entry.Build == nil), so leave it empty in that case.
+	imageDigest := ""
+	if entry.Build != nil {
+		imageDigest = entry.Build.Digest
+	}
+
 	row, err := u.lifecycle.Provision(ctx, interfaces.EnvironmentProvisionRequest{
 		OrganizationID: orgID,
 		ProjectID:      projectID,
 		TicketID:       cmd.TicketID,
 		RepositoryID:   entry.Repo.ID,
 		Branch:         entry.Branch,
-		ImageDigest:    entry.Build.Digest,
+		ImageDigest:    imageDigest,
 		CreatedBy:      cmd.CreatedBy,
 		TTL:            u.cfg.TTL,
 	})
@@ -94,6 +102,11 @@ func (u *UseCase) resolveWorkspaces(ctx context.Context, ticketID string) ([]pro
 }
 
 func (u *UseCase) resolveOne(ctx context.Context, projectID string, link vcs.RepositoryLink, repo vcs.Repository, ticketID string, valueTarget variable.ValueTarget) (proclib.WorkspaceEnv, *proclib.GateFailure, error) {
+	// Mirrors boot.UseCase.resolveOne, including the development zero-config
+	// fallback — keep both in sync. This runs at provision time; the boot job
+	// re-resolves at boot time.
+	zeroConfig := valueTarget == variable.ValueTargetDevelopment
+
 	owner, name, err := execlib.SplitFullName(repo.FullName)
 	if err != nil {
 		return proclib.WorkspaceEnv{}, nil, fmt.Errorf("link %s: %w", link.ID, err)
@@ -121,19 +134,30 @@ func (u *UseCase) resolveOne(ctx context.Context, projectID string, link vcs.Rep
 		return ws, nil, fmt.Errorf("repo image lookup: %w", err)
 	}
 	if gate := proclib.GateMissingRepoImage(build, repo.FullName); gate != nil {
-		return ws, gate, nil
+		if !zeroConfig {
+			return ws, gate, nil
+		}
+		build = nil
 	}
 	ws.Build = build
 
-	nfBytes, err := u.naokifileRes.Resolve(ctx, repo.ID)
-	if err != nil {
-		return ws, proclib.GateSetupFailed(repo.FullName, "resolve naokifile", err), nil
+	parsedOK := false
+	if nfBytes, resolveErr := u.naokifileRes.Resolve(ctx, repo.ID); resolveErr != nil {
+		if !zeroConfig {
+			return ws, proclib.GateSetupFailed(repo.FullName, "resolve naokifile", resolveErr), nil
+		}
+	} else if parsed, parseErr := u.naokifilePars.Parse(ctx, nfBytes.Content); parseErr != nil {
+		if !zeroConfig {
+			return ws, proclib.GateSetupFailed(repo.FullName, "parse naokifile", parseErr), nil
+		}
+	} else {
+		ws.Naoki = parsed.Naokifile
+		parsedOK = true
 	}
-	parsed, err := u.naokifilePars.Parse(ctx, nfBytes.Content)
-	if err != nil {
-		return ws, proclib.GateSetupFailed(repo.FullName, "parse naokifile", err), nil
+	if !parsedOK {
+		hostPort := boot.DevHostPortFor(ticketID, ws.ShortName)
+		ws.Naoki = boot.SynthesizeZeroConfigNaokifile(ws.ShortName, hostPort, 0)
 	}
-	ws.Naoki = parsed.Naokifile
 
 	envRes, err := u.envResolver.ResolveRuntime(ctx, resolveenv.ResolveRuntimeInput{
 		ProjectID: projectID, RepositoryID: repo.ID, ValueTarget: valueTarget, TicketID: ticketID,
@@ -143,7 +167,7 @@ func (u *UseCase) resolveOne(ctx context.Context, projectID string, link vcs.Rep
 	if err != nil {
 		return ws, nil, fmt.Errorf("resolve runtime env: %w", err)
 	}
-	if gate := proclib.GateAwaitingConfiguration(envRes, repo.FullName); gate != nil {
+	if gate := proclib.GateAwaitingConfiguration(envRes, repo.FullName); gate != nil && !zeroConfig {
 		return ws, gate, nil
 	}
 	ws.Env = envRes

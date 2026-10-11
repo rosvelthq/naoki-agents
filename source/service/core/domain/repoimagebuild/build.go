@@ -98,6 +98,21 @@ func (s SmokeStatus) IsValid() bool { return validSmokeStatuses[s] }
 
 func (s SmokeStatus) String() string { return string(s) }
 
+// SmokeSatisfiesReadiness reports whether a smoke outcome is acceptable for
+// ticket/image readiness (D-NFL-06). Passed always qualifies. Skipped qualifies
+// only when it means NOT_CONFIGURED (no CHECK / no scripts) — never when smoke
+// was skipped for awaiting_configuration.
+func SmokeSatisfiesReadiness(status SmokeStatus, skipReason string) bool {
+	switch status {
+	case SmokeStatusPassed:
+		return true
+	case SmokeStatusSkipped:
+		return skipReason != SkipReasonAwaitingConfiguration
+	default:
+		return false
+	}
+}
+
 // SmokeUpdate is the payload for [output.RepoImageBuildRepository.UpdateSmoke].
 // It is a denormalized projection of the smoke columns so the adapter
 // can do a single UPDATE without re-validating the parent row.

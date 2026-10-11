@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	agenticprompt "naokiagents/service/core/application/library/agenticprompt"
+	"naokiagents/service/core/application/library/systemskill"
 	decompprompt "naokiagents/service/core/application/usecases/tickets/capabilities/decomposition/process/library"
 	evalprompt "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsevaluation/process/library"
 	execprompt "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/process/library"
@@ -51,6 +52,11 @@ func (s *service) ResolveSystem(ctx context.Context, in Input) (string, error) {
 
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Agent: %s\n\n%s\n", agent.Name, strings.TrimSpace(agent.Description))
+
+	// Built-in skills come first so org-authored skills that follow can refine
+	// them. They attach off the tools this turn actually mounted, which is why
+	// Input carries ToolNames.
+	b.WriteString(systemskill.Render(systemskill.NewCtx(in.JobKind, in.ProjectID, in.ToolNames)))
 
 	skillIDs, err := s.agents.ListSkillIDs(ctx, in.AgentID)
 	if err != nil {

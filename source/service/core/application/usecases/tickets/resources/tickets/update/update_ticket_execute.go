@@ -75,6 +75,19 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		t.Priority = *cmd.Priority
 		changed = true
 	}
+	switch {
+	case cmd.ClearDueDate:
+		if t.DueDate != nil {
+			t.DueDate = nil
+			changed = true
+		}
+	case cmd.DueDate != nil:
+		if t.DueDate == nil || !t.DueDate.Equal(*cmd.DueDate) {
+			due := cmd.DueDate.UTC()
+			t.DueDate = &due
+			changed = true
+		}
+	}
 	if cmd.AssignedAgentID != nil {
 		next := *cmd.AssignedAgentID
 		if next != "" {
@@ -174,5 +187,6 @@ func (h *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		Confidence:      t.Confidence,
 		Effort:          t.Effort,
 		AssignedAgentID: t.AssignedAgentID,
+		DueDate:         t.DueDate,
 	}, nil
 }

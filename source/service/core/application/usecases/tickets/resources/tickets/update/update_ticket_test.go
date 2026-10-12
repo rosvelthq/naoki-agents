@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"naokiagents/service/core/application/library/jobenqueue/ticketsevaluation"
 	"naokiagents/service/core/application/library/jobenqueue/ticketsexecution"
@@ -407,4 +408,61 @@ func TestExecute_ClearAgentCancelsInFlightJobs(t *testing.T) {
 	if want := []string{"eval-open", "exec-open"}; !slices.Equal(cancelled, want) {
 		t.Fatalf("cancelled = %v, want %v (the open execution and evaluation of ticket-1, nothing else)", cancelled, want)
 	}
+}
+
+// The due date set from the ticket's sidebar used to be dropped: the update
+// had no field for it, so the date never reached the ticket row.
+func TestExecute_DueDate(t *testing.T) {
+	due := time.Date(2026, 10, 13, 0, 0, 0, 0, time.UTC)
+	trackers := &testutil.MockTicketTrackerRepository{
+		GetByIDFn: func(_ context.Context, _ string) (*tickettracker.TicketTracker, error) {
+			return &tickettracker.TicketTracker{ID: "tracker-1"}, nil
+		},
+	}
+	cases := []struct {
+		name    string
+		current *time.Time
+		cmd     updateticket.Command
+		want    *time.Time
+		writes  bool
+	}{
+		{"set", nil, updateticket.Command{DueDate: &due}, &due, true},
+		{"clear", &due, updateticket.Command{ClearDueDate: true}, nil, true},
+		{"absent keeps it", &due, updateticket.Command{}, &due, false},
+		{"same date is no write", &due, updateticket.Command{DueDate: &due}, &due, false},
+	}
+	for _, tc := range cases {
+		var written *ticket.Ticket
+		tickets := &testutil.MockTicketRepository{
+			GetByIDFn: func(_ context.Context, id string) (*ticket.Ticket, error) {
+				return &ticket.Ticket{ID: id, TicketTrackerID: "tracker-1", DueDate: tc.current}, nil
+			},
+			UpdateFn: func(_ context.Context, tk ticket.Ticket) error {
+				written = &tk
+				return nil
+			},
+		}
+		uc := updateticket.NewUseCase(trackers, tickets, &testutil.MockTicketAgentRepository{}, &testutil.MockOrgAgentRepository{}, nil, passthroughTxMgr(), nil)
+		tc.cmd.TicketID = "ticket-1"
+		resp, err := uc.Execute(context.Background(), tc.cmd)
+		if err != nil {
+			t.Fatalf("%s: Execute: %v", tc.name, err)
+		}
+		if (written != nil) != tc.writes {
+			t.Errorf("%s: wrote = %v, want %v", tc.name, written != nil, tc.writes)
+		}
+		if !sameTime(resp.DueDate, tc.want) {
+			t.Errorf("%s: DueDate = %v, want %v", tc.name, resp.DueDate, tc.want)
+		}
+		if written != nil && !sameTime(written.DueDate, tc.want) {
+			t.Errorf("%s: written DueDate = %v, want %v", tc.name, written.DueDate, tc.want)
+		}
+	}
+}
+
+func sameTime(a, b *time.Time) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Equal(*b)
 }

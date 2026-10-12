@@ -45,6 +45,8 @@ type UpdateTicketRequest struct {
 	Description     *string `json:"description,omitempty"`
 	Priority        *int    `json:"priority,omitempty"`
 	AssignedAgentID *string `json:"assignedAgentId,omitempty"`
+	// DueDate is RFC 3339; null clears it, absent leaves it unchanged.
+	DueDate json.RawMessage `json:"dueDate,omitempty"`
 }
 
 type TransitionRequest struct {
@@ -195,18 +197,19 @@ type TicketDTO struct {
 }
 
 type TicketSummaryDTO struct {
-	ID                string   `json:"id"`
-	OrganizationID    string   `json:"organizationId"`
-	Name              string   `json:"name"`
-	Kind              string   `json:"kind,omitempty"`
-	Status            string   `json:"status"`
-	Substatus         string   `json:"subStatus"`
-	Agentic           *string  `json:"agentic,omitempty"`
-	Priority          int      `json:"priority"`
-	Confidence        *int     `json:"confidence,omitempty"`
-	Effort            *string  `json:"effort,omitempty"`
-	AssignedAgentID   *string  `json:"assignedAgentId,omitempty"`
-	AssignedMemberIDs []string `json:"assignedMemberIds,omitempty"`
+	ID                string     `json:"id"`
+	OrganizationID    string     `json:"organizationId"`
+	Name              string     `json:"name"`
+	Kind              string     `json:"kind,omitempty"`
+	Status            string     `json:"status"`
+	Substatus         string     `json:"subStatus"`
+	Agentic           *string    `json:"agentic,omitempty"`
+	Priority          int        `json:"priority"`
+	Confidence        *int       `json:"confidence,omitempty"`
+	Effort            *string    `json:"effort,omitempty"`
+	AssignedAgentID   *string    `json:"assignedAgentId,omitempty"`
+	AssignedMemberIDs []string   `json:"assignedMemberIds,omitempty"`
+	DueDate           *time.Time `json:"dueDate,omitempty"`
 }
 
 // BoardRelationDTO is an outgoing relation on a board card.

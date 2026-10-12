@@ -7264,6 +7264,14 @@ components:
           description: >
             Org catalog agent to assign. Empty string clears assignment.
             Omit field to leave assignment unchanged.
+        dueDate:
+          oneOf:
+            - type: string
+              format: date-time
+            - type: "null"
+          description: >
+            RFC 3339 timestamp. null clears the due date; omit the field to
+            leave it unchanged.
 
     TransitionRequest:
       type: object

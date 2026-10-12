@@ -21,11 +21,26 @@ rsync -az --delete -e "$RSYNC_SSH" \
   "$ROOT/source/naokipod/" "$HOST:$REMOTE_BASE/naokipod/"
 rsync -az --delete -e "$RSYNC_SSH" \
   "$ROOT/scripts/metalnode/" "$HOST:$REMOTE_BASE/metalnode-scripts/"
+# metalnode and naokipod both `replace naokiagents/services/ecosystem => ../services/ecosystem`.
+ssh -i "$SSH_KEY" "$HOST" "mkdir -p $REMOTE_BASE/services"
+rsync -az --delete -e "$RSYNC_SSH" \
+  "$ROOT/source/services/ecosystem/" "$HOST:$REMOTE_BASE/services/ecosystem/"
 
 echo "==> remote build + cutover (mode=$MODE)"
 ssh -i "$SSH_KEY" "$HOST" env MODE="$MODE" bash -s <<'EOF'
 set -euo pipefail
 MODE="${MODE:-cloud}"
+
+# Build first: a failed build must not leave the running node stopped.
+cd /opt/naoki/metalnode
+go build -o /tmp/nknode .
+sudo mkdir -p /var/lib/naoki /etc/naoki
+sudo env CGO_ENABLED=0 GOOS=linux \
+  HOME=/var/lib/naoki/go \
+  GOPATH=/var/lib/naoki/go/gopath \
+  GOMODCACHE=/var/lib/naoki/go/pkg/mod \
+  GOCACHE=/var/lib/naoki/go/cache \
+  go build -C /opt/naoki/naokipod -o /tmp/nkpod .
 
 # Stop anything on 8090 / legacy units.
 for old in naoki-node-agent wspnode nknode; do
@@ -47,18 +62,9 @@ sudo rm -rf /opt/naoki/microvm /opt/naoki/wsp
 sudo rm -f /usr/local/bin/naoki-node-agent /usr/local/bin/wspnode /usr/local/bin/wsppod
 sudo rm -f /var/lib/naoki/guest-agent /var/lib/naoki/wsppod
 
-cd /opt/naoki/metalnode
-go build -o /tmp/nknode .
 sudo install -m 755 /tmp/nknode /usr/local/bin/nknode
+sudo install -m 755 /tmp/nkpod /var/lib/naoki/nkpod
 
-sudo mkdir -p /var/lib/naoki /etc/naoki
-sudo env CGO_ENABLED=0 GOOS=linux \
-  HOME=/var/lib/naoki/go \
-  GOPATH=/var/lib/naoki/go/gopath \
-  GOMODCACHE=/var/lib/naoki/go/pkg/mod \
-  GOCACHE=/var/lib/naoki/go/cache \
-  go build -C /opt/naoki/naokipod -o /var/lib/naoki/nkpod .
-sudo chmod 755 /var/lib/naoki/nkpod
 
 # Env: migrate legacy → nknode.env, then refresh paths from example keys we care about.
 if [[ -f /etc/naoki/node-agent.env && ! -f /etc/naoki/nknode.env ]]; then
@@ -109,7 +115,7 @@ sudo systemctl daemon-reload
 sudo systemctl enable nknode
 sudo systemctl restart nknode
 sleep 1
-sudo systemctl --no-pager --full status nknode | head -25
+sudo systemctl --no-pager --full status nknode | head -25 || true # head closes the pipe early (SIGPIPE under pipefail)
 
 echo "--- env ---"
 sudo grep -E '^(NAOKI_METALNODE_|NAOKI_NAOKIPOD_|NAOKI_NODE_PUBLISH)' /etc/naoki/nknode.env || true

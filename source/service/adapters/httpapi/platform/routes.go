@@ -607,6 +607,14 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 		protected.Handle("/v1/billing/", withOrg(orgProtected))
 		protected.Handle("/v1/billing", withOrg(orgProtected))
 	}
+	// Routes registered on orgProtected are only reachable through a mount here.
+	if llmCredentialsH != nil {
+		protected.Handle("/v1/llm-credentials/", withOrg(orgProtected))
+		protected.Handle("/v1/llm-credentials", withOrg(orgProtected))
+	}
+	if llmModelsH != nil {
+		protected.Handle("/v1/llm-models", withOrg(orgProtected))
+	}
 
 	// Template routes sit under /v1/templates/ — authMw already wraps them
 	// in the protected mux above.

@@ -29,6 +29,8 @@ type ticketMoveService struct {
 	broadcast       interfaces.BroadcastService
 	outboundEnable  bool
 	inProgressGuard InProgressGuard
+	// Optional (WithEventLog): records each status change as a MOVED event.
+	events interfaces.TicketEventAppendService
 }
 
 var _ TicketMoveService = (*ticketMoveService)(nil)
@@ -61,6 +63,14 @@ func NewTicketMoveService(
 		broadcast:      broadcast,
 		outboundEnable: dispatch != nil,
 	}
+}
+
+// WithEventLog records every status change in the ticket's Activity.
+func WithEventLog(svc TicketMoveService, events interfaces.TicketEventAppendService) TicketMoveService {
+	if s, ok := svc.(*ticketMoveService); ok && events != nil {
+		s.events = events
+	}
+	return svc
 }
 
 // WithInProgressGuard attaches optional dependency analysis before IN_PROGRESS moves.

@@ -547,6 +547,7 @@ func RegisterAll(app *App, deps RegisterDeps) error {
 			EventAppend:   eventAppend,
 			Logger:        deps.Logger,
 		})
+		base = ticketmove.WithEventLog(base, eventAppend)
 		base = ticketmove.WithInProgressGuard(base, analyzer)
 		return &ticketMoveBundle{Move: base, Analyzer: analyzer}, nil
 	})

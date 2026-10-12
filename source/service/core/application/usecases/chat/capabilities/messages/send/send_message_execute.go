@@ -82,6 +82,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, err
 	}
 	prepared.orgID = conv.OrganizationID
+	u.nameUntitled(ctx, conv, cmd.Content)
 
 	return Response{MessageID: prepared.turn.ID, TurnID: prepared.turn.ID, Events: u.streamAgentRun(ctx, cmd, leaseID, prepared)}, nil
 }

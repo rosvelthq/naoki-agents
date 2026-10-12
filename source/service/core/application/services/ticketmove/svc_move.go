@@ -141,6 +141,7 @@ func (s *ticketMoveService) Move(ctx context.Context, ticketID string, m ticket.
 	}
 
 	s.publishStatusChanges(ctx, result)
+	s.recordStatusChanges(ctx, result)
 
 	return &MoveResult{
 		ID:              t.ID,
@@ -204,6 +205,23 @@ func priorAgenticNeedsReevaluating(ag *ticket.Agentic) bool {
 		return false
 	}
 	return *ag == ticket.AgenticEvaluated || *ag == ticket.AgenticReturned
+}
+
+// recordStatusChanges appends a MOVED event per status change, after the move
+// committed: an insert failing inside the transaction would abort the move
+// itself, and the Activity log must never block one. Best effort.
+func (s *ticketMoveService) recordStatusChanges(ctx context.Context, result *cascadeResult) {
+	if s.events == nil || result == nil {
+		return
+	}
+	for _, m := range result.Moves {
+		if !statusChanged(m) {
+			continue
+		}
+		if _, err := s.events.Append(ctx, movedAppendRequest{move: m}); err != nil {
+			log.Printf("ticketmove activity: ticket %s: %v", m.TicketID, err)
+		}
+	}
 }
 
 func (s *ticketMoveService) publishStatusChanges(ctx context.Context, result *cascadeResult) {

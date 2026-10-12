@@ -29,6 +29,7 @@ func ReleaseInterrupted(
 		return
 	}
 	status, errMsg := interruptedWorkspaceStatus(j, reason)
+	ctx = context.WithoutCancel(ctx)
 	_ = naokifiles.SetWorkspaceStatus(ctx, p.RepositoryID, status, errMsg, false)
 	if links == nil || broadcast == nil {
 		return

@@ -58,24 +58,11 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (interfaces.WorkerHandl
 	h.publishJobClaimed(ctx, p.RepositoryID, j.ID)
 
 	resp, err := h.eval.Execute(ctx, naokifileeval.Command{JobID: j.ID, OrganizationID: j.OrganizationID, Attempt: j.Attempt, Payload: j.Payload})
+	evaluating = false
+	h.recordOutcome(ctx, p.RepositoryID, j.ID, resp, err)
 	if err != nil {
-		evaluating = false
-		_ = h.naokifiles.SetWorkspaceStatus(ctx, p.RepositoryID, naokifile.WorkspaceStatusFailed, err.Error(), false)
-		h.publishJobFinished(ctx, p.RepositoryID, j.ID, string(job.LogStatusFailed))
 		return interfaces.WorkerHandlerResult{}, err
 	}
-
-	evaluating = false
-	switch resp.Status {
-	case job.LogStatusSucceeded:
-		_ = h.naokifiles.SetWorkspaceStatus(ctx, p.RepositoryID, naokifile.WorkspaceStatusRunnable, "", true)
-	case job.LogStatusFailed, job.LogStatusUnworkable:
-		_ = h.naokifiles.SetWorkspaceStatus(ctx, p.RepositoryID, naokifile.WorkspaceStatusFailed, resp.Note, false)
-	default:
-		_ = h.naokifiles.SetWorkspaceStatus(ctx, p.RepositoryID, naokifile.WorkspaceStatusFailed, resp.Note, false)
-	}
-	h.publishJobFinished(ctx, p.RepositoryID, j.ID, string(resp.Status))
-
 	return interfaces.WorkerHandlerResult{Status: resp.Status, Note: resp.Note}, nil
 }
 
@@ -115,4 +102,23 @@ func (h *Handler) projectIDs(ctx context.Context, repositoryID string) []string 
 		return nil
 	}
 	return ids
+}
+
+// recordOutcome writes the workspace status the evaluation ended in and
+// announces it. It runs even when the job's context was cancelled: a cancelled
+// run used to fail these writes too, leaving the workspace EVALUATING forever
+// with nothing to show or retry.
+func (h *Handler) recordOutcome(ctx context.Context, repoID, jobID string, resp naokifileeval.Response, err error) {
+	ctx = context.WithoutCancel(ctx)
+	if err != nil {
+		_ = h.naokifiles.SetWorkspaceStatus(ctx, repoID, naokifile.WorkspaceStatusFailed, err.Error(), false)
+		h.publishJobFinished(ctx, repoID, jobID, string(job.LogStatusFailed))
+		return
+	}
+	if resp.Status == job.LogStatusSucceeded {
+		_ = h.naokifiles.SetWorkspaceStatus(ctx, repoID, naokifile.WorkspaceStatusRunnable, "", true)
+	} else {
+		_ = h.naokifiles.SetWorkspaceStatus(ctx, repoID, naokifile.WorkspaceStatusFailed, resp.Note, false)
+	}
+	h.publishJobFinished(ctx, repoID, jobID, string(resp.Status))
 }

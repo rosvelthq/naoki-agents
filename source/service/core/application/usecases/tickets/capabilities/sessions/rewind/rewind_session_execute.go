@@ -57,7 +57,70 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if err != nil {
 		return Response{}, err
 	}
-	if err := u.ticketMembers.Add(ctx, cmd.TicketID, cmd.AccountID); err != nil {
+	typed := withoutDirectives(target.text)
+	return u.executeCut(ctx, cutCommand{
+		accountID: cmd.AccountID,
+		ticketID:  cmd.TicketID,
+		org:       org,
+		chat:      chat,
+		draftText: typed,
+		message:   RestoreMessage(typed),
+		resolve: func(ctx context.Context) (cutPoint, error) {
+			forkAt, sha, err := u.checkpoint(ctx, org, chat, target.position)
+			return cutPoint{position: forkAt, sha: sha}, err
+		},
+	})
+}
+
+// Restore forks the session immediately after cmd.TurnID's turn_ended event
+// and restores the code to that event's headSha. The latest finished turn is
+// a valid target: it still creates a fork, even when the code already matches.
+func (u *UseCase) Restore(ctx context.Context, cmd RestoreCommand) (Response, error) {
+	tk, state, err := sessionlib.EnsureSession(ctx, u.tickets, u.sessionState, cmd.TicketID)
+	if err != nil {
+		return Response{}, err
+	}
+	chat := *state.ChatThreadID
+	if chat != cmd.ThreadID {
+		return Response{}, fmt.Errorf("%w: thread is not the session's conversation", conversations.ErrNotFound)
+	}
+	org := tk.OrganizationID
+	turn, err := u.findTurn(ctx, org, chat, cmd.TurnID)
+	if err != nil {
+		return Response{}, err
+	}
+	return u.executeCut(ctx, cutCommand{
+		accountID: cmd.AccountID,
+		ticketID:  cmd.TicketID,
+		org:       org,
+		chat:      chat,
+		message:   "Restore an earlier version",
+		resolve: func(ctx context.Context) (cutPoint, error) {
+			return u.finishedTurn(ctx, org, chat, cmd.TurnID, turn.position)
+		},
+	})
+}
+
+type cutPoint struct {
+	position int64
+	sha      string
+}
+
+type cutCommand struct {
+	accountID string
+	ticketID  string
+	org       string
+	chat      string
+	draftText string
+	message   string
+	resolve   func(context.Context) (cutPoint, error)
+}
+
+// executeCut is the shared fork-and-code-restore operation. The caller
+// supplies how its cut position and target SHA are resolved while the send
+// lease is held.
+func (u *UseCase) executeCut(ctx context.Context, cmd cutCommand) (Response, error) {
+	if err := u.ticketMembers.Add(ctx, cmd.ticketID, cmd.accountID); err != nil {
 		return Response{}, fmt.Errorf("add session member: %w", err)
 	}
 
@@ -65,7 +128,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if err != nil {
 		return Response{}, err
 	}
-	acquired, err := u.sessionState.AcquireSendLease(ctx, cmd.TicketID, cmd.AccountID, leaseID, u.leaseTimeout)
+	acquired, err := u.sessionState.AcquireSendLease(ctx, cmd.ticketID, cmd.accountID, leaseID, u.leaseTimeout)
 	if err != nil {
 		return Response{}, err
 	}
@@ -77,41 +140,40 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, fmt.Errorf("%w: session state not found", ticket.ErrInvalidSession)
 	}
 	defer func() {
-		_ = u.sessionState.ReleaseSendLease(context.WithoutCancel(ctx), cmd.TicketID, leaseID)
+		_ = u.sessionState.ReleaseSendLease(context.WithoutCancel(ctx), cmd.ticketID, leaseID)
 	}()
-	if err := u.checkIdle(ctx, cmd.TicketID); err != nil {
+	if err := u.checkIdle(ctx, cmd.ticketID); err != nil {
 		return Response{}, err
 	}
 
-	forkAt, sha, err := u.checkpoint(ctx, org, chat, target.position)
+	cut, err := cmd.resolve(ctx)
 	if err != nil {
 		return Response{}, err
 	}
 	fork, err := u.conversations.ForkThread(ctx, conversations.ForkThread{
-		OrganizationID: org, ThreadID: chat, AtPosition: forkAt, CreatedBy: &cmd.AccountID,
+		OrganizationID: cmd.org, ThreadID: cmd.chat, AtPosition: cut.position, CreatedBy: &cmd.accountID,
 	})
 	if err != nil {
 		return Response{}, fmt.Errorf("fork chat thread: %w", err)
 	}
-	if err := u.closeCutTurn(ctx, org, fork.ID); err != nil {
-		u.discard(ctx, org, fork.ID)
+	if err := u.closeCutTurn(ctx, cmd.org, fork.ID); err != nil {
+		u.discard(ctx, cmd.org, fork.ID)
 		return Response{}, err
 	}
-	switched, err := u.sessionState.SwitchChatThread(ctx, cmd.TicketID, chat, fork.ID, leaseID)
+	switched, err := u.sessionState.SwitchChatThread(ctx, cmd.ticketID, cmd.chat, fork.ID, leaseID)
 	if err != nil || !switched {
-		u.discard(ctx, org, fork.ID)
+		u.discard(ctx, cmd.org, fork.ID)
 		if err != nil {
 			return Response{}, fmt.Errorf("switch session chat thread: %w", err)
 		}
 		return Response{}, ticket.ErrBusy
 	}
-	if err := u.syncTicketTitleAfterRewind(ctx, org, cmd.TicketID, chat, fork.ID); err != nil {
-		slog.Warn("ticket title not restored after rewind", "ticket", cmd.TicketID, "err", err)
+	if err := u.syncTicketTitleAfterRewind(ctx, cmd.org, cmd.ticketID, cmd.chat, fork.ID); err != nil {
+		slog.Warn("ticket title not restored after history fork", "ticket", cmd.ticketID, "err", err)
 	}
 
-	typed := withoutDirectives(target.text)
-	resp := Response{ThreadID: fork.ID, ForkedFromThreadID: chat, ForkedAtPosition: forkAt, DraftText: typed}
-	resp.CodeRestored, resp.RestoredSHA, resp.CodeNote = u.restoreCode(ctx, cmd.TicketID, sha, typed)
+	resp := Response{ThreadID: fork.ID, ForkedFromThreadID: cmd.chat, ForkedAtPosition: cut.position, DraftText: cmd.draftText}
+	resp.CodeRestored, resp.RestoredSHA, resp.CodeNote = u.restoreCode(ctx, cmd.ticketID, cut.sha, cmd.message)
 	return resp, nil
 }
 
@@ -155,6 +217,58 @@ func (u *UseCase) findTarget(ctx context.Context, org, chat string, cmd Command)
 		return target{}, err
 	}
 	return target{position: *m.Position, text: view.Text}, nil
+}
+
+// findTurn distinguishes an unknown turn (404) from a known turn outside the
+// current fork lineage (400). Turn IDs are message IDs: the opening row owns
+// the ID shared by every row written in that turn.
+func (u *UseCase) findTurn(ctx context.Context, org, chat, turnID string) (target, error) {
+	m, err := u.conversations.GetMessage(ctx, conversations.GetMessage{OrganizationID: org, MessageID: turnID})
+	if errors.Is(err, conversations.ErrNotFound) || errors.Is(err, conversations.ErrInvalid) {
+		return target{}, fmt.Errorf("%w: turn not found", conversations.ErrNotFound)
+	}
+	if err != nil {
+		return target{}, err
+	}
+	if m.Position == nil {
+		return target{}, ErrTurnNotInLineage
+	}
+	page, err := u.conversations.List(ctx, conversations.List{
+		OrganizationID: org, ThreadID: chat, AfterPosition: *m.Position - 1, Limit: 1,
+	})
+	if err != nil {
+		return target{}, err
+	}
+	if len(page.Messages) == 0 || page.Messages[0].ID != m.ID {
+		return target{}, ErrTurnNotInLineage
+	}
+	return target{position: *m.Position}, nil
+}
+
+// finishedTurn finds the requested turn's turn_ended in the current lineage.
+// It scans forward without a total-row cap so every retained version remains
+// restorable, including a turn followed only by tool results or no next row.
+func (u *UseCase) finishedTurn(ctx context.Context, org, chat, turnID string, after int64) (cutPoint, error) {
+	for {
+		page, err := u.conversations.List(ctx, conversations.List{
+			OrganizationID: org, ThreadID: chat, AfterPosition: after, Limit: scanPage,
+		})
+		if err != nil {
+			return cutPoint{}, fmt.Errorf("read turn history: %w", err)
+		}
+		for _, row := range page.Messages {
+			if row.TurnID == nil || *row.TurnID != turnID || row.Position == nil {
+				continue
+			}
+			if ended, ok := turnEnded(row); ok {
+				return cutPoint{position: *row.Position, sha: ended.HeadSHA}, nil
+			}
+		}
+		if page.Next == 0 {
+			return cutPoint{}, ErrTurnNotFinished
+		}
+		after = page.Next
+	}
 }
 
 // checkIdle refuses while a message is queued on the session. An unanswered
@@ -253,7 +367,7 @@ func (u *UseCase) discard(ctx context.Context, org, forkID string) {
 
 // restoreCode puts the code back to sha, after the conversation already
 // moved: whatever happens here is reported, never returned as an error.
-func (u *UseCase) restoreCode(ctx context.Context, ticketID, sha, text string) (bool, string, string) {
+func (u *UseCase) restoreCode(ctx context.Context, ticketID, sha, message string) (bool, string, string) {
 	if sha == "" {
 		return false, "", noteNoCheckpoint
 	}
@@ -261,7 +375,7 @@ func (u *UseCase) restoreCode(ctx context.Context, ticketID, sha, text string) (
 		return false, "", noteNoRestorer
 	}
 	res, err := u.restorer.RestoreCode(ctx, interfaces.SessionCodeRestoreRequest{
-		TicketID: ticketID, SHA: sha, Message: RestoreMessage(text),
+		TicketID: ticketID, SHA: sha, Message: message,
 	})
 	if err != nil {
 		return false, "", noteRestoreError

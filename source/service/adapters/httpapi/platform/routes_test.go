@@ -40,9 +40,39 @@ import (
 	"naokiagents/service/core/domain/vcs"
 	"naokiagents/service/core/ports/output"
 	"naokiagents/service/infrastructure/di"
+	"naokiagents/services/conversations"
 )
 
 const testOrgID = "550e8400-e29b-41d4-a716-446655440000"
+
+type missingThreadConversations struct {
+	*testutil.MockConversationHistory
+}
+
+func (missingThreadConversations) GetThread(context.Context, conversations.GetThread) (conversations.Thread, error) {
+	return conversations.Thread{}, conversations.ErrNotFound
+}
+
+func TestRegisterV2Routes_RestoreIsMounted(t *testing.T) {
+	app := newTestApp(t)
+	_ = di.AddScoped(app.Builder(), func(di.Resolver) (output.PermissionEnforcer, error) {
+		return &testutil.MockPermissionEnforcer{}, nil
+	})
+	authProvider := &fakeAuthProvider{acct: &auth.Account{ID: "acc-1", Email: "test@example.com"}}
+	threads := platform.NewThreadsV2Handler(missingThreadConversations{&testutil.MockConversationHistory{}}, nil, nil)
+	mux := http.NewServeMux()
+	platform.RegisterV2Routes(mux, app.Container(), fakeOrgRepo{}, threads, middleware.Auth(authProvider))
+
+	req := httptest.NewRequest(http.MethodPost, "/v2/threads/0190a000-0000-7000-8000-000000000001/restore", strings.NewReader(`{"turnId":"0190a000-0000-7000-8000-0000000000b1"}`))
+	req.Header.Set("Authorization", "Bearer good-token")
+	req.Header.Set("X-Organization-Id", testOrgID)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusNotFound || strings.TrimSpace(rec.Body.String()) != `{"error":"thread not found"}` {
+		t.Fatalf("status = %d, body = %s; restore route did not reach the thread handler", rec.Code, rec.Body)
+	}
+}
 
 func TestRegisterRoutes_supabaseOAuthStartReachesOrganizationMiddleware(t *testing.T) {
 	t.Parallel()

@@ -70,6 +70,11 @@ func (h *Handler) Rewind(w http.ResponseWriter, r *http.Request) {
 		writeRewindError(w, err)
 		return
 	}
+	out := rewindResponse(resp)
+	httputil.WriteJSON(w, http.StatusOK, out)
+}
+
+func rewindResponse(resp rewindsession.Response) RewindResponse {
 	out := RewindResponse{
 		ThreadID: resp.ThreadID, ForkedFromThreadID: resp.ForkedFromThreadID, ForkedAtPosition: resp.ForkedAtPosition,
 		CodeRestored: resp.CodeRestored, CodeNote: resp.CodeNote, DraftText: resp.DraftText,
@@ -78,7 +83,7 @@ func (h *Handler) Rewind(w http.ResponseWriter, r *http.Request) {
 		sha := resp.RestoredSHA
 		out.RestoredSHA = &sha
 	}
-	httputil.WriteJSON(w, http.StatusOK, out)
+	return out
 }
 
 // writeRewindError maps a rewind's refusals onto the contract: 404 when the

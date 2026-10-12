@@ -19,9 +19,11 @@ import (
 )
 
 const (
-	rewindPath = "/v2/threads/" + threadID + "/rewind"
-	rewindSHA  = "902c910bfeb553777a4a98bb19ac7368c323de65"
-	forkID     = "0190a000-0000-7000-8000-0000000000f1"
+	rewindPath  = "/v2/threads/" + threadID + "/rewind"
+	restorePath = "/v2/threads/" + threadID + "/restore"
+	rewindSHA   = "902c910bfeb553777a4a98bb19ac7368c323de65"
+	forkID      = "0190a000-0000-7000-8000-0000000000f1"
+	turnID      = "0190a000-0000-7000-8000-0000000000b1"
 )
 
 // ForkThread and UpdateThread complete fakeConversations for the rewind use
@@ -88,7 +90,14 @@ func (e *env) postRewind(body string) *httptest.ResponseRecorder {
 	return rec
 }
 
-func rewindBody(id string) string { return fmt.Sprintf(`{"messageId":%q}`, id) }
+func (e *env) postRestore(body string) *httptest.ResponseRecorder {
+	rec := httptest.NewRecorder()
+	e.handler.Restore(rec, e.requestWith(http.MethodPost, restorePath, body))
+	return rec
+}
+
+func rewindBody(id string) string  { return fmt.Sprintf(`{"messageId":%q}`, id) }
+func restoreBody(id string) string { return fmt.Sprintf(`{"turnId":%q}`, id) }
 
 func TestRewind_ReturnsTheContract(t *testing.T) {
 	e := newEnv(conversations.ThreadChat).allowAll().session(false, stubRestorer{res: interfaces.SessionCodeRestoreResult{Restored: true}})
@@ -189,6 +198,97 @@ func TestWriteRewindError(t *testing.T) {
 		}
 		if code == http.StatusConflict && strings.TrimSpace(rec.Body.String()) != `{"error":"busy"}` {
 			t.Errorf("%v: body = %s", err, rec.Body)
+		}
+	}
+}
+
+func TestRestore_ReturnsTheRewindContractAtTurnEnd(t *testing.T) {
+	e := newEnv(conversations.ThreadChat).allowAll().session(false, stubRestorer{res: interfaces.SessionCodeRestoreResult{Restored: true}})
+	turn := e.conv.add(conversations.Message{ID: turnID, Type: conversations.TypeUser, AccountID: strp(accountID), Payload: payload(t, conversations.UserView{Text: "one"}, nil)})
+	e.conv.add(conversations.Message{Type: conversations.TypeAssistant, TurnID: &turn.ID, Payload: payload(t, conversations.AssistantView{Text: "done"}, nil)})
+	e.conv.add(conversations.Message{Type: conversations.TypeEvent, TurnID: &turn.ID, Payload: payload(t, conversations.EventView{
+		Kind: conversations.EventTurnEnded, Status: conversations.TurnCompleted, HeadSHA: rewindSHA, Branch: "naoki/exec/t-1/1",
+	}, nil)})
+	e.conv.add(conversations.Message{Type: conversations.TypeEvent, TurnID: &turn.ID, Payload: payload(t, conversations.EventView{
+		Kind: conversations.EventState, State: &conversations.StateView{Title: "after"},
+	}, nil)})
+
+	rec := e.postRestore(restoreBody(turn.ID))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("code = %d, body %s", rec.Code, rec.Body)
+	}
+	var out map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]any{
+		"threadId": forkID, "forkedFromThreadId": threadID, "forkedAtPosition": float64(3),
+		"codeRestored": true, "restoredSha": rewindSHA, "codeNote": "", "draftText": "",
+	}
+	if len(out) != len(want) {
+		t.Fatalf("body = %s, want exactly the rewind response fields", rec.Body)
+	}
+	for k, v := range want {
+		if out[k] != v {
+			t.Errorf("%s = %#v, want %#v", k, out[k], v)
+		}
+	}
+}
+
+func TestRestore_StatusCodes(t *testing.T) {
+	cases := []struct {
+		name string
+		busy bool
+		body string
+		code int
+		want string
+	}{
+		{name: "busy unfinished turn", busy: true, body: restoreBody(turnID), code: http.StatusConflict, want: `{"error":"busy"}`},
+		{name: "unfinished turn", body: restoreBody(turnID), code: http.StatusBadRequest},
+		{name: "unknown turn", body: restoreBody("0190a000-0000-7000-8000-0000000000ff"), code: http.StatusNotFound},
+		{name: "turn id not a uuid", body: restoreBody("turn-1"), code: http.StatusNotFound},
+		{name: "bad body", body: `{"turnId":1}`, code: http.StatusBadRequest},
+		{name: "unknown field", body: `{"turnId":"` + turnID + `","x":1}`, code: http.StatusBadRequest},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			e := newEnv(conversations.ThreadChat).allowAll().session(c.busy, nil)
+			e.conv.add(conversations.Message{ID: turnID, Type: conversations.TypeUser, AccountID: strp(accountID), Payload: payload(t, conversations.UserView{Text: "one"}, nil)})
+			rec := e.postRestore(c.body)
+			if rec.Code != c.code {
+				t.Fatalf("code = %d, want %d; body %s", rec.Code, c.code, rec.Body)
+			}
+			if c.want != "" && strings.TrimSpace(rec.Body.String()) != c.want {
+				t.Fatalf("body = %s, want %s", rec.Body, c.want)
+			}
+		})
+	}
+}
+
+func TestRestore_NeedsTheSessionPermission(t *testing.T) {
+	e := newEnv(conversations.ThreadChat).session(false, nil)
+	if rec := e.postRestore(restoreBody(turnID)); rec.Code != http.StatusForbidden {
+		t.Fatalf("code = %d, body %s", rec.Code, rec.Body)
+	}
+	if len(e.enforcer.checks) == 0 || e.enforcer.checks[0] != orgID+":session:use" {
+		t.Fatalf("checks = %v, want session:use as for rewind", e.enforcer.checks)
+	}
+}
+
+func TestWriteRestoreError(t *testing.T) {
+	cases := map[error]int{
+		conversations.ErrNotFound:         http.StatusNotFound,
+		ticket.ErrNotFound:                http.StatusNotFound,
+		ticket.ErrBusy:                    http.StatusConflict,
+		rewindsession.ErrTurnNotFinished:  http.StatusBadRequest,
+		rewindsession.ErrTurnNotInLineage: http.StatusBadRequest,
+		errors.New("database is down"):    http.StatusInternalServerError,
+	}
+	for err, code := range cases {
+		rec := httptest.NewRecorder()
+		writeRestoreError(rec, err)
+		if rec.Code != code {
+			t.Errorf("%v: code = %d, want %d", err, rec.Code, code)
 		}
 	}
 }

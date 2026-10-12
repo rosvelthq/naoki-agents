@@ -4645,6 +4645,111 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  # ── Thread version history ────────────────────────────────────────
+  /v2/threads/{threadId}/rewind:
+    post:
+      operationId: rewindSessionThread
+      summary: Rewind a session to before a user message
+      description: |
+        Forks the current session chat immediately before the requested user
+        message and restores the workspace to the preceding turn checkpoint.
+        The old thread and Git history remain available.
+      tags: [Interactive Sessions]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/ThreadId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RewindSessionThreadRequest"
+      responses:
+        "200":
+          description: Session chat forked and code restore attempted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionThreadRestoreResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: Thread or message not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: A turn is running or a message is queued.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: The target is not a user message or the session cannot be rewound.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /v2/threads/{threadId}/restore:
+    post:
+      operationId: restoreSessionThreadVersion
+      summary: Restore a session to immediately after a finished turn
+      description: |
+        Forks the current session chat at the requested turn's `turn_ended`
+        event, retaining every row through that event, and restores the
+        workspace to its `headSha`. The old thread and Git history remain
+        available. Restoring the latest finished turn still creates a fork and
+        succeeds when the workspace files already match `headSha`.
+      tags: [Interactive Sessions]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/ThreadId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RestoreSessionThreadRequest"
+      responses:
+        "200":
+          description: Session chat forked and code restore attempted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionThreadRestoreResponse"
+        "400":
+          description: The turn is unfinished or is not part of this thread lineage.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: Thread or turn not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: A turn is running or a message is queued.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
   # ── Assistant Chat (threads SoT; legacy /v1/chat/conversations aliases) ──
   /v1/assistant/threads:
     post:
@@ -7861,6 +7966,62 @@ components:
             format: uuid
         model:
           type: string
+
+    RewindSessionThreadRequest:
+      type: object
+      required: [messageId]
+      additionalProperties: false
+      properties:
+        messageId:
+          type: string
+          format: uuid
+
+    RestoreSessionThreadRequest:
+      type: object
+      required: [turnId]
+      additionalProperties: false
+      properties:
+        turnId:
+          type: string
+          format: uuid
+
+    SessionThreadRestoreResponse:
+      type: object
+      required:
+        - threadId
+        - forkedFromThreadId
+        - forkedAtPosition
+        - codeRestored
+        - restoredSha
+        - codeNote
+        - draftText
+      additionalProperties: false
+      properties:
+        threadId:
+          type: string
+          format: uuid
+          description: New fork, already installed as the session chat thread.
+        forkedFromThreadId:
+          type: string
+          format: uuid
+        forkedAtPosition:
+          type: integer
+          format: int64
+          minimum: 0
+        codeRestored:
+          type: boolean
+        restoredSha:
+          description: Target commit when code restoration succeeded; otherwise null.
+          oneOf:
+            - type: string
+              pattern: "^[0-9a-f]{40}$"
+            - type: "null"
+        codeNote:
+          type: string
+          description: Explanation when code was not restored, or a non-fatal restore note.
+        draftText:
+          type: string
+          description: Undone user text for rewind; empty for version restore.
 
     EnqueueInteractiveSessionInboundRequest:
       type: object

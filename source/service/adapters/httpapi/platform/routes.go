@@ -668,6 +668,7 @@ func RegisterV2Routes(mux *http.ServeMux, container *di.Container, orgs output.O
 	v2.HandleFunc("POST /v2/threads/{threadId}/messages/{messageId}/answer", threadsH.Answer)
 	v2.HandleFunc("POST /v2/threads/{threadId}/interrupt", threadsH.Interrupt)
 	v2.HandleFunc("POST /v2/threads/{threadId}/rewind", threadsH.Rewind)
+	v2.HandleFunc("POST /v2/threads/{threadId}/restore", threadsH.Restore)
 	scopeMw := middleware.Scope(container)
 	orgMw := middleware.Organization(orgs)
 	mux.Handle("/v2/", middleware.Recovery()(authMw(scopeMw(orgMw(v2)))))

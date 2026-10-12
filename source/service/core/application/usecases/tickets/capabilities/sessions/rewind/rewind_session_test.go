@@ -343,6 +343,11 @@ func (w *world) rewind(threadID, messageID string) (rewind.Response, error) {
 	return uc.Execute(context.Background(), rewind.Command{AccountID: me, TicketID: tkt, ThreadID: threadID, MessageID: messageID})
 }
 
+func (w *world) restore(threadID, turnID string) (rewind.Response, error) {
+	uc := rewind.NewUseCase(w.tickets, &testutil.MockTicketMemberRepository{}, w.state, w.conv, w.restorer, rewind.Options{})
+	return uc.Restore(context.Background(), rewind.RestoreCommand{AccountID: me, TicketID: tkt, ThreadID: threadID, TurnID: turnID})
+}
+
 func (w *world) forkedEvents(thread string) []conversations.EventView {
 	var out []conversations.EventView
 	for _, m := range w.conv.threads[thread].rows {
@@ -621,6 +626,119 @@ func TestRewind_EndsATurnTheCutLeavesOpen(t *testing.T) {
 	if resp.RestoredSHA != oldSHA {
 		t.Fatalf("checkpoint = %q, want the last turn_ended before the message", resp.RestoredSHA)
 	}
+}
+
+func TestRestore_ForksAtTheTurnEndedAndRestoresItsHead(t *testing.T) {
+	w := newWorld()
+	one := w.conv.turn(t, chatID, me, "one", oldSHA) // 1..3
+	w.conv.state(t, chatID, "After one")             // 4: deliberately after turn_ended
+	w.conv.turn(t, chatID, me, "two", lastSHA)       // 5..7
+
+	resp, err := w.restore(chatID, one.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.ForkedFromThreadID != chatID || resp.ForkedAtPosition != 3 || resp.ThreadID == "" || resp.DraftText != "" {
+		t.Fatalf("resp = %+v", resp)
+	}
+	if !resp.CodeRestored || resp.RestoredSHA != oldSHA || resp.CodeNote != "" {
+		t.Fatalf("code = %v %q %q", resp.CodeRestored, resp.RestoredSHA, resp.CodeNote)
+	}
+	if len(w.restorer.reqs) != 1 || w.restorer.reqs[0].SHA != oldSHA || w.restorer.reqs[0].TicketID != tkt ||
+		w.restorer.reqs[0].Message != "Restore an earlier version" {
+		t.Fatalf("restore requests = %+v", w.restorer.reqs)
+	}
+	if h := w.conv.history(resp.ThreadID); len(h) != 3 || *h[len(h)-1].Position != 3 {
+		t.Fatalf("fork history = %+v, want rows through turn_ended only", h)
+	}
+}
+
+func TestRestore_LatestFinishedTurnStillForks(t *testing.T) {
+	w := newWorld()
+	latest := w.conv.turn(t, chatID, me, "latest", lastSHA)
+
+	resp, err := w.restore(chatID, latest.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.ForkedAtPosition != 3 || resp.ThreadID == "" || w.chat != resp.ThreadID || !resp.CodeRestored || resp.RestoredSHA != lastSHA {
+		t.Fatalf("resp = %+v, chat = %q", resp, w.chat)
+	}
+	if len(w.conv.order) != 1 || len(w.restorer.reqs) != 1 {
+		t.Fatalf("forks = %v, restores = %+v", w.conv.order, w.restorer.reqs)
+	}
+}
+
+func TestRestore_TurnFollowedByInteractiveAnswerCutsAtItsTurnEnded(t *testing.T) {
+	w := newWorld()
+	turn := w.conv.user(t, chatID, me, "choose a color")
+	w.conv.assistant(t, chatID, turn.ID, true)
+	w.conv.ended(t, chatID, turn.ID, oldSHA) // version ends at 3
+	answer, err := conversations.NewPayload(
+		conversations.ToolResultView{Preview: "blue", AnsweredBy: me},
+		conversations.ToolResultLLM{Output: "blue"},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	callID, answeredBy := "ask-1", me
+	w.conv.put(chatID, conversations.Message{
+		Type: conversations.TypeToolResult, AccountID: &answeredBy, TurnID: &turn.ID, ToolCallID: &callID, Payload: answer,
+	})
+	w.conv.assistant(t, chatID, turn.ID, false)
+	w.conv.ended(t, chatID, turn.ID, lastSHA)
+
+	resp, err := w.restore(chatID, turn.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.ForkedAtPosition != 3 || resp.RestoredSHA != oldSHA {
+		t.Fatalf("resp = %+v, want the first turn_ended before the interactive answer", resp)
+	}
+}
+
+func TestRestore_Errors(t *testing.T) {
+	t.Run("unknown turn", func(t *testing.T) {
+		w := newWorld()
+		if _, err := w.restore(chatID, "missing"); !errors.Is(err, conversations.ErrNotFound) {
+			t.Fatalf("err = %v, want not found", err)
+		}
+	})
+	t.Run("turn outside lineage", func(t *testing.T) {
+		w := newWorld()
+		w.conv.threads["other-thread"] = &fakeThread{}
+		foreign := w.conv.turn(t, "other-thread", me, "foreign", oldSHA)
+		if _, err := w.restore(chatID, foreign.ID); !errors.Is(err, rewind.ErrTurnNotInLineage) {
+			t.Fatalf("err = %v, want turn outside lineage", err)
+		}
+	})
+	t.Run("turn not finished", func(t *testing.T) {
+		w := newWorld()
+		open := w.conv.user(t, chatID, me, "still running")
+		w.conv.assistant(t, chatID, open.ID, false)
+		if _, err := w.restore(chatID, open.ID); !errors.Is(err, rewind.ErrTurnNotFinished) {
+			t.Fatalf("err = %v, want turn not finished", err)
+		}
+		if len(w.conv.order) != 0 || len(w.restorer.reqs) != 0 {
+			t.Fatalf("forks = %v, restores = %+v", w.conv.order, w.restorer.reqs)
+		}
+	})
+	t.Run("running turn is busy", func(t *testing.T) {
+		w := newWorld()
+		open := w.conv.user(t, chatID, me, "still running")
+		w.busy = true
+		if _, err := w.restore(chatID, open.ID); !errors.Is(err, ticket.ErrBusy) {
+			t.Fatalf("err = %v, want busy", err)
+		}
+	})
+	t.Run("replaced thread", func(t *testing.T) {
+		w := newWorld()
+		turn := w.conv.turn(t, chatID, me, "one", oldSHA)
+		w.chat = "new-current-thread"
+		if _, err := w.restore(chatID, turn.ID); !errors.Is(err, conversations.ErrNotFound) {
+			t.Fatalf("err = %v, want not found", err)
+		}
+	})
 }
 
 func TestRestoreMessage(t *testing.T) {

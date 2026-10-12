@@ -239,6 +239,7 @@ func (s *service) RunTurn(ctx context.Context, req interfaces.SessionAgentTurnRe
 	s.keepState(ctx, req, string(result.StopReason), result.FinalMessage, strings.Join(notes, "\n"), calls.list())
 	return interfaces.SessionAgentTurnResult{
 		StopReason:         string(result.StopReason),
+		ProviderErr:        result.ProviderErr,
 		FinalMessage:       final,
 		TokensUsed:         result.TokensUsed,
 		CreditsScaled:      result.CreditsScaled,

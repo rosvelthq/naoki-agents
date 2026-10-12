@@ -1,0 +1,22 @@
+package threadturn
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+
+	"naokiagents/service/core/domain/llmcredential"
+	"naokiagents/service/core/ports/output"
+)
+
+func TestFailureNotice(t *testing.T) {
+	byok := fmt.Errorf("turn: %w", &llmcredential.RejectedError{Provider: "openai", Label: "Prod key", Err: output.ErrLLMUnauthorized})
+	got := FailureNotice(byok)
+	if !strings.Contains(got, "OpenAI key \"Prod key\" was rejected") || !strings.Contains(got, "Settings → LLM keys") {
+		t.Fatalf("notice = %q", got)
+	}
+	if FailureNotice(errors.New("upstream 500")) != "" || FailureNotice(nil) != "" {
+		t.Fatal("only failures the user can fix get a notice")
+	}
+}

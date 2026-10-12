@@ -53,10 +53,9 @@ func (s *loopState) runLoop(ctx context.Context) (agentloop.RunResult, error) {
 			if errors.Is(ctx.Err(), context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) {
 				return s.result(agentloop.StopBudgetWallClock), nil
 			}
-			if errors.Is(err, output.ErrLLMRefusal) {
-				return s.result(agentloop.StopProviderError), nil
-			}
-			return s.result(agentloop.StopProviderError), nil
+			res := s.result(agentloop.StopProviderError)
+			res.ProviderErr = err
+			return res, nil
 		}
 		s.totalTokens += resp.Usage.TotalTokens
 

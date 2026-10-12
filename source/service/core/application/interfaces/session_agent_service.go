@@ -52,7 +52,9 @@ type SessionAgentTurnEvents struct {
 
 // SessionAgentTurnResult is the terminal outcome of a session agent turn.
 type SessionAgentTurnResult struct {
-	StopReason         string
+	StopReason string
+	// ProviderErr is why a PROVIDER_ERROR turn failed (nil otherwise).
+	ProviderErr        error
 	FinalMessage       string
 	TokensUsed         int
 	CreditsScaled      int64

@@ -386,6 +386,9 @@ func (u *UseCase) streamAgentRunAttached(ctx context.Context, cmd Command, lease
 			return
 		}
 		cleanStop = result.StopReason == agentloop.StopDone || result.StopReason == agentloop.StopAwaitingUser
+		if text := threadturn.FailureNotice(result.ProviderErr); text != "" {
+			u.noticeTurn(context.WithoutCancel(runCtx), prepared, cmd.ConversationID, text, emit)
+		}
 		_ = emit(sendlib.StreamEvent{
 			Kind: sendlib.EventDone,
 			Done: sendlib.DonePayload{
@@ -399,6 +402,19 @@ func (u *UseCase) streamAgentRunAttached(ctx context.Context, cmd Command, lease
 		})
 		u.finishTurn(context.WithoutCancel(runCtx), prepared, cmd.ConversationID, string(result.StopReason), false, emit)
 	}
+}
+
+// noticeTurn tells the user, inside the turn, why it failed when they can fix it.
+func (u *UseCase) noticeTurn(ctx context.Context, prepared preparedRun, threadID, text string, emit func(sendlib.StreamEvent) bool) {
+	row, err := threadturn.Notice(ctx, u.conversations, prepared.orgID, threadID, prepared.turn, text)
+	if err != nil {
+		return
+	}
+	position := int64(0)
+	if row.Position != nil {
+		position = *row.Position
+	}
+	_ = emit(sendlib.StreamEvent{Kind: sendlib.EventMessageCommitted, MessageID: row.ID, Position: position})
 }
 
 func (u *UseCase) finishTurn(ctx context.Context, prepared preparedRun, threadID, stopReason string, failed bool, emit func(sendlib.StreamEvent) bool) {

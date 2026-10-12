@@ -136,4 +136,7 @@ type RunResult struct {
 	PlateCostScaled    int64
 	PlateCurrency      string
 	PlateCreditsScaled int64
+	// ProviderErr is the error behind StopProviderError, so the turn can tell
+	// the user why it failed (a rejected organization key, for example).
+	ProviderErr error
 }

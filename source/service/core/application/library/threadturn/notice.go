@@ -1,0 +1,56 @@
+package threadturn
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"naokiagents/service/core/application/interfaces"
+	"naokiagents/service/core/domain/llmcredential"
+	"naokiagents/services/conversations"
+)
+
+// FailureNotice is what the user reads when a turn fails for a reason they
+// can fix; empty when the failure is ours to fix. Turns that used to end as a
+// bare "failed" left an organization guessing why its own key stopped working.
+func FailureNotice(err error) string {
+	var byok *llmcredential.RejectedError
+	if errors.As(err, &byok) {
+		return fmt.Sprintf("Your organization's %s key %q was rejected by the provider. Update or remove it in Settings → LLM keys.", providerName(byok.Provider), byok.Label)
+	}
+	return ""
+}
+
+// Notice records text as a system notice inside the turn, before it ends.
+func Notice(ctx context.Context, history interfaces.ConversationHistory, orgID, threadID string, marker Marker, text string) (conversations.Message, error) {
+	payload, err := conversations.NewPayload(conversations.EventView{Kind: conversations.EventNotice, Text: text}, nil)
+	if err != nil {
+		return conversations.Message{}, err
+	}
+	turnID := marker.ID
+	rows, err := history.Append(ctx, conversations.Append{
+		OrganizationID: orgID,
+		ThreadID:       threadID,
+		Messages:       []conversations.NewMessage{{Type: conversations.TypeEvent, TurnID: &turnID, Payload: payload}},
+	})
+	if err != nil {
+		return conversations.Message{}, fmt.Errorf("persist turn notice: %w", err)
+	}
+	if len(rows) != 1 {
+		return conversations.Message{}, fmt.Errorf("persist turn notice: append returned %d rows", len(rows))
+	}
+	return rows[0], nil
+}
+
+func providerName(p string) string {
+	switch p {
+	case "openai":
+		return "OpenAI"
+	case "anthropic":
+		return "Anthropic"
+	case "gemini":
+		return "Gemini"
+	default:
+		return p
+	}
+}

@@ -39,7 +39,9 @@ type AgenticAgentTurnEvents struct {
 }
 
 type AgenticAgentTurnResult struct {
-	StopReason         string
+	StopReason string
+	// ProviderErr is why a PROVIDER_ERROR turn failed (nil otherwise).
+	ProviderErr        error
 	FinalMessage       string
 	TokensUsed         int
 	CreditsScaled      int64

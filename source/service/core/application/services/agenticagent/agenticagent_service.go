@@ -159,6 +159,7 @@ func (s *service) RunTurn(ctx context.Context, req interfaces.AgenticAgentTurnRe
 	}
 	return interfaces.AgenticAgentTurnResult{
 		StopReason:         string(result.StopReason),
+		ProviderErr:        result.ProviderErr,
 		FinalMessage:       result.FinalMessage,
 		TokensUsed:         result.TokensUsed,
 		CreditsScaled:      result.CreditsScaled,

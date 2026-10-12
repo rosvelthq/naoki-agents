@@ -439,6 +439,11 @@ func (r Runtime) RunSessionTurn(ctx context.Context, in TurnInput, leaseID strin
 		stopReason, head, err := r.runOneAgentTurn(ctx, in, &prepared, marker, emit)
 		if err != nil {
 			emit(ErrorStreamEvent(err))
+			if text := threadturn.FailureNotice(err); text != "" {
+				if row, noticeErr := threadturn.Notice(context.WithoutCancel(ctx), r.Conversations, prepared.OrgID, prepared.ChatThreadID, marker, text); noticeErr == nil {
+					emitCommitted(emit, row)
+				}
+			}
 			r.finishTurn(context.WithoutCancel(ctx), prepared, marker, stopReason, head, true, emit)
 			return
 		}
@@ -755,6 +760,11 @@ func (r Runtime) runOneAgentTurn(
 	} else if sealed := journal.Seal(); len(sealed) > 0 {
 		if sealErr := flushJournal(sealed); sealErr != nil && err == nil {
 			err = sealErr
+		}
+	}
+	if text := threadturn.FailureNotice(result.ProviderErr); text != "" {
+		if row, noticeErr := threadturn.Notice(context.WithoutCancel(ctx), r.Conversations, prepared.OrgID, prepared.ChatThreadID, marker, text); noticeErr == nil {
+			emitCommitted(emit, row)
 		}
 	}
 	if err != nil {

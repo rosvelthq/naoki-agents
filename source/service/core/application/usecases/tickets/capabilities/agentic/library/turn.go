@@ -291,10 +291,20 @@ func (r Runtime) runTurn(ctx context.Context, in RunTurnInput, events chan<- ses
 				PlateCreditsScaled: result.PlateCreditsScaled,
 			},
 		})
+		if text := threadturn.FailureNotice(result.ProviderErr); text != "" {
+			if row, noticeErr := threadturn.Notice(context.WithoutCancel(ctx), r.Conversations, in.Prepared.OrgID, in.ThreadID, marker, text); noticeErr == nil {
+				emitCommitted(emit, row)
+			}
+		}
 		r.finishTurn(context.WithoutCancel(ctx), in.Prepared, marker, result.StopReason, false, emit)
 		return
 	}
 	emit(sessionlib.ErrorStreamEvent(err))
+	if text := threadturn.FailureNotice(err); text != "" {
+		if row, noticeErr := threadturn.Notice(context.WithoutCancel(ctx), r.Conversations, in.Prepared.OrgID, in.ThreadID, marker, text); noticeErr == nil {
+			emitCommitted(emit, row)
+		}
+	}
 	r.finishTurn(context.WithoutCancel(ctx), in.Prepared, marker, "PROVIDER_ERROR", true, emit)
 	if r.Logger != nil {
 		r.Logger.Log(domainlog.NewWarn("agentic turn failed",

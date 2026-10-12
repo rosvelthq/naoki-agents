@@ -92,3 +92,17 @@ func Last4(secret string) string {
 	}
 	return string(runes[len(runes)-4:])
 }
+
+// RejectedError is a call the provider refused with the organization's own
+// key. There is no fallback to platform keys, so the user has to fix the key.
+type RejectedError struct {
+	Provider string
+	Label    string
+	Err      error
+}
+
+func (e *RejectedError) Error() string {
+	return "organization " + e.Provider + " credential \"" + e.Label + "\" was rejected"
+}
+
+func (e *RejectedError) Unwrap() error { return e.Err }

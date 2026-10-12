@@ -231,6 +231,9 @@ func TestRun_PermanentLLMErrorStopsProvider(t *testing.T) {
 	if res.StopReason != agentloop.StopProviderError {
 		t.Fatalf("StopReason = %q, want PROVIDER_ERROR", res.StopReason)
 	}
+	if !errors.Is(res.ProviderErr, output.ErrLLMPermanent) {
+		t.Fatalf("ProviderErr = %v, want the provider error the turn can report", res.ProviderErr)
+	}
 }
 
 func TestRun_RefusalStopsProvider(t *testing.T) {

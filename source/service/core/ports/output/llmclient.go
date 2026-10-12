@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"naokiagents/service/core/domain/llmcredential"
 )
 
 const (
@@ -145,17 +146,8 @@ type LLMTokenUsage struct {
 	CredentialSource    string
 }
 
-type ErrBYOKCredentialFailed struct {
-	Provider string
-	Label    string
-	Err      error
-}
-
-func (e *ErrBYOKCredentialFailed) Error() string {
-	return "organization " + e.Provider + " credential \"" + e.Label + "\" was rejected"
-}
-
-func (e *ErrBYOKCredentialFailed) Unwrap() error { return e.Err }
+// ErrBYOKCredentialFailed is the domain error for a rejected organization key.
+type ErrBYOKCredentialFailed = llmcredential.RejectedError
 
 // Sentinel errors for SendMessage implementations and strict model routing.
 var (

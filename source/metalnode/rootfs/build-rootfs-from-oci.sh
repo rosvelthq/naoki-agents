@@ -379,9 +379,25 @@ image_start_config "$IMAGE" >"$OCI_CONFIG"
 
 CID="$(create_container "$IMAGE")"
 TAR="$WORKDIR/rootfs.tar"
+# A busy unmount (udev/blkid probing right after rsync) clears within seconds.
+# The rootfs: event=... lines are the node's metrics for this path.
+unmount_retry() {
+  local i
+  for i in 1 2 3 4 5; do
+    if umount "$1" 2>/dev/null; then
+      if (( i > 1 )); then echo "rootfs: event=umount_retry attempts=$i path=$1" >&2; fi
+      return 0
+    fi
+    sleep "$i"
+  done
+  echo "rootfs: event=umount_failed attempts=5 path=$1" >&2
+  return 1
+}
 cleanup() {
   remove_container "$CID" >/dev/null 2>&1 || true
-  umount "$WORKDIR/mnt" 2>/dev/null || true
+  if grep -qs " $WORKDIR/mnt " /proc/mounts && ! unmount_retry "$WORKDIR/mnt"; then
+    return # still mounted: rm -rf would recurse into the template
+  fi
   rm -rf "$WORKDIR"
 }
 trap cleanup EXIT
@@ -434,6 +450,6 @@ if ! rsync -aH "$EXTRACT/" "$WORKDIR/mnt/"; then
   exit 1
 fi
 
-umount "$WORKDIR/mnt"
+unmount_retry "$WORKDIR/mnt"
 printf '%s\n' "$STAMP_PAYLOAD" >"$STAMP"
 echo "rootfs template ready: $OUT (contract ${POD_RUNTIME_CONTRACT})"

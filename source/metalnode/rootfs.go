@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -37,14 +38,37 @@ func templateBaseName(image string) string {
 
 var templateBuildLocks sync.Map
 
-func ensureTemplateRootfs(ctx context.Context, scripts, image, nkpodBin string) (string, error) {
+func templateLock(template string) *sync.Mutex {
+	lockValue, _ := templateBuildLocks.LoadOrStore(filepath.Clean(template), &sync.Mutex{})
+	return lockValue.(*sync.Mutex)
+}
+
+// withTemplateRootfs builds (or reuses) the template for image and runs use on it
+// while still holding the template lock: a rebuild rewrites the file in place and
+// eviction deletes it, so neither may run while a boot is cloning it.
+func withTemplateRootfs(ctx context.Context, scripts, image, nkpodBin string, use func(template string) error) error {
 	template := templateRootfsPath(image)
-	lockValue, _ := templateBuildLocks.LoadOrStore(template, &sync.Mutex{})
-	lock := lockValue.(*sync.Mutex)
+	lock := templateLock(template)
 	lock.Lock()
-	defer lock.Unlock()
+	err := buildTemplateRootfs(ctx, scripts, image, template, nkpodBin)
+	if err == nil {
+		touchTemplateLRU(template)
+		err = use(template)
+	}
+	lock.Unlock()
+	if err != nil {
+		return err
+	}
+	if err := enforceTemplateCacheBudget(template); err != nil {
+		// Budget enforcement must not fail the boot; log via stderr from caller if needed.
+		fmt.Fprintf(os.Stderr, "template cache eviction: %v\n", err)
+	}
+	return nil
+}
+
+func buildTemplateRootfs(ctx context.Context, scripts, image, template, nkpodBin string) error {
 	if err := os.MkdirAll(filepath.Dir(template), 0o755); err != nil {
-		return "", err
+		return err
 	}
 	mountBin := filepath.Join(filepath.Dir(nkpodBin), "naoki-mount-ext4")
 	args := []string{image, template, nkpodBin}
@@ -52,14 +76,9 @@ func ensureTemplateRootfs(ctx context.Context, scripts, image, nkpodBin string) 
 		args = append(args, mountBin)
 	}
 	if err := runScript(ctx, filepath.Join(scripts, "build-rootfs-from-oci.sh"), args...); err != nil {
-		return "", fmt.Errorf("rootfs template: %w", err)
+		return fmt.Errorf("rootfs template: %w", err)
 	}
-	touchTemplateLRU(template)
-	if err := enforceTemplateCacheBudget(template); err != nil {
-		// Budget enforcement must not fail the boot; log via stderr from caller if needed.
-		fmt.Fprintf(os.Stderr, "template cache eviction: %v\n", err)
-	}
-	return template, nil
+	return nil
 }
 
 func touchTemplateLRU(template string) {
@@ -122,7 +141,14 @@ func enforceTemplateCacheBudget(keep string) error {
 			if filepath.Clean(v.path) == keep {
 				continue
 			}
-			if err := removeTemplateArtifacts(v.path); err != nil {
+			// A template another boot is building or cloning is in use: skip it.
+			victimLock := templateLock(v.path)
+			if !victimLock.TryLock() {
+				continue
+			}
+			err := removeTemplateArtifacts(v.path)
+			victimLock.Unlock()
+			if err != nil {
 				return err
 			}
 			total -= v.size
@@ -190,7 +216,7 @@ func removeTemplateArtifacts(ext4Path string) error {
 
 // injectVariables writes Docker-style -e vars into the cloned guest disk
 // so thin PID1 / oci-start can source them (image Config.Env is stamped separately).
-func injectVariables(rootfsPath string, env map[string]string) error {
+func injectVariables(rootfsPath string, env map[string]string) (err error) {
 	if len(env) == 0 {
 		return nil
 	}
@@ -204,13 +230,23 @@ func injectVariables(rootfsPath string, env map[string]string) error {
 	if err != nil {
 		return err
 	}
-	defer func() { _ = os.RemoveAll(mnt) }()
 
 	mount := exec.Command("mount", rootfsPath, mnt)
 	if out, err := mount.CombinedOutput(); err != nil {
+		_ = os.Remove(mnt)
 		return fmt.Errorf("mount rootfs: %w: %s", err, strings.TrimSpace(string(out)))
 	}
-	defer func() { _ = exec.Command("umount", mnt).Run() }()
+	defer func() {
+		if uerr := unmountWithRetry(mnt); uerr != nil {
+			// Still mounted: removing the tree would delete the guest's files, and
+			// booting a disk the host still has mounted corrupts it.
+			if err == nil {
+				err = uerr
+			}
+			return
+		}
+		_ = os.Remove(mnt)
+	}()
 
 	dir := filepath.Join(mnt, "usr", "local", "lib", "naoki")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
@@ -221,6 +257,38 @@ func injectVariables(rootfsPath string, env map[string]string) error {
 		fmt.Fprintf(&b, "%s=%s\n", k, env[k])
 	}
 	return os.WriteFile(filepath.Join(dir, "runtime.env"), []byte(b.String()), 0o644)
+}
+
+const umountAttempts = 5
+
+var (
+	umountCmd = func(path string) ([]byte, error) {
+		return exec.Command("umount", path).CombinedOutput()
+	}
+	umountBackoff = 200 * time.Millisecond
+)
+
+// unmountWithRetry retries an unmount that fails with "target is busy" (udev or
+// blkid probing the loop device right after a write). It never detaches lazily:
+// the disk is handed to Firecracker next, and a lingering host mount corrupts it.
+// The rootfs: event=... lines are the node's only metrics for this path.
+func unmountWithRetry(path string) error {
+	var out []byte
+	var err error
+	for attempt := 1; attempt <= umountAttempts; attempt++ {
+		if out, err = umountCmd(path); err == nil {
+			if attempt > 1 {
+				log.Printf("rootfs: event=umount_retry attempts=%d path=%s", attempt, path)
+			}
+			return nil
+		}
+		if attempt < umountAttempts {
+			time.Sleep(time.Duration(attempt) * umountBackoff)
+		}
+	}
+	detail := strings.TrimSpace(string(out))
+	log.Printf("rootfs: event=umount_failed attempts=%d path=%s: %v: %s", umountAttempts, path, err, detail)
+	return fmt.Errorf("umount %s: %w: %s", path, err, detail)
 }
 
 // cloneRootfsForVM copies the pristine template into a writable per-VM disk.

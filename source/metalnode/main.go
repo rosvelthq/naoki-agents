@@ -589,30 +589,30 @@ func (s *server) bootEnv(ctx context.Context, p *project, env ecosystem.WireUnit
 		return ecosystem.WireUnit{}, err
 	}
 
-	template, err := ensureTemplateRootfs(ctx, s.scripts, image, nkpodBin)
-	if err != nil {
+	vmDir := filepath.Join(dataDir, "vms", sanitizeID(p.jobID), sanitizeID(name))
+	rootfs := filepath.Join(vmDir, "rootfs.ext4")
+	if err := os.MkdirAll(vmDir, 0o755); err != nil {
+		return ecosystem.WireUnit{}, err
+	}
+	if err := withTemplateRootfs(ctx, s.scripts, image, nkpodBin, func(template string) error {
+		if err := cloneRootfsForVM(template, rootfs); err != nil {
+			return fmt.Errorf("rootfs clone: %w", err)
+		}
+		return nil
+	}); err != nil {
+		_ = os.RemoveAll(vmDir)
 		return ecosystem.WireUnit{}, err
 	}
 
 	tap := tapName(p.jobID, name)
 	podIP := p.allocPodIP()
 	if err := attachTapToBridge(ctx, tap, p.bridge); err != nil {
+		_ = os.RemoveAll(vmDir)
 		return ecosystem.WireUnit{}, fmt.Errorf("network: %w", err)
 	}
-
-	vmDir := filepath.Join(dataDir, "vms", sanitizeID(p.jobID), sanitizeID(name))
-	rootfs := filepath.Join(vmDir, "rootfs.ext4")
 	abortNet := func() {
 		_ = teardownTap(tap)
 		_ = os.RemoveAll(vmDir)
-	}
-	if err := os.MkdirAll(vmDir, 0o755); err != nil {
-		_ = teardownTap(tap)
-		return ecosystem.WireUnit{}, err
-	}
-	if err := cloneRootfsForVM(template, rootfs); err != nil {
-		abortNet()
-		return ecosystem.WireUnit{}, fmt.Errorf("rootfs clone: %w", err)
 	}
 	if err := injectVariables(rootfs, env.Env); err != nil {
 		abortNet()

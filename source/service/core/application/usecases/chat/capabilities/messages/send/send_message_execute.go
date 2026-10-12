@@ -28,7 +28,11 @@ import (
 )
 
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
-	model, err := sendlib.ResolveModel(cmd.Model, u.defaultModel)
+	requested, err := u.policyModel(ctx, cmd.Model)
+	if err != nil {
+		return Response{}, err
+	}
+	model, err := sendlib.ResolveModel(requested, u.defaultModel)
 	if err != nil {
 		return Response{}, err
 	}

@@ -26,6 +26,7 @@ import (
 	bucketrepo "naokiagents/service/adapters/repositories/bucketrepository/postgresql"
 	environmentrepo "naokiagents/service/adapters/repositories/environmentrepository/postgresql"
 	llmcredentialrepo "naokiagents/service/adapters/repositories/llmorgcredentialrepository/postgresql"
+	llmorgmodelrepo "naokiagents/service/adapters/repositories/llmorgmodelrepository/postgresql"
 	llmusagerepo "naokiagents/service/adapters/repositories/llmusagerepository/postgresql"
 	mcpserverrepo "naokiagents/service/adapters/repositories/mcpserverrepository/postgresql"
 	memorymaintenancerepo "naokiagents/service/adapters/repositories/memorymaintenance/postgresql"
@@ -84,6 +85,9 @@ import (
 	deletellmcredential "naokiagents/service/core/application/usecases/organizations/resources/llmcredentials/delete"
 	listllmcredentials "naokiagents/service/core/application/usecases/organizations/resources/llmcredentials/list"
 	verifyllmcredential "naokiagents/service/core/application/usecases/organizations/resources/llmcredentials/verify"
+	listllmmodels "naokiagents/service/core/application/usecases/organizations/resources/llmmodels/list"
+	resetllmmodels "naokiagents/service/core/application/usecases/organizations/resources/llmmodels/reset"
+	updatellmmodels "naokiagents/service/core/application/usecases/organizations/resources/llmmodels/update"
 	createorganization "naokiagents/service/core/application/usecases/organizations/resources/organizations/create"
 	listorganizations "naokiagents/service/core/application/usecases/organizations/resources/organizations/list"
 	listorganizationroles "naokiagents/service/core/application/usecases/organizations/resources/roles/list"
@@ -208,6 +212,7 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 	r.Naokifile = naokifilevirtualsrepo.NewRepository(pg)
 	r.Template = templaterepo.NewRepository(pg)
 	r.LLMOrgCredential = llmcredentialrepo.NewRepository(pg)
+	r.LLMOrgModel = llmorgmodelrepo.NewRepository(pg)
 	r.SlackIntegration = slackrepo.NewRepository(pg)
 	r.BillingPlan = billingplanrepo.NewRepository(pg)
 	r.BillingSubscription = billingsubrepo.NewRepository(pg)
@@ -413,6 +418,9 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 	d.UseCases.ListLLMCredentials = listllmcredentials.NewUseCase(r.LLMOrgCredential, orgKeys)
 	d.UseCases.DeleteLLMCredential = deletellmcredential.NewUseCase(r.LLMOrgCredential, orgKeys)
 	d.UseCases.VerifyLLMCredential = verifyllmcredential.NewUseCase(r.LLMOrgCredential, orgKeys, d.Infra.LLMRegistry)
+	d.UseCases.ListLLMModels = listllmmodels.NewUseCase(r.LLMOrgModel, d.Infra.LLMModels)
+	d.UseCases.UpdateLLMModels = updatellmmodels.NewUseCase(r.LLMOrgModel, d.Infra.LLMModels)
+	d.UseCases.ResetLLMModels = resetllmmodels.NewUseCase(r.LLMOrgModel, d.Infra.LLMModels)
 
 	app = composition.NewApp()
 	if err := composition.RegisterAll(app, composition.RegisterDeps{
@@ -439,6 +447,7 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 			BillingOverride:     r.BillingOverride,
 			BillingEvent:        r.BillingEvent,
 			LLMOrgCredential:    r.LLMOrgCredential,
+			LLMOrgModel:         r.LLMOrgModel,
 			EnvironmentUsage:    envUsage,
 			Thread:              r.Thread,
 		},

@@ -42,6 +42,7 @@ import (
 	currentorganization "naokiagents/service/core/application/services/currentorganization"
 	"naokiagents/service/core/application/services/dependencyanalyzer"
 	"naokiagents/service/core/application/services/llmcapabilities"
+	"naokiagents/service/core/application/services/llmmodels/modelpolicy"
 	mcpserverssvc "naokiagents/service/core/application/services/mcp/servers"
 	"naokiagents/service/core/application/services/messageattachments"
 	organizationinvitesvc "naokiagents/service/core/application/services/organizationinvite"
@@ -218,6 +219,7 @@ type PlatformRepos struct {
 	BillingOverride     output.BillingEntitlementOverrideRepository
 	BillingEvent        output.BillingWebhookEventRepository
 	LLMOrgCredential    output.LLMOrgCredentialRepository
+	LLMOrgModel         output.LLMOrgModelRepository
 	EnvironmentUsage    output.EnvironmentUsageRepository
 	Thread              output.ThreadRepository
 }
@@ -615,6 +617,9 @@ func RegisterAll(app *App, deps RegisterDeps) error {
 	}
 	AddScoped(app, func(di.Resolver) (interfaces.LLMCapabilitiesService, error) {
 		return llmcapabilities.NewService(deps.PricingCatalog), nil
+	})
+	AddScoped(app, func(di.Resolver) (interfaces.ModelPolicyService, error) {
+		return modelpolicy.NewService(deps.Platform.LLMOrgModel), nil
 	})
 
 	registerMemory(app, deps)
@@ -1457,6 +1462,7 @@ func registerChatUseCases(app *App, deps RegisterDeps) {
 		}
 		uc.WithMemory(di.MustGet[interfaces.UserMemoryService](r), deps.Logger)
 		uc.WithStatus(di.MustGet[interfaces.AssistantStatusService](r))
+		uc.WithModelPolicy(di.MustGet[interfaces.ModelPolicyService](r))
 		return uc, nil
 	})
 }
@@ -1639,7 +1645,7 @@ func registerSessionUseCases(app *App, deps RegisterDeps) {
 				PublicBaseURL:     deps.EnvironmentPublicBaseURL,
 			},
 		).WithAttachments(di.MustGet[interfaces.MessageAttachmentsService](r)).WithEntitlements(di.MustGet[interfaces.EntitlementsService](r)).WithBroadcast(deps.Broadcast).
-			WithMemory(di.MustGet[interfaces.UserMemoryService](r), di.MustGet[interfaces.SessionMemoryService](r), deps.Logger), nil
+			WithMemory(di.MustGet[interfaces.UserMemoryService](r), di.MustGet[interfaces.SessionMemoryService](r), deps.Logger).WithModelPolicy(di.MustGet[interfaces.ModelPolicyService](r)), nil
 	})
 	AddScoped(app, func(r di.Resolver) (*answersessionmessage.UseCase, error) {
 		var envs output.EnvironmentRepository
@@ -1671,7 +1677,7 @@ func registerSessionUseCases(app *App, deps RegisterDeps) {
 				PublicBaseURL:     deps.EnvironmentPublicBaseURL,
 			},
 		).WithAttachments(di.MustGet[interfaces.MessageAttachmentsService](r)).WithBroadcast(deps.Broadcast).
-			WithMemory(di.MustGet[interfaces.UserMemoryService](r), di.MustGet[interfaces.SessionMemoryService](r), deps.Logger), nil
+			WithMemory(di.MustGet[interfaces.UserMemoryService](r), di.MustGet[interfaces.SessionMemoryService](r), deps.Logger).WithModelPolicy(di.MustGet[interfaces.ModelPolicyService](r)), nil
 	})
 	AddScoped(app, func(r di.Resolver) (*interruptsession.UseCase, error) {
 		return interruptsession.NewUseCase(
@@ -1716,7 +1722,7 @@ func registerSessionUseCases(app *App, deps RegisterDeps) {
 			di.MustGet[output.TicketMemberRepository](r),
 			di.MustGet[output.SessionStateRepository](r),
 			deps.Sessions.DefaultModel,
-		).WithAttachments(di.MustGet[interfaces.MessageAttachmentsService](r)).WithEntitlements(di.MustGet[interfaces.EntitlementsService](r)).WithBroadcast(deps.Broadcast), nil
+		).WithAttachments(di.MustGet[interfaces.MessageAttachmentsService](r)).WithEntitlements(di.MustGet[interfaces.EntitlementsService](r)).WithBroadcast(deps.Broadcast).WithModelPolicy(di.MustGet[interfaces.ModelPolicyService](r)), nil
 	})
 	AddScoped(app, func(r di.Resolver) (*pressuresession.UseCase, error) {
 		return pressuresession.NewUseCase(
@@ -1826,7 +1832,7 @@ func registerAgenticUseCases(app *App, deps RegisterDeps) {
 				MaxHistoryTokens: deps.Agentic.MaxHistoryTokens,
 				LeaseTimeout:     lease,
 			},
-		).WithAttachments(di.MustGet[interfaces.MessageAttachmentsService](r)).WithEntitlements(di.MustGet[interfaces.EntitlementsService](r)), nil
+		).WithAttachments(di.MustGet[interfaces.MessageAttachmentsService](r)).WithEntitlements(di.MustGet[interfaces.EntitlementsService](r)).WithModelPolicy(di.MustGet[interfaces.ModelPolicyService](r)), nil
 	})
 	AddScoped(app, func(r di.Resolver) (*answeragenticmessage.UseCase, error) {
 		prompts := di.MustGet[promptresolver.Service](r)
@@ -1862,6 +1868,6 @@ func registerAgenticUseCases(app *App, deps RegisterDeps) {
 				MaxHistoryTokens: deps.Agentic.MaxHistoryTokens,
 				LeaseTimeout:     lease,
 			},
-		).WithAttachments(di.MustGet[interfaces.MessageAttachmentsService](r)), nil
+		).WithAttachments(di.MustGet[interfaces.MessageAttachmentsService](r)).WithModelPolicy(di.MustGet[interfaces.ModelPolicyService](r)), nil
 	})
 }

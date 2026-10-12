@@ -50,6 +50,7 @@ func Bootstrap(cfg config.Config, workerCtx context.Context) (*dependencies.Depe
 	}
 	deps.Config = cfg
 	deps.Infra.LLMPricing = runtimeRegistry
+	deps.Infra.LLMModels = runtimeRegistry
 
 	state, err := wire.WireInfra(cfg, deps)
 	if err != nil {

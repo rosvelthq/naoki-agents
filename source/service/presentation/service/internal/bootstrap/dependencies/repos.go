@@ -24,5 +24,6 @@ type Repos struct {
 	BillingOverride     output.BillingEntitlementOverrideRepository
 	BillingEvent        output.BillingWebhookEventRepository
 	LLMOrgCredential    output.LLMOrgCredentialRepository
+	LLMOrgModel         output.LLMOrgModelRepository
 	Thread              output.ThreadRepository
 }

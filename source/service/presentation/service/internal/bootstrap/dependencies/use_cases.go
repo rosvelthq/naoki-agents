@@ -18,6 +18,9 @@ import (
 	deletellmcredential "naokiagents/service/core/application/usecases/organizations/resources/llmcredentials/delete"
 	listllmcredentials "naokiagents/service/core/application/usecases/organizations/resources/llmcredentials/list"
 	verifyllmcredential "naokiagents/service/core/application/usecases/organizations/resources/llmcredentials/verify"
+	listllmmodels "naokiagents/service/core/application/usecases/organizations/resources/llmmodels/list"
+	resetllmmodels "naokiagents/service/core/application/usecases/organizations/resources/llmmodels/reset"
+	updatellmmodels "naokiagents/service/core/application/usecases/organizations/resources/llmmodels/update"
 	createorganization "naokiagents/service/core/application/usecases/organizations/resources/organizations/create"
 	listorganizations "naokiagents/service/core/application/usecases/organizations/resources/organizations/list"
 	listorganizationroles "naokiagents/service/core/application/usecases/organizations/resources/roles/list"
@@ -69,6 +72,9 @@ type UseCaseDeps struct {
 	ListLLMCredentials  *listllmcredentials.UseCase
 	DeleteLLMCredential *deletellmcredential.UseCase
 	VerifyLLMCredential *verifyllmcredential.UseCase
+	ListLLMModels       *listllmmodels.UseCase
+	UpdateLLMModels     *updatellmmodels.UseCase
+	ResetLLMModels      *resetllmmodels.UseCase
 	ListOrgRoles        *listorganizationroles.UseCase
 	ListProjectRoles    *listprojectroles.UseCase
 	ListBillingPlans    *listplans.UseCase

@@ -69,6 +69,7 @@ type InfraDeps struct {
 	JobQueue       output.JobQueue
 	LLMRegistry    *llmregistry.Registry
 	LLMPricing     output.LLMPricingCatalog
+	LLMModels      output.LLMModelCatalog
 	// OrgKeys is nil when no KMS key or local master key is configured.
 	OrgKeys interfaces.OrgKeysService
 	// PreviewLimits caps preview boots by resources and sweeps monthly overuse.

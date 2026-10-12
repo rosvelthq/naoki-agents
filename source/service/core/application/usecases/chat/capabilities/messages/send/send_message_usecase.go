@@ -1,10 +1,12 @@
 package send
 
 import (
+	"context"
 	"time"
 
 	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/application/services/agentloop"
+	"naokiagents/service/core/domain/llmmodelpolicy"
 	"naokiagents/service/core/ports/output"
 )
 
@@ -19,6 +21,7 @@ type LLMClient interface {
 }
 
 type UseCase struct {
+	models           interfaces.ModelPolicyService
 	chats            output.ChatRepository
 	conversations    conversationHistory
 	loop             agentloop.AgentLoop
@@ -163,3 +166,16 @@ func NewUseCase(
 }
 
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
+
+// WithModelPolicy applies the organization's model catalog copy (L5).
+func (u *UseCase) WithModelPolicy(models interfaces.ModelPolicyService) *UseCase {
+	u.models = models
+	return u
+}
+
+func (u *UseCase) policyModel(ctx context.Context, requested string) (string, error) {
+	if u.models == nil {
+		return requested, nil
+	}
+	return u.models.Resolve(ctx, requested, llmmodelpolicy.PurposeChat, u.defaultModel)
+}

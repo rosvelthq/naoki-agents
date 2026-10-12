@@ -11,6 +11,7 @@ import (
 	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
 	"naokiagents/service/adapters/httpapi/platform/internal/requestscope"
+	"naokiagents/service/adapters/httpapi/platform/internal/usecasehttperr"
 	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/application/library/messageid"
 	"naokiagents/service/core/application/library/threadprompt"
@@ -379,6 +380,9 @@ func writeContext(w http.ResponseWriter, r *http.Request) (string, *di.Scope, bo
 }
 
 func writeMutationError(w http.ResponseWriter, err error) {
+	if usecasehttperr.WriteModelPolicyError(w, err) {
+		return
+	}
 	switch {
 	case errors.Is(err, conversations.ErrNotFound):
 		httputil.WriteError(w, http.StatusNotFound, "message not found")

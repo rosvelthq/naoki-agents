@@ -10,7 +10,7 @@ import (
 )
 
 func writeChatError(w http.ResponseWriter, err error) {
-	if usecasehttperr.WriteBillingLimitError(w, err) {
+	if usecasehttperr.WriteModelPolicyError(w, err) || usecasehttperr.WriteBillingLimitError(w, err) {
 		return
 	}
 	switch {

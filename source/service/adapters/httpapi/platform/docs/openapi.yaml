@@ -424,6 +424,71 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /v1/llm-models:
+    get:
+      operationId: listLLMModels
+      summary: The organization's model catalog
+      description: >-
+        The platform catalog merged with the organization's copy. Until the
+        organization saves a copy (`customized: false`) every model is enabled.
+        Models the platform publishes after the copy was saved start disabled.
+      tags: [LLM Models]
+      security: [{bearerAuth: []}]
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+      responses:
+        "200":
+          description: Catalog with enabled flags, display names and defaults.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LLMModelCatalog"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    put:
+      operationId: updateLLMModels
+      summary: Save the organization's model catalog copy
+      description: >-
+        Replaces the whole copy. Models left out are disabled. Each default
+        (chat, session, agentic) must be an enabled model. Turns that request a
+        disabled model answer 403; turns with no model use the default for
+        their purpose.
+      tags: [LLM Models]
+      security: [{bearerAuth: []}]
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LLMModelCatalogUpdate"
+      responses:
+        "200":
+          description: The saved catalog.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LLMModelCatalog"
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    delete:
+      operationId: resetLLMModels
+      summary: Drop the copy and go back to the whole platform catalog
+      tags: [LLM Models]
+      security: [{bearerAuth: []}]
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+      responses:
+        "200":
+          description: The platform catalog, all enabled.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LLMModelCatalog"
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
   /v1/llm-credentials:
     get:
       operationId: listLLMCredentials
@@ -8105,6 +8170,47 @@ components:
         label: {type: string}
         api_key: {type: string, writeOnly: true}
         base_url: {type: string, format: uri, description: Not supported yet; requests that set it are rejected with 400.}
+    LLMModel:
+      type: object
+      required: [id, display_name, enabled]
+      properties:
+        id: { type: string, example: gemini/gemini-3.6-flash, description: "provider/model; send it as the turn's model" }
+        provider: { type: string, example: gemini }
+        model: { type: string, example: gemini-3.6-flash }
+        display_name: { type: string, maxLength: 80, description: Empty means show the model id. }
+        enabled: { type: boolean }
+        supports_vision: { type: boolean }
+    LLMModelDefaults:
+      type: object
+      description: Default model per purpose; a missing purpose falls back to the platform default.
+      properties:
+        chat: { type: string }
+        session: { type: string }
+        agentic: { type: string }
+    LLMModelCatalog:
+      type: object
+      required: [customized, models, defaults]
+      properties:
+        customized: { type: boolean }
+        models:
+          type: array
+          items: { $ref: "#/components/schemas/LLMModel" }
+        defaults: { $ref: "#/components/schemas/LLMModelDefaults" }
+    LLMModelCatalogUpdate:
+      type: object
+      required: [models]
+      properties:
+        models:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [id, enabled]
+            properties:
+              id: { type: string }
+              display_name: { type: string, maxLength: 80 }
+              enabled: { type: boolean }
+        defaults: { $ref: "#/components/schemas/LLMModelDefaults" }
     LLMCredential:
       type: object
       required: [id, provider, label, last4, status, created_at, updated_at]

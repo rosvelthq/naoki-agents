@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"sort"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -312,6 +313,35 @@ func (r *Registry) ModelCapabilities(model string, at time.Time) ModelCapabiliti
 		return ModelCapabilities{}
 	}
 	return current.Capabilities
+}
+
+// ActiveModels lists the catalog models live at at, ordered by provider then model.
+func (r *Registry) ActiveModels(at time.Time) []LLMModel {
+	s := r.value.Load()
+	if s == nil {
+		return nil
+	}
+	if at.IsZero() {
+		at = time.Now().UTC()
+	}
+	var out []LLMModel
+	seen := map[string]bool{} // a model is indexed under several names
+	for _, models := range s.modelsByName {
+		for _, m := range models {
+			if seen[m.ID] || at.Before(m.PublishedAt) || (m.RetiredAt != nil && !at.Before(*m.RetiredAt)) {
+				continue
+			}
+			seen[m.ID] = true
+			out = append(out, m)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Provider != out[j].Provider {
+			return out[i].Provider < out[j].Provider
+		}
+		return out[i].Model < out[j].Model
+	})
+	return out
 }
 
 func (r *Registry) selectActiveModel(model string, at time.Time) (LLMModel, error) {

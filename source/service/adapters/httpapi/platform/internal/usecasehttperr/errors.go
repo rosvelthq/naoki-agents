@@ -14,6 +14,7 @@ import (
 	domainenvironment "naokiagents/service/core/domain/environment"
 	dominvite "naokiagents/service/core/domain/invite"
 	"naokiagents/service/core/domain/llmcredential"
+	"naokiagents/service/core/domain/llmmodelpolicy"
 	domorganization "naokiagents/service/core/domain/organization"
 	domproject "naokiagents/service/core/domain/project"
 	domticket "naokiagents/service/core/domain/ticket"
@@ -38,6 +39,10 @@ func WriteUseCaseError(w http.ResponseWriter, err error, logPrefix string) {
 		httputil.WriteError(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, llmcredential.ErrNotFound):
 		httputil.WriteError(w, http.StatusNotFound, err.Error())
+	case errors.Is(err, llmmodelpolicy.ErrInvalid):
+		httputil.WriteError(w, http.StatusBadRequest, err.Error())
+	case errors.Is(err, llmmodelpolicy.ErrModelNotEnabled):
+		httputil.WriteError(w, http.StatusForbidden, err.Error())
 	case isBYOKCredentialError(err):
 		httputil.WriteError(w, http.StatusBadGateway, err.Error())
 	case errors.Is(err, billingcommand.ErrInvalidPlanSelection),

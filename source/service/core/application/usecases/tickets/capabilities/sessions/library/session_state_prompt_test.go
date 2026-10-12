@@ -89,8 +89,12 @@ func TestPrepareHistoryInjectsWhereTheSessionStands(t *testing.T) {
 
 	// No state yet, or a failed read: the turn goes on without the block.
 	for name, fn := range map[string]func(context.Context, conversations.LatestEvents) (map[string]conversations.Message, error){
-		"none":   func(context.Context, conversations.LatestEvents) (map[string]conversations.Message, error) { return nil, nil },
-		"failed": func(context.Context, conversations.LatestEvents) (map[string]conversations.Message, error) { return nil, errors.New("down") },
+		"none": func(context.Context, conversations.LatestEvents) (map[string]conversations.Message, error) {
+			return nil, nil
+		},
+		"failed": func(context.Context, conversations.LatestEvents) (map[string]conversations.Message, error) {
+			return nil, errors.New("down")
+		},
 	} {
 		history.LatestFn = fn
 		got, err := r.PrepareHistory(context.Background(), "acct-1", "m", tk, &ticket.SessionState{ChatThreadID: &chat})

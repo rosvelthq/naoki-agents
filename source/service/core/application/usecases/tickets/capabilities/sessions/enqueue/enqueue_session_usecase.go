@@ -1,11 +1,14 @@
 package enqueue
 
 import (
+	"context"
 	"naokiagents/service/core/application/interfaces"
+	"naokiagents/service/core/domain/llmmodelpolicy"
 	"naokiagents/service/core/ports/output"
 )
 
 type UseCase struct {
+	models        interfaces.ModelPolicyService
 	tickets       output.TicketRepository
 	ticketMembers output.TicketMemberRepository
 	sessionState  output.SessionStateRepository
@@ -48,3 +51,16 @@ func (u *UseCase) WithBroadcast(broadcast interfaces.BroadcastService) *UseCase 
 }
 
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
+
+// WithModelPolicy applies the organization's model catalog copy (L5).
+func (u *UseCase) WithModelPolicy(models interfaces.ModelPolicyService) *UseCase {
+	u.models = models
+	return u
+}
+
+func (u *UseCase) policyModel(ctx context.Context, requested string) (string, error) {
+	if u.models == nil {
+		return requested, nil
+	}
+	return u.models.Resolve(ctx, requested, llmmodelpolicy.PurposeSession, u.defaultModel)
+}

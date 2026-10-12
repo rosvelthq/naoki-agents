@@ -16,7 +16,11 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, fmt.Errorf("%w: content or attachments required", ticket.ErrInvalidSession)
 	}
 
-	model, err := sessionlib.ResolveModel(cmd.Model, u.defaultModel)
+	requested, err := u.policyModel(ctx, cmd.Model)
+	if err != nil {
+		return Response{}, err
+	}
+	model, err := sessionlib.ResolveModel(requested, u.defaultModel)
 	if err != nil {
 		return Response{}, fmt.Errorf("%w: %v", ticket.ErrInvalidSession, err)
 	}

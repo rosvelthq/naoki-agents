@@ -15,7 +15,11 @@ import (
 )
 
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
-	model, err := sessionlib.ResolveModel(cmd.Model, u.defaultModel)
+	requested, err := u.policyModel(ctx, cmd.Model)
+	if err != nil {
+		return Response{}, err
+	}
+	model, err := sessionlib.ResolveModel(requested, u.defaultModel)
 	if err != nil {
 		return Response{}, fmt.Errorf("%w: %v", ticket.ErrInvalidSession, err)
 	}

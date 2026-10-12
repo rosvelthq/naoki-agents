@@ -13,6 +13,7 @@ import (
 	integrationspkg "naokiagents/service/adapters/httpapi/platform/handlers/integrations"
 	internalopspkg "naokiagents/service/adapters/httpapi/platform/handlers/internalops"
 	llmcredentialspkg "naokiagents/service/adapters/httpapi/platform/handlers/llmcredentials"
+	llmmodelspkg "naokiagents/service/adapters/httpapi/platform/handlers/llmmodels"
 	memoryorgpkg "naokiagents/service/adapters/httpapi/platform/handlers/memoryorg"
 	memoryprofilepkg "naokiagents/service/adapters/httpapi/platform/handlers/memoryprofile"
 	orgspkg "naokiagents/service/adapters/httpapi/platform/handlers/organizations"
@@ -39,6 +40,9 @@ import (
 	deletellmcredential "naokiagents/service/core/application/usecases/organizations/resources/llmcredentials/delete"
 	listllmcredentials "naokiagents/service/core/application/usecases/organizations/resources/llmcredentials/list"
 	verifyllmcredential "naokiagents/service/core/application/usecases/organizations/resources/llmcredentials/verify"
+	listllmmodels "naokiagents/service/core/application/usecases/organizations/resources/llmmodels/list"
+	resetllmmodels "naokiagents/service/core/application/usecases/organizations/resources/llmmodels/reset"
+	updatellmmodels "naokiagents/service/core/application/usecases/organizations/resources/llmmodels/update"
 	createorganization "naokiagents/service/core/application/usecases/organizations/resources/organizations/create"
 	listorganizations "naokiagents/service/core/application/usecases/organizations/resources/organizations/list"
 	listorganizationroles "naokiagents/service/core/application/usecases/organizations/resources/roles/list"
@@ -87,6 +91,12 @@ type InternalReloadFunc = internalopspkg.ReloadFunc
 type MemoryProfileHandler = memoryprofilepkg.Handler
 type MemoryOrgHandler = memoryorgpkg.Handler
 type LLMCredentialsHandler = llmcredentialspkg.Handler
+
+type LLMModelsHandler = llmmodelspkg.Handler
+
+func NewLLMModelsHandler(list *listllmmodels.UseCase, update *updatellmmodels.UseCase, reset *resetllmmodels.UseCase) *LLMModelsHandler {
+	return llmmodelspkg.NewHandler(list, update, reset)
+}
 
 func NewLLMCredentialsHandler(create *createllmcredential.UseCase, list *listllmcredentials.UseCase, delete *deletellmcredential.UseCase, verify *verifyllmcredential.UseCase) *LLMCredentialsHandler {
 	return llmcredentialspkg.NewHandler(create, list, delete, verify)

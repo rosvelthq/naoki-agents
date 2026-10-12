@@ -1,11 +1,13 @@
 package send
 
 import (
+	"context"
 	"time"
 
 	"naokiagents/service/core/application/interfaces"
 	agenticlib "naokiagents/service/core/application/usecases/tickets/capabilities/agentic/library"
 	sessionlib "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/library"
+	"naokiagents/service/core/domain/llmmodelpolicy"
 	"naokiagents/service/core/ports/output"
 )
 
@@ -23,6 +25,7 @@ type Options struct {
 }
 
 type UseCase struct {
+	models       interfaces.ModelPolicyService
 	tickets      output.TicketRepository
 	orgAgents    output.OrgAgentRepository
 	leases       output.AgenticThreadLeaseRepository
@@ -98,3 +101,16 @@ func NewUseCase(
 }
 
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
+
+// WithModelPolicy applies the organization's model catalog copy (L5).
+func (u *UseCase) WithModelPolicy(models interfaces.ModelPolicyService) *UseCase {
+	u.models = models
+	return u
+}
+
+func (u *UseCase) policyModel(ctx context.Context, requested string) (string, error) {
+	if u.models == nil {
+		return requested, nil
+	}
+	return u.models.Resolve(ctx, requested, llmmodelpolicy.PurposeAgentic, u.defaultModel)
+}

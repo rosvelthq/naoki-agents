@@ -69,7 +69,7 @@ func newTestMuxWithMemory(t *testing.T, perms map[string]bool) *memoryRoutes {
 		platform.NewOrganizationsHandler(nil, fakeOrgRepo{}), platform.NewProjectMembersHandler(), platform.NewRolesHandler(nil, nil),
 		nil, nil, nil, nil, nil, nil, nil,
 		middleware.Auth(authProvider), requirePerm, noopPerm, nil,
-		platform.NewMemoryProfileHandler(userMemory), platform.NewMemoryOrgHandler(orgMemory), nil,
+		platform.NewMemoryProfileHandler(userMemory), platform.NewMemoryOrgHandler(orgMemory), nil, nil,
 	)
 	m.mux = mux
 	return m

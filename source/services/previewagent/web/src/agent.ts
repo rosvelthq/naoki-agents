@@ -277,12 +277,12 @@ function install(): void {
 
   function requestHost<T extends 'pin.resolveAi' | 'design.submit'>(type: T, payload: AgentPayloads[T]): Promise<unknown> {
     const channel: Channel | null = postOrigin !== null ? 'post' : consoleOpen ? 'console' : null;
-    if (!channel) return Promise.reject(new Error('El host no está disponible.'));
+    if (!channel) return Promise.reject(new Error('The host is not available.'));
     const id = 'pencil-' + Date.now().toString(36) + '-' + (++requestSequence).toString(36);
     return new Promise(function (resolve, reject) {
       const timer = window.setTimeout(function () {
         pending.delete(id);
-        reject(new Error('La solicitud expiró.'));
+        reject(new Error('The request timed out.'));
       }, 15000);
       pending.set(id, { resolve: resolve, reject: reject, timer: timer });
       sendTo(channel, envelope(type, payload, id));
@@ -362,7 +362,7 @@ function install(): void {
         window.clearTimeout(waiting.timer);
         pending.delete(id as string);
         if (p.ok === true) waiting.resolve(p.result);
-        else waiting.reject(new Error(typeof p.error === 'string' && p.error ? p.error : 'La solicitud falló.'));
+        else waiting.reject(new Error(typeof p.error === 'string' && p.error ? p.error : 'The request failed.'));
         return;
       }
       case 'scroll.to':
@@ -648,12 +648,12 @@ function install(): void {
 
   function relativeTime(iso: string): string {
     const seconds = Math.max(0, Math.floor((Date.now() - Date.parse(iso)) / 1000));
-    if (seconds < 45) return 'ahora';
+    if (seconds < 45) return 'now';
     const minutes = Math.floor(seconds / 60);
-    if (minutes < 60) return 'hace ' + minutes + ' min';
+    if (minutes < 60) return minutes + ' min ago';
     const hours = Math.floor(minutes / 60);
-    if (hours < 24) return 'hace ' + hours + ' h';
-    return 'hace ' + Math.floor(hours / 24) + ' d';
+    if (hours < 24) return hours + ' h ago';
+    return Math.floor(hours / 24) + ' d ago';
   }
 
   function hashSeed(seed: string): number {
@@ -1670,14 +1670,14 @@ function install(): void {
   function createToolbar(): void {
     const toolbar = node('div', 'toolbar');
     const main = node('div', 'toolbar-main');
-    const navigateButton = toolbarButton('Navegar', 'navigate', 'navigate');
-    const comment = toolbarButton('Comentar', 'comment', 'comment', altShortcut('C'));
-    const design = toolbarButton('Diseñar', 'design', 'design', altShortcut('D'));
-    const pins = toolbarButton('Ocultar comentarios', 'eye', 'pins-toggle');
+    const navigateButton = toolbarButton('Navigate', 'navigate', 'navigate');
+    const comment = toolbarButton('Comment', 'comment', 'comment', altShortcut('C'));
+    const design = toolbarButton('Design', 'design', 'design', altShortcut('D'));
+    const pins = toolbarButton('Hide comments', 'eye', 'pins-toggle');
     const fold = node('button', 'fold');
     fold.type = 'button';
-    fold.setAttribute('aria-label', 'Plegar herramientas');
-    fold.setAttribute('data-tooltip', 'Plegar');
+    fold.setAttribute('aria-label', 'Collapse tools');
+    fold.setAttribute('data-tooltip', 'Collapse');
     fold.appendChild(icon('fold'));
     main.appendChild(navigateButton);
     main.appendChild(design);
@@ -1824,8 +1824,8 @@ function install(): void {
     main.classList.add('clip');
     toolbar.classList.add('tweening');
     toolbar.classList.toggle('folded', collapse);
-    fold.setAttribute('aria-label', collapse ? 'Abrir herramientas' : 'Plegar herramientas');
-    fold.setAttribute('data-tooltip', collapse ? 'Abrir' : 'Plegar');
+    fold.setAttribute('aria-label', collapse ? 'Expand tools' : 'Collapse tools');
+    fold.setAttribute('data-tooltip', collapse ? 'Expand' : 'Collapse');
     const apply = function (k: number): void {
       main.style[sizeProp] = stripSize * k + 'px';
       main.style[marginProp] = stripMargin * k + 'px';
@@ -1913,7 +1913,7 @@ function install(): void {
     if (pencil.commentButton) pencil.commentButton.classList.toggle('on', picker.active && !picker.locked && picker.mode === 'comment');
     if (pencil.designButton) pencil.designButton.classList.toggle('on', picker.active && !picker.locked && picker.mode === 'design');
     if (pencil.pinsButton) {
-      const label = pencil.showPins ? 'Ocultar comentarios' : 'Mostrar comentarios';
+      const label = pencil.showPins ? 'Hide comments' : 'Show comments';
       pencil.pinsButton.setAttribute('aria-label', label);
       pencil.pinsButton.setAttribute('data-tooltip', label);
       // Open eye while comments show, crossed eye while hidden.
@@ -1972,11 +1972,11 @@ function install(): void {
     pencil.selected = data;
     const panel = node('div', 'panel');
     const input = node('textarea');
-    input.placeholder = 'Escribe un comentario…';
+    input.placeholder = 'Write a comment…';
     input.maxLength = 10000;
     const actions = node('div', 'actions');
     const cancel = node('button', 'control', 'Esc');
-    const send = node('button', 'control primary', 'Enviar');
+    const send = node('button', 'control primary', 'Send');
     cancel.type = send.type = 'button';
     actions.appendChild(cancel);
     actions.appendChild(send);
@@ -2028,7 +2028,7 @@ function install(): void {
         await fetchPins(false);
       } catch (e) {
         send.disabled = false;
-        showPanelError(panel, 'No se pudo enviar.');
+        showPanelError(panel, 'Could not send.');
       }
     };
     send.addEventListener('click', function () { void submit(); });
@@ -2040,12 +2040,12 @@ function install(): void {
     pencil.selected = data;
     const panel = node('div', 'panel');
     const input = node('textarea');
-    input.placeholder = 'Describe el cambio de diseño…';
+    input.placeholder = 'Describe the design change…';
     input.maxLength = 10000;
     const actions = node('div', 'actions');
     const status = node('span', 'status');
     const cancel = node('button', 'control', 'Esc');
-    const send = node('button', 'control primary design', 'Enviar');
+    const send = node('button', 'control primary design', 'Send');
     cancel.type = send.type = 'button';
     actions.appendChild(status);
     actions.appendChild(cancel);
@@ -2067,15 +2067,15 @@ function install(): void {
       const selected = pencil.selected;
       if (!textValue || !selected || !hasCapability('design')) return;
       send.disabled = true;
-      status.textContent = 'Enviando…';
+      status.textContent = 'Sending…';
       try {
         const result = await requestHost('design.submit', { element: selected, text: textValue });
-        status.textContent = typeof result === 'string' && result ? result : 'Agregado al chat';
+        status.textContent = typeof result === 'string' && result ? result : 'Added to the chat';
         input.disabled = true;
       } catch (e) {
         status.textContent = '';
         send.disabled = false;
-        showPanelError(panel, e instanceof Error ? e.message : 'No se pudo enviar.');
+        showPanelError(panel, e instanceof Error ? e.message : 'Could not send.');
       }
     };
     cancel.addEventListener('click', close);
@@ -2101,7 +2101,7 @@ function install(): void {
     const panel = node('div', 'panel');
     panel.setAttribute('data-pin-id', id);
     const thread = node('div', 'thread');
-    thread.appendChild(node('p', 'thread-title', pin.label || 'Comentario'));
+    thread.appendChild(node('p', 'thread-title', pin.label || 'Comment'));
     for (let i = 0; i < pin.messages.length; i++) {
       const message = pin.messages[i];
       const row = node('div', 'message');
@@ -2114,19 +2114,19 @@ function install(): void {
       thread.appendChild(row);
     }
     const input = node('textarea');
-    input.placeholder = 'Escribe un comentario…';
+    input.placeholder = 'Write a comment…';
     input.maxLength = 10000;
     const actions = node('div', 'actions');
     const status = node('span', 'status');
-    const resolveAi = hasCapability('ai.resolve') ? node('button', 'control', 'Resolver con IA') : null;
-    const resolve = node('button', 'control', 'Resolver');
-    const replyButton = node('button', 'control primary', 'Responder');
+    const resolveAi = hasCapability('ai.resolve') ? node('button', 'control', 'Fix with AI') : null;
+    const resolve = node('button', 'control', 'Resolve');
+    const replyButton = node('button', 'control primary', 'Reply');
     resolve.type = replyButton.type = 'button';
-    resolve.setAttribute('aria-label', 'Resolver');
-    replyButton.setAttribute('aria-label', 'Responder');
+    resolve.setAttribute('aria-label', 'Resolve');
+    replyButton.setAttribute('aria-label', 'Reply');
     if (resolveAi) {
       resolveAi.type = 'button';
-      resolveAi.setAttribute('aria-label', 'Resolver con IA');
+      resolveAi.setAttribute('aria-label', 'Fix with AI');
     }
     actions.appendChild(status);
     if (resolveAi) actions.appendChild(resolveAi);
@@ -2152,7 +2152,7 @@ function install(): void {
         await fetchPins(false);
       } catch (e) {
         replyButton.disabled = false;
-        showPanelError(panel, 'No se pudo responder.');
+        showPanelError(panel, 'Could not reply.');
       }
     };
     replyButton.addEventListener('click', function () { void sendReply(); });
@@ -2173,21 +2173,21 @@ function install(): void {
         await fetchPins(false);
       } catch (e) {
         resolve.disabled = false;
-        showPanelError(panel, 'No se pudo resolver.');
+        showPanelError(panel, 'Could not resolve.');
       }
     });
     if (resolveAi) resolveAi.addEventListener('click', async function () {
       resolveAi.disabled = true;
       status.textContent = '';
       status.appendChild(node('span', 'spinner'));
-      status.appendChild(node('span', undefined, 'Enviando…'));
+      status.appendChild(node('span', undefined, 'Sending…'));
       try {
         await requestHost('pin.resolveAi', { id: id });
-        status.textContent = 'Enviado a la sesión';
+        status.textContent = 'Sent to the session';
       } catch (e) {
         status.textContent = '';
         resolveAi.disabled = false;
-        showPanelError(panel, e instanceof Error ? e.message : 'No se pudo enviar.');
+        showPanelError(panel, e instanceof Error ? e.message : 'Could not send.');
       }
     });
   }

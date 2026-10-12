@@ -210,14 +210,14 @@ function byClass(name) { return uiNodes().find((el) => el.className.split(/\s+/)
 
   const host = html.children.find((child) => child.id === '__naoki-pencil');
   check(host && host.shadowRoot === null, 'UI uses one closed shadow root');
-  check(!!byLabel('Navegar') && !!byLabel('Comentar') && !!byLabel('Ocultar comentarios'), 'agent toolbar is present in the iframe');
-  check(byLabel('Diseñar').style.display === 'none', 'Diseñar is hidden without capability');
+  check(!!byLabel('Navigate') && !!byLabel('Comment') && !!byLabel('Hide comments'), 'agent toolbar is present in the iframe');
+  check(byLabel('Design').style.display === 'none', 'Design is hidden without capability');
 
   dispatch({ naoki: 1, type: 'pin.focus', payload: { id: 'pin-1' } }, ALLOWED, parentWin);
   await flushAsync();
   check(target.scrolled === true, 'pin.focus scrolls to the anchor');
   check(!!uiNodes().find((el) => el.getAttribute('data-pin-id') === 'pin-1' && el.className.includes('panel')), 'pin.focus opens the thread');
-  check(!byLabel('Resolver con IA'), 'Resolver con IA is hidden without capability');
+  check(!byLabel('Fix with AI'), 'Fix with AI is hidden without capability');
 
   const beforeUnknown = posted.length;
   dispatch({ naoki: 1, type: 'picker.set', id: 'removed', payload: { active: true } }, ALLOWED, parentWin);
@@ -225,12 +225,12 @@ function byClass(name) { return uiNodes().find((el) => el.className.split(/\s+/)
 
   dispatch({ naoki: 1, type: 'hello', id: 'hello-capabilities', payload: { capabilities: ['design', 'ai.resolve', 'bogus'] } }, ALLOWED, parentWin);
   await flushAsync();
-  check(byLabel('Diseñar').style.display === 'grid', 'Diseñar is shown with capability');
+  check(byLabel('Design').style.display === 'grid', 'Design is shown with capability');
   dispatch({ naoki: 1, type: 'pin.focus', payload: { id: 'pin-1' } }, ALLOWED, parentWin);
   await flushAsync();
-  check(!!byLabel('Resolver con IA'), 'Resolver con IA is shown with capability');
+  check(!!byLabel('Fix with AI'), 'Fix with AI is shown with capability');
 
-  fire(byLabel('Comentar'), 'click');
+  fire(byLabel('Comment'), 'click');
   const capture = uiNodes().find((el) => el.id === '__naoki-picker-capture');
   check(capture && capture.style.display === 'block', 'comment mode activates the picker');
   fire(capture, 'mousemove', { clientX: 25, clientY: 20 });
@@ -247,7 +247,7 @@ function byClass(name) { return uiNodes().find((el) => el.className.split(/\s+/)
   check(createBody && createBody.context.component === 'PriceCard' && createBody.context.ancestors.length === 1 && createBody.context.text === 'Product card text', 'create POST includes bounded element context');
   check(posted.slice(postsBeforeCreate).some((item) => item.msg.type === 'pins.changed'), 'create emits pins.changed');
 
-  fire(byLabel('Diseñar'), 'click');
+  fire(byLabel('Design'), 'click');
   fire(capture, 'click', { clientX: 25, clientY: 20 });
   composer = byClass('panel');
   textarea = walk(composer).find((el) => el.tagName === 'TEXTAREA');

@@ -34,7 +34,8 @@ type UseCase struct {
 	mcpServers       interfaces.MCPServersService      // optional; nil disables the MCP meta-tools
 	help             interfaces.AssistantHelpService   // optional; nil preserves the existing help surface
 	logger           output.Logger
-	entitlements     interfaces.EntitlementsService // optional; nil skips over-quota freeze
+	entitlements     interfaces.EntitlementsService    // optional; nil skips over-quota freeze
+	monthlyLimits    interfaces.MonthlyLLMLimitService // optional early refusal before writing a user message
 	attachments      interfaces.MessageAttachmentsService
 	turnGate         interfaces.TurngateService
 	defaultModel     string
@@ -71,6 +72,11 @@ func (u *UseCase) WithMCP(provider output.MCPProvider, servers interfaces.MCPSer
 
 func (u *UseCase) WithEntitlements(entitlements interfaces.EntitlementsService) *UseCase {
 	u.entitlements = entitlements
+	return u
+}
+
+func (u *UseCase) WithMonthlyLLMLimits(limits interfaces.MonthlyLLMLimitService) *UseCase {
+	u.monthlyLimits = limits
 	return u
 }
 

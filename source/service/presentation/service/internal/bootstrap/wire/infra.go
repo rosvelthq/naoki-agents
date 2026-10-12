@@ -27,6 +27,7 @@ import (
 	environmentrepo "naokiagents/service/adapters/repositories/environmentrepository/postgresql"
 	llmcredentialrepo "naokiagents/service/adapters/repositories/llmorgcredentialrepository/postgresql"
 	llmorgmodelrepo "naokiagents/service/adapters/repositories/llmorgmodelrepository/postgresql"
+	llmspendlimitrepo "naokiagents/service/adapters/repositories/llmspendlimitrepository/postgresql"
 	llmusagerepo "naokiagents/service/adapters/repositories/llmusagerepository/postgresql"
 	mcpserverrepo "naokiagents/service/adapters/repositories/mcpserverrepository/postgresql"
 	memorymaintenancerepo "naokiagents/service/adapters/repositories/memorymaintenance/postgresql"
@@ -89,6 +90,8 @@ import (
 	listllmmodels "naokiagents/service/core/application/usecases/organizations/resources/llmmodels/list"
 	resetllmmodels "naokiagents/service/core/application/usecases/organizations/resources/llmmodels/reset"
 	updatellmmodels "naokiagents/service/core/application/usecases/organizations/resources/llmmodels/update"
+	getllmspendlimits "naokiagents/service/core/application/usecases/organizations/resources/llmspendlimits/get"
+	updatellmspendlimits "naokiagents/service/core/application/usecases/organizations/resources/llmspendlimits/update"
 	createorganization "naokiagents/service/core/application/usecases/organizations/resources/organizations/create"
 	listorganizations "naokiagents/service/core/application/usecases/organizations/resources/organizations/list"
 	listorganizationroles "naokiagents/service/core/application/usecases/organizations/resources/roles/list"
@@ -217,6 +220,7 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 	r.LLMOrgCredential = llmcredentialrepo.NewRepository(pg)
 	r.LLMOrgModel = llmorgmodelrepo.NewRepository(pg)
 	r.OrgRuntimeSettings = orgruntimesettingsrepo.NewRepository(pg)
+	r.LLMSpendLimit = llmspendlimitrepo.NewRepository(pg)
 	r.SlackIntegration = slackrepo.NewRepository(pg)
 	r.BillingPlan = billingplanrepo.NewRepository(pg)
 	r.BillingSubscription = billingsubrepo.NewRepository(pg)
@@ -427,6 +431,8 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 	d.UseCases.ResetLLMModels = resetllmmodels.NewUseCase(r.LLMOrgModel, d.Infra.LLMModels)
 	d.UseCases.GetRuntimeSettings = getruntimesettings.NewUseCase(r.OrgRuntimeSettings)
 	d.UseCases.UpdateRuntimeSettings = updateruntimesettings.NewUseCase(r.OrgRuntimeSettings)
+	d.UseCases.GetLLMSpendLimits = getllmspendlimits.NewUseCase(r.LLMSpendLimit, llmusagerepo.NewRepository(pg))
+	d.UseCases.UpdateLLMSpendLimits = updatellmspendlimits.NewUseCase(r.LLMSpendLimit)
 
 	app = composition.NewApp()
 	if err := composition.RegisterAll(app, composition.RegisterDeps{
@@ -455,6 +461,7 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 			LLMOrgCredential:    r.LLMOrgCredential,
 			LLMOrgModel:         r.LLMOrgModel,
 			OrgRuntimeSettings:  r.OrgRuntimeSettings,
+			LLMSpendLimit:       r.LLMSpendLimit,
 			EnvironmentUsage:    envUsage,
 			Thread:              r.Thread,
 		},

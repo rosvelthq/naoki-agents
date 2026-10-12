@@ -10,6 +10,7 @@ import (
 	actionrunrepo "naokiagents/service/adapters/repositories/actionrunrepository/postgresql"
 	chatrepo "naokiagents/service/adapters/repositories/chatrepository/postgresql"
 	inviterepo "naokiagents/service/adapters/repositories/invitetokenrepository/postgresql"
+	llmspendlimitrepo "naokiagents/service/adapters/repositories/llmspendlimitrepository/postgresql"
 	llmusagerepo "naokiagents/service/adapters/repositories/llmusagerepository/postgresql"
 	mcpconnectionstore "naokiagents/service/adapters/repositories/mcpconnectionstore/postgresql"
 	mcpserverrepo "naokiagents/service/adapters/repositories/mcpserverrepository/postgresql"
@@ -43,6 +44,7 @@ import (
 	"naokiagents/service/core/application/services/dependencyanalyzer"
 	"naokiagents/service/core/application/services/llmcapabilities"
 	"naokiagents/service/core/application/services/llmmodels/modelpolicy"
+	llmspendlimits "naokiagents/service/core/application/services/llmspendlimits"
 	mcpserverssvc "naokiagents/service/core/application/services/mcp/servers"
 	"naokiagents/service/core/application/services/messageattachments"
 	organizationinvitesvc "naokiagents/service/core/application/services/organizationinvite"
@@ -221,6 +223,7 @@ type PlatformRepos struct {
 	LLMOrgCredential    output.LLMOrgCredentialRepository
 	LLMOrgModel         output.LLMOrgModelRepository
 	OrgRuntimeSettings  output.OrgRuntimeSettingsRepository
+	LLMSpendLimit       output.LLMSpendLimitRepository
 	EnvironmentUsage    output.EnvironmentUsageRepository
 	Thread              output.ThreadRepository
 }
@@ -471,10 +474,16 @@ func RegisterAll(app *App, deps RegisterDeps) error {
 	AddSingleton(app, func(r di.Resolver) (output.LLMUsageRepository, error) {
 		return llmusagerepo.NewRepository(deps.PG), nil
 	})
+	AddSingleton(app, func(di.Resolver) (output.LLMSpendLimitRepository, error) {
+		return llmspendlimitrepo.NewRepository(deps.PG), nil
+	})
+	AddSingleton(app, func(r di.Resolver) (interfaces.MonthlyLLMLimitService, error) {
+		return llmspendlimits.New(di.MustGet[output.LLMSpendLimitRepository](r), di.MustGet[output.LLMUsageRepository](r)), nil
+	})
 	AddSingleton(app, func(r di.Resolver) (interfaces.MeteredCompleter, error) {
 		return agentloopsvc.NewMeteredCompleter(
 			di.MustGet[output.LLMUsageRepository](r), deps.PricingCatalog, deps.Logger,
-		), nil
+		).WithMonthlyLimit(di.MustGet[interfaces.MonthlyLLMLimitService](r)), nil
 	})
 	AddSingleton(app, func(di.Resolver) (output.NaokifileRepository, error) {
 		return deps.Platform.Naokifile, nil
@@ -1442,7 +1451,7 @@ func registerChatUseCases(app *App, deps RegisterDeps) {
 			newTrackedAgentLoop(agentloophatsu.Config{
 				MaxIterations: deps.Chat.MaxIterations,
 				MaxWallClock:  wallClock,
-			}, deps.Logger, di.MustGet[output.LLMUsageRepository](r), deps.PricingCatalog),
+			}, deps.Logger, di.MustGet[output.LLMUsageRepository](r), deps.PricingCatalog, di.MustGet[interfaces.MonthlyLLMLimitService](r)),
 			deps.LLMRegistry.StrictRoutingClient(),
 			di.MustGet[interfaces.AssistantReadsService](r),
 			di.MustGet[interfaces.AssistantWritesService](r),
@@ -1456,7 +1465,7 @@ func registerChatUseCases(app *App, deps RegisterDeps) {
 				MaxMessages:      deps.Chat.MaxHistoryMessages,
 				MaxHistoryTokens: deps.Chat.MaxHistoryTokens,
 			},
-		).WithMCP(mcpProvider, mcpServers).WithEntitlements(di.MustGet[interfaces.EntitlementsService](r))
+		).WithMCP(mcpProvider, mcpServers).WithEntitlements(di.MustGet[interfaces.EntitlementsService](r)).WithMonthlyLLMLimits(di.MustGet[interfaces.MonthlyLLMLimitService](r))
 		// Platform memory is optional for chat composition; without it the
 		// assistant retains today's prompt and tool surface.
 		if help, err := di.Get[interfaces.AssistantHelpService](r); err == nil {
@@ -1501,7 +1510,7 @@ func registerSessionUseCases(app *App, deps RegisterDeps) {
 			Loop: newTrackedAgentLoop(agentloophatsu.Config{
 				MaxIterations: 20,
 				MaxWallClock:  persistTimeout,
-			}, deps.Logger, usage, deps.PricingCatalog),
+			}, deps.Logger, usage, deps.PricingCatalog, di.MustGet[interfaces.MonthlyLLMLimitService](r)),
 			// Optional PERSIST_AGENT_MODEL → turn model → SESSIONS DEFAULT_MODEL.
 			Model:        deps.Sessions.PersistAgentModel,
 			DefaultModel: deps.Sessions.DefaultModel,
@@ -1538,7 +1547,7 @@ func registerSessionUseCases(app *App, deps RegisterDeps) {
 			Loop: newTrackedAgentLoop(agentloophatsu.Config{
 				MaxIterations: deps.Sessions.MaxIterations,
 				MaxWallClock:  wallClock,
-			}, deps.Logger, usage, deps.PricingCatalog),
+			}, deps.Logger, usage, deps.PricingCatalog, di.MustGet[interfaces.MonthlyLLMLimitService](r)),
 			NaokifileParser: deps.Parser,
 			NaokifileBuild:  naokifileBuild,
 			WebSearch:       deps.WebSearch,
@@ -1647,7 +1656,7 @@ func registerSessionUseCases(app *App, deps RegisterDeps) {
 				EnvironmentDomain: deps.EnvironmentDomain,
 				PublicBaseURL:     deps.EnvironmentPublicBaseURL,
 			},
-		).WithAttachments(di.MustGet[interfaces.MessageAttachmentsService](r)).WithEntitlements(di.MustGet[interfaces.EntitlementsService](r)).WithBroadcast(deps.Broadcast).
+		).WithAttachments(di.MustGet[interfaces.MessageAttachmentsService](r)).WithEntitlements(di.MustGet[interfaces.EntitlementsService](r)).WithMonthlyLLMLimits(di.MustGet[interfaces.MonthlyLLMLimitService](r)).WithBroadcast(deps.Broadcast).
 			WithMemory(di.MustGet[interfaces.UserMemoryService](r), di.MustGet[interfaces.SessionMemoryService](r), deps.Logger).WithModelPolicy(di.MustGet[interfaces.ModelPolicyService](r)), nil
 	})
 	AddScoped(app, func(r di.Resolver) (*answersessionmessage.UseCase, error) {
@@ -1797,7 +1806,7 @@ func registerAgenticUseCases(app *App, deps RegisterDeps) {
 			Loop: newTrackedAgentLoop(agentloophatsu.Config{
 				MaxIterations: deps.Agentic.MaxIterations,
 				MaxWallClock:  wallClock,
-			}, deps.Logger, di.MustGet[output.LLMUsageRepository](r), deps.PricingCatalog),
+			}, deps.Logger, di.MustGet[output.LLMUsageRepository](r), deps.PricingCatalog, di.MustGet[interfaces.MonthlyLLMLimitService](r)),
 		}), nil
 	})
 
@@ -1835,7 +1844,7 @@ func registerAgenticUseCases(app *App, deps RegisterDeps) {
 				MaxHistoryTokens: deps.Agentic.MaxHistoryTokens,
 				LeaseTimeout:     lease,
 			},
-		).WithAttachments(di.MustGet[interfaces.MessageAttachmentsService](r)).WithEntitlements(di.MustGet[interfaces.EntitlementsService](r)).WithModelPolicy(di.MustGet[interfaces.ModelPolicyService](r)), nil
+		).WithAttachments(di.MustGet[interfaces.MessageAttachmentsService](r)).WithEntitlements(di.MustGet[interfaces.EntitlementsService](r)).WithMonthlyLLMLimits(di.MustGet[interfaces.MonthlyLLMLimitService](r)).WithModelPolicy(di.MustGet[interfaces.ModelPolicyService](r)), nil
 	})
 	AddScoped(app, func(r di.Resolver) (*answeragenticmessage.UseCase, error) {
 		prompts := di.MustGet[promptresolver.Service](r)

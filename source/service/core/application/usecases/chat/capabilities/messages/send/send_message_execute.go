@@ -42,7 +42,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if strings.TrimSpace(cmd.Content) == "" && len(cmd.AttachmentIDs) == 0 {
 		return Response{}, fmt.Errorf("%w: content required", chat.ErrInvalid)
 	}
-	if err := checkWithinQuota(ctx, u.entitlements, u.llm, model); err != nil {
+	if err := checkWithinQuota(ctx, u.entitlements, u.monthlyLimits, u.llm, model); err != nil {
 		return Response{}, err
 	}
 	conv, err := u.chats.GetConversation(ctx, cmd.ConversationID)
@@ -379,6 +379,9 @@ func (u *UseCase) streamAgentRunAttached(ctx context.Context, cmd Command, lease
 			},
 		})
 		if err != nil {
+			if text := threadturn.FailureNotice(err); text != "" {
+				u.noticeTurn(context.WithoutCancel(runCtx), prepared, cmd.ConversationID, text, emit)
+			}
 			_ = emit(sendlib.ErrorStreamEvent(mapLLMRoutingErr(err)))
 			u.finishTurn(context.WithoutCancel(runCtx), prepared, cmd.ConversationID, string(agentloop.StopPersistenceError), true, emit)
 			return
@@ -492,12 +495,17 @@ func newLeaseID() (string, error) {
 	return hex.EncodeToString(b[:]), nil
 }
 
-func checkWithinQuota(ctx context.Context, entitlements interfaces.EntitlementsService, llm output.LLMClient, model string) error {
-	if entitlements == nil {
-		return nil
-	}
+func checkWithinQuota(ctx context.Context, entitlements interfaces.EntitlementsService, monthly interfaces.MonthlyLLMLimitService, llm output.LLMClient, model string) error {
 	orgID := input.OrganizationIDFromContext(ctx)
 	if orgID == "" {
+		return nil
+	}
+	if monthly != nil {
+		if err := monthly.Check(ctx, orgID); err != nil {
+			return err
+		}
+	}
+	if entitlements == nil {
 		return nil
 	}
 	if router, ok := llm.(output.OrgLLMCredentialRouter); ok {

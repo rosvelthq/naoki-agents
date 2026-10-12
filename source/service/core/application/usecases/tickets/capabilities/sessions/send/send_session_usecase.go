@@ -27,16 +27,17 @@ type Options struct {
 }
 
 type UseCase struct {
-	models       interfaces.ModelPolicyService
-	tickets      output.TicketRepository
-	sessionState output.SessionStateRepository
-	attachments  interfaces.MessageAttachmentsService
-	llm          LLMClient
-	entitlements interfaces.EntitlementsService
-	defaultModel string
-	leaseTimeout time.Duration
-	maxMessages  int
-	runtime      sessionlib.Runtime
+	models        interfaces.ModelPolicyService
+	tickets       output.TicketRepository
+	sessionState  output.SessionStateRepository
+	attachments   interfaces.MessageAttachmentsService
+	llm           LLMClient
+	entitlements  interfaces.EntitlementsService
+	monthlyLimits interfaces.MonthlyLLMLimitService
+	defaultModel  string
+	leaseTimeout  time.Duration
+	maxMessages   int
+	runtime       sessionlib.Runtime
 }
 
 func (u *UseCase) WithAttachments(attachments interfaces.MessageAttachmentsService) *UseCase {
@@ -47,6 +48,10 @@ func (u *UseCase) WithAttachments(attachments interfaces.MessageAttachmentsServi
 
 func (u *UseCase) WithEntitlements(entitlements interfaces.EntitlementsService) *UseCase {
 	u.entitlements = entitlements
+	return u
+}
+func (u *UseCase) WithMonthlyLLMLimits(limits interfaces.MonthlyLLMLimitService) *UseCase {
+	u.monthlyLimits = limits
 	return u
 }
 

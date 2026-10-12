@@ -7,6 +7,6 @@ import (
 )
 
 // newTrackedAgentLoop builds a hatsu engine with mandatory LLM usage metering.
-func newTrackedAgentLoop(cfg agentloophatsu.Config, logger output.Logger, usage output.LLMUsageRepository, pricing output.LLMPricingCatalog) agentloopsvc.AgentLoop {
-	return agentloopsvc.TrackUsage(agentloophatsu.New(cfg, logger), usage, pricing, logger)
+func newTrackedAgentLoop(cfg agentloophatsu.Config, logger output.Logger, usage output.LLMUsageRepository, pricing output.LLMPricingCatalog, limits agentloopsvc.MonthlyLimitChecker) agentloopsvc.AgentLoop {
+	return agentloopsvc.MonthlyLimit(agentloopsvc.TrackUsage(agentloophatsu.New(cfg, logger), usage, pricing, logger), limits)
 }

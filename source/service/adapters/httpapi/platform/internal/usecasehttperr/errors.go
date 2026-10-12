@@ -15,6 +15,7 @@ import (
 	dominvite "naokiagents/service/core/domain/invite"
 	"naokiagents/service/core/domain/llmcredential"
 	"naokiagents/service/core/domain/llmmodelpolicy"
+	"naokiagents/service/core/domain/llmspendlimit"
 	domorganization "naokiagents/service/core/domain/organization"
 	domproject "naokiagents/service/core/domain/project"
 	"naokiagents/service/core/domain/runtimesettings"
@@ -28,7 +29,8 @@ func WriteUseCaseError(w http.ResponseWriter, err error, logPrefix string) {
 		writeValidationError(w, err) ||
 		writeNotFoundError(w, err) ||
 		writeAuthError(w, err) ||
-		WriteBillingLimitError(w, err) {
+		WriteBillingLimitError(w, err) ||
+		WriteMonthlyLLMLimitError(w, err) {
 		return
 	}
 
@@ -42,7 +44,7 @@ func WriteUseCaseError(w http.ResponseWriter, err error, logPrefix string) {
 		httputil.WriteError(w, http.StatusNotFound, err.Error())
 	case errors.Is(err, llmmodelpolicy.ErrInvalid):
 		httputil.WriteError(w, http.StatusBadRequest, err.Error())
-	case errors.Is(err, runtimesettings.ErrInvalid):
+	case errors.Is(err, runtimesettings.ErrInvalid), errors.Is(err, llmspendlimit.ErrInvalid):
 		httputil.WriteError(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, llmmodelpolicy.ErrModelNotEnabled):
 		httputil.WriteError(w, http.StatusForbidden, err.Error())

@@ -12,6 +12,13 @@ type MeteredCompleter struct {
 	repo    output.LLMUsageRepository
 	pricing output.LLMPricingCatalog
 	logger  output.Logger
+	limits  MonthlyLimitChecker
+}
+
+// WithMonthlyLimit enables the same pre-provider limit gate used by loops.
+func (m *MeteredCompleter) WithMonthlyLimit(limits MonthlyLimitChecker) *MeteredCompleter {
+	m.limits = limits
+	return m
 }
 
 func NewMeteredCompleter(repo output.LLMUsageRepository, pricing output.LLMPricingCatalog, logger output.Logger) *MeteredCompleter {
@@ -22,7 +29,7 @@ func NewMeteredCompleter(repo output.LLMUsageRepository, pricing output.LLMPrici
 // completion result and error expected by single-turn callers.
 func (m *MeteredCompleter) Complete(ctx context.Context, client output.LLMClient, attr llmusage.Attribution, msgs []output.LLMMessage, opts output.LLMCompleteOptions) (output.LLMCompleteResult, error) {
 	inner := &singleTurnLoop{opts: opts}
-	loop := TrackUsage(inner, m.repo, m.pricing, m.logger)
+	loop := MonthlyLimit(TrackUsage(inner, m.repo, m.pricing, m.logger), m.limits)
 	_, err := loop.Run(ctx, RunInput{
 		Conversation: Conversation(msgs),
 		LLMClient:    client,

@@ -160,7 +160,7 @@ func registerWorkerWorkspaceUseCases(app *App, deps WorkerRegisterDeps) {
 
 	naokiModel := deps.Jobs.ModelFor(job.KindNaokifileEvaluation)
 	AddScoped(app, func(r di.Resolver) (*naokifileagentuc.UseCase, error) {
-		loop := newTrackedAgentLoop(agentloophatsu.Config{Model: naokiModel}, deps.Logger, di.MustGet[output.LLMUsageRepository](r), deps.PricingCatalog)
+		loop := newTrackedAgentLoop(agentloophatsu.Config{Model: naokiModel}, deps.Logger, di.MustGet[output.LLMUsageRepository](r), deps.PricingCatalog, di.MustGet[interfaces.MonthlyLLMLimitService](r))
 		agent := naokifileagentuc.NewUseCase(
 			deps.Ecosystem,
 			deps.Platform.VCSRepository,
@@ -236,7 +236,7 @@ func registerWorkerWorkspaceUseCases(app *App, deps WorkerRegisterDeps) {
 func registerWorkerTicketPipelineUseCases(app *App, deps WorkerRegisterDeps) {
 	evalModel := deps.Jobs.ModelFor(job.KindEvaluation)
 	AddScoped(app, func(r di.Resolver) (*processevaluation.UseCase, error) {
-		loop := newTrackedAgentLoop(agentloophatsu.Config{Model: evalModel}, deps.Logger, di.MustGet[output.LLMUsageRepository](r), deps.PricingCatalog)
+		loop := newTrackedAgentLoop(agentloophatsu.Config{Model: evalModel}, deps.Logger, di.MustGet[output.LLMUsageRepository](r), deps.PricingCatalog, di.MustGet[interfaces.MonthlyLLMLimitService](r))
 		return processevaluation.NewUseCase(
 			deps.Ecosystem,
 			di.MustGet[output.EnvironmentRepository](r),
@@ -315,7 +315,7 @@ func registerWorkerTicketPipelineUseCases(app *App, deps WorkerRegisterDeps) {
 			ReusablePrefix:           true,
 			CompactionThresholdBytes: 200_000,
 			KeepRecentToolResults:    8,
-		}, deps.Logger, di.MustGet[output.LLMUsageRepository](r), deps.PricingCatalog)
+		}, deps.Logger, di.MustGet[output.LLMUsageRepository](r), deps.PricingCatalog, di.MustGet[interfaces.MonthlyLLMLimitService](r))
 		return processexecution.NewUseCase(
 			deps.Ecosystem,
 			di.MustGet[output.EnvironmentRepository](r),
@@ -379,7 +379,7 @@ func registerWorkerTicketPipelineUseCases(app *App, deps WorkerRegisterDeps) {
 
 	crModel := deps.Jobs.ModelFor(job.KindCodeReview)
 	AddScoped(app, func(r di.Resolver) (*processcodereview.UseCase, error) {
-		loop := newTrackedAgentLoop(agentloophatsu.Config{Model: crModel}, deps.Logger, di.MustGet[output.LLMUsageRepository](r), deps.PricingCatalog)
+		loop := newTrackedAgentLoop(agentloophatsu.Config{Model: crModel}, deps.Logger, di.MustGet[output.LLMUsageRepository](r), deps.PricingCatalog, di.MustGet[interfaces.MonthlyLLMLimitService](r))
 		return processcodereview.NewUseCase(
 			deps.VCSRegistry,
 			di.MustGet[output.TicketRepository](r),

@@ -21,6 +21,8 @@ import (
 	listllmmodels "naokiagents/service/core/application/usecases/organizations/resources/llmmodels/list"
 	resetllmmodels "naokiagents/service/core/application/usecases/organizations/resources/llmmodels/reset"
 	updatellmmodels "naokiagents/service/core/application/usecases/organizations/resources/llmmodels/update"
+	getllmspendlimits "naokiagents/service/core/application/usecases/organizations/resources/llmspendlimits/get"
+	updatellmspendlimits "naokiagents/service/core/application/usecases/organizations/resources/llmspendlimits/update"
 	createorganization "naokiagents/service/core/application/usecases/organizations/resources/organizations/create"
 	listorganizations "naokiagents/service/core/application/usecases/organizations/resources/organizations/list"
 	listorganizationroles "naokiagents/service/core/application/usecases/organizations/resources/roles/list"
@@ -84,6 +86,8 @@ type UseCaseDeps struct {
 	ListBillingPlans      *listplans.UseCase
 	CheckoutWebhook       *checkoutwebhook.UseCase
 	SubscriptionWebhook   *subscriptionwebhook.UseCase
+	GetLLMSpendLimits     *getllmspendlimits.UseCase
+	UpdateLLMSpendLimits  *updatellmspendlimits.UseCase
 
 	StartVCSInstall          *startinstall.UseCase
 	CompleteVCSInstall       *completeinstall.UseCase

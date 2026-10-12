@@ -489,6 +489,43 @@ paths:
                 $ref: "#/components/schemas/LLMModelCatalog"
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
+  /v1/llm-spend-limits:
+    get:
+      operationId: getLLMSpendLimits
+      summary: Get the organization's monthly LLM spend caps and current UTC-month usage
+      tags: [LLM Spend Limits]
+      security: [{bearerAuth: []}]
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+      responses:
+        "200":
+          description: Current caps and completed-turn usage.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LLMSpendLimits" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+    put:
+      operationId: updateLLMSpendLimits
+      summary: Set the organization's monthly LLM spend caps
+      tags: [LLM Spend Limits]
+      security: [{bearerAuth: []}]
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LLMSpendLimitsUpdate" }
+      responses:
+        "200":
+          description: Saved caps and current usage.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LLMSpendLimits" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
   /v1/llm-credentials:
     get:
       operationId: listLLMCredentials
@@ -8325,6 +8362,25 @@ components:
               display_name: { type: string, maxLength: 80 }
               enabled: { type: boolean }
         defaults: { $ref: "#/components/schemas/LLMModelDefaults" }
+    LLMSpendLimits:
+      type: object
+      required: [usage]
+      properties:
+        monthly_token_limit: { type: integer, format: int64, nullable: true, minimum: 0 }
+        monthly_credit_limit: { type: number, nullable: true, minimum: 0, description: Credits, not fixed-point units. }
+        usage:
+          type: object
+          required: [tokens, credits, period_start, period_end]
+          properties:
+            tokens: { type: integer, format: int64 }
+            credits: { type: number }
+            period_start: { type: string, format: date-time }
+            period_end: { type: string, format: date-time }
+    LLMSpendLimitsUpdate:
+      type: object
+      properties:
+        monthly_token_limit: { type: integer, format: int64, nullable: true, minimum: 0 }
+        monthly_credit_limit: { type: number, nullable: true, minimum: 0 }
     LLMCredential:
       type: object
       required: [id, provider, label, last4, status, created_at, updated_at]

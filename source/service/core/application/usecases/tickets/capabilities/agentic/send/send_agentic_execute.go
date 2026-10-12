@@ -33,7 +33,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if err := u.llm.PreflightModel(model); err != nil {
 		return Response{}, fmt.Errorf("%w: %v", ticket.ErrInvalidAgenticSend, err)
 	}
-	if err := checkWithinQuota(ctx, u.entitlements, u.llm, model); err != nil {
+	if err := checkWithinQuota(ctx, u.entitlements, u.monthlyLimits, u.llm, model); err != nil {
 		return Response{}, err
 	}
 	th, err := u.tickets.GetThreadByID(ctx, cmd.ThreadID)
@@ -198,12 +198,17 @@ func (u *UseCase) resolveParent(ctx context.Context, cmd Command) (*string, erro
 	return cmd.ParentMessageID, nil
 }
 
-func checkWithinQuota(ctx context.Context, entitlements interfaces.EntitlementsService, llm output.LLMClient, model string) error {
-	if entitlements == nil {
-		return nil
-	}
+func checkWithinQuota(ctx context.Context, entitlements interfaces.EntitlementsService, monthly interfaces.MonthlyLLMLimitService, llm output.LLMClient, model string) error {
 	orgID := input.OrganizationIDFromContext(ctx)
 	if orgID == "" {
+		return nil
+	}
+	if monthly != nil {
+		if err := monthly.Check(ctx, orgID); err != nil {
+			return err
+		}
+	}
+	if entitlements == nil {
 		return nil
 	}
 	if router, ok := llm.(output.OrgLLMCredentialRouter); ok {

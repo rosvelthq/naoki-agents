@@ -5,6 +5,7 @@ import (
 
 	llmcredentialhandlers "naokiagents/service/adapters/httpapi/platform/handlers/llmcredentials"
 	llmmodelhandlers "naokiagents/service/adapters/httpapi/platform/handlers/llmmodels"
+	llmspendlimithandlers "naokiagents/service/adapters/httpapi/platform/handlers/llmspendlimits"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/buildmeta"
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
@@ -22,7 +23,11 @@ type AuthRoutes struct {
 // RegisterRoutes sets up all routes on the given mux. jobsH may be nil
 // when the evaluation worker is disabled — the route is simply skipped. The
 // memory handlers may be nil too, when memory is not wired.
-func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.OrganizationRepository, backlogH *BacklogHandler, authH *AuthHandler, authRoutes AuthRoutes, projectsH *ProjectsHandler, projectRuntimeH *ProjectRuntimeHandler, ticketsH *TicketsHandler, environmentsH *EnvironmentsHandler, webhooksH *WebhooksHandler, integrationsH *IntegrationsHandler, supabaseH *SupabaseIntegrationsHandler, repositoriesH *RepositoriesHandler, orgsH *OrganizationsHandler, prjMembersH *ProjectMembersHandler, rolesH *RolesHandler, catalogH *CatalogHandler, chatH *ChatHandler, sessionsH *SessionsHandler, agenticH *AgenticHandler, avatarsH *AvatarsHandler, orgStorageH *OrgStorageHandler, billingH *BillingHandler, authMw func(http.Handler) http.Handler, requirePerm, requirePrjPerm func(resource, action string) func(http.HandlerFunc) http.HandlerFunc, internalH *InternalOperationsHandler, memoryProfileH *MemoryProfileHandler, memoryOrgH *MemoryOrgHandler, llmCredentialsH *llmcredentialhandlers.Handler, llmModelsH *llmmodelhandlers.Handler) {
+func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.OrganizationRepository, backlogH *BacklogHandler, authH *AuthHandler, authRoutes AuthRoutes, projectsH *ProjectsHandler, projectRuntimeH *ProjectRuntimeHandler, ticketsH *TicketsHandler, environmentsH *EnvironmentsHandler, webhooksH *WebhooksHandler, integrationsH *IntegrationsHandler, supabaseH *SupabaseIntegrationsHandler, repositoriesH *RepositoriesHandler, orgsH *OrganizationsHandler, prjMembersH *ProjectMembersHandler, rolesH *RolesHandler, catalogH *CatalogHandler, chatH *ChatHandler, sessionsH *SessionsHandler, agenticH *AgenticHandler, avatarsH *AvatarsHandler, orgStorageH *OrgStorageHandler, billingH *BillingHandler, authMw func(http.Handler) http.Handler, requirePerm, requirePrjPerm func(resource, action string) func(http.HandlerFunc) http.HandlerFunc, internalH *InternalOperationsHandler, memoryProfileH *MemoryProfileHandler, memoryOrgH *MemoryOrgHandler, llmCredentialsH *llmcredentialhandlers.Handler, llmModelsH *llmmodelhandlers.Handler, llmSpendLimits ...*llmspendlimithandlers.Handler) {
+	var llmSpendLimitsH *llmspendlimithandlers.Handler
+	if len(llmSpendLimits) > 0 {
+		llmSpendLimitsH = llmSpendLimits[0]
+	}
 	scopeMw := middleware.Scope(container)
 	orgMw := middleware.Organization(orgs)
 	inviteOrgMw := middleware.InviteOrganization(orgs)
@@ -166,6 +171,10 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 			requirePerm("llm_models", "manage")(llmModelsH.Update))
 		orgProtected.HandleFunc("DELETE /v1/llm-models",
 			requirePerm("llm_models", "manage")(llmModelsH.Reset))
+	}
+	if llmSpendLimitsH != nil {
+		orgProtected.HandleFunc("GET /v1/llm-spend-limits", requirePerm("llm_spend_limits", "read")(llmSpendLimitsH.Get))
+		orgProtected.HandleFunc("PUT /v1/llm-spend-limits", requirePerm("llm_spend_limits", "manage")(llmSpendLimitsH.Put))
 	}
 
 	// Organizations (org-scoped — get/update/delete the current org, identified by X-Organization-Id header)
@@ -621,6 +630,9 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 	}
 	if llmModelsH != nil {
 		protected.Handle("/v1/llm-models", withOrg(orgProtected))
+	}
+	if llmSpendLimitsH != nil {
+		protected.Handle("/v1/llm-spend-limits", withOrg(orgProtected))
 	}
 
 	// Template routes sit under /v1/templates/ — authMw already wraps them

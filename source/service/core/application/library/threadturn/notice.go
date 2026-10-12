@@ -7,6 +7,7 @@ import (
 
 	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/domain/llmcredential"
+	"naokiagents/service/core/domain/llmspendlimit"
 	"naokiagents/services/conversations"
 )
 
@@ -14,6 +15,10 @@ import (
 // can fix; empty when the failure is ours to fix. Turns that used to end as a
 // bare "failed" left an organization guessing why its own key stopped working.
 func FailureNotice(err error) string {
+	var monthly *llmspendlimit.ErrMonthlyLimitReached
+	if errors.As(err, &monthly) {
+		return fmt.Sprintf("This organization reached its monthly AI limit (%s). An admin can raise it in Settings → Models.", monthly.Dimension)
+	}
 	var byok *llmcredential.RejectedError
 	if errors.As(err, &byok) {
 		return fmt.Sprintf("Your organization's %s key %q was rejected by the provider. Update or remove it in Settings → LLM keys.", providerName(byok.Provider), byok.Label)

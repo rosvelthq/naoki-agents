@@ -26,5 +26,6 @@ type Repos struct {
 	LLMOrgCredential    output.LLMOrgCredentialRepository
 	LLMOrgModel         output.LLMOrgModelRepository
 	OrgRuntimeSettings  output.OrgRuntimeSettingsRepository
+	LLMSpendLimit       output.LLMSpendLimitRepository
 	Thread              output.ThreadRepository
 }

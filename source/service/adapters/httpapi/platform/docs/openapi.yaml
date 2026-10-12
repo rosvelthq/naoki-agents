@@ -2796,6 +2796,51 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
 
+  /v1/projects/{projectId}/repository-setups/{setupId}/retry:
+    post:
+      operationId: retryRepositorySetup
+      summary: Queue a failed repository setup again
+      description: >
+        Re-runs the creation job of a setup that failed before its repository
+        was linked, with the original request (template, name, visibility,
+        installation), on the same setup: it goes back to `queued` and is
+        announced like any other stage change. A setup that is still running,
+        or whose repository is already linked, answers 409.
+      tags: [Integrations]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/ProjectId"
+        - name: setupId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "202":
+          description: The setup was queued again.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [setup_id, job_id]
+                properties:
+                  setup_id:
+                    type: string
+                    format: uuid
+                  job_id:
+                    type: string
+                    format: uuid
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: The setup is still running or already linked.
   /v1/projects/{projectId}/repositories/initialize:
     post:
       operationId: initializeRepository

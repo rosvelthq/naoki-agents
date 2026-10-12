@@ -15,6 +15,7 @@ import (
 	initializerepo "naokiagents/service/core/application/usecases/vcs/resources/repositories/initialize"
 	listforinstallation "naokiagents/service/core/application/usecases/vcs/resources/repositories/listforinstallation"
 	listsetups "naokiagents/service/core/application/usecases/vcs/resources/setups/list"
+	retrysetup "naokiagents/service/core/application/usecases/vcs/resources/setups/retry"
 	"naokiagents/service/core/domain/vcs"
 	"naokiagents/service/core/ports/output"
 	"naokiagents/service/infrastructure/di"
@@ -107,6 +108,18 @@ func RegisterVCSOrgUseCases(app *App, deps VCSOrgRegisterDeps) {
 			deps.HostedVCSProvider,
 			deps.HostedVCSInstallation,
 		).WithSetups(di.MustGet[output.VCSLinkSetupRepository](r)), nil
+	})
+
+	AddScoped(app, func(r di.Resolver) (*retrysetup.UseCase, error) {
+		if deps.Platform.JobQueue == nil {
+			return nil, fmt.Errorf("repository setup retry: job queue repository is required")
+		}
+		return retrysetup.NewUseCase(
+			di.MustGet[output.ProjectRepository](r),
+			di.MustGet[output.VCSLinkSetupRepository](r),
+			deps.Platform.JobQueue,
+			deps.JobDispatch,
+		), nil
 	})
 
 	AddScoped(app, func(r di.Resolver) (*listsetups.UseCase, error) {

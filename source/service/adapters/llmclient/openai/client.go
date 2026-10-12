@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"naokiagents/service/adapters/llmclient/openaicompat"
-	"naokiagents/service/infrastructure/retry"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/service/infrastructure/retry"
 )
 
 type Client struct {
@@ -288,11 +288,12 @@ func mapToSentinel(err error) error {
 		return errf(output.ErrLLMTransient, "%s", re.Error())
 	case retry.ClassUnauthorized:
 		return errf(output.ErrLLMUnauthorized, "%s", re.Error())
-	case retry.ClassBadRequest, retry.ClassNotFound, retry.ClassPermanent:
-		return errf(output.ErrLLMPermanent, "%s", re.Error())
-	default:
-		return errf(output.ErrLLMPermanent, "%s", re.Error())
 	}
+	// No status: the request never got an answer from the provider.
+	if re.StatusCode == 0 {
+		return errf(output.ErrLLMUnreachable, "%s", re.Error())
+	}
+	return errf(output.ErrLLMPermanent, "%s", re.Error())
 }
 
 func withCompleteTimeout(ctx context.Context, d time.Duration) (context.Context, context.CancelFunc) {

@@ -77,6 +77,7 @@ func TestExecute_StatusFollowsOnlyAuthErrors(t *testing.T) {
 		wantErr error
 	}{
 		{"rejected key", fmt.Errorf("401: %w", output.ErrLLMUnauthorized), llmcredential.StatusFailing, nil},
+		{"endpoint never answered", fmt.Errorf("dial: %w", output.ErrLLMUnreachable), llmcredential.StatusFailing, nil},
 		{"unknown model still authenticated", fmt.Errorf("404: %w", output.ErrLLMPermanent), llmcredential.StatusActive, nil},
 		{"provider down leaves status", fmt.Errorf("503: %w", output.ErrLLMTransient), "", llmcredential.ErrVerificationUnavailable},
 	}

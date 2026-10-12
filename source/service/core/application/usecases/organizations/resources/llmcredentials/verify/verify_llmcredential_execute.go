@@ -47,10 +47,15 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if errors.Is(err, output.ErrLLMTransient) || errors.Is(err, context.DeadlineExceeded) {
 		return Response{}, fmt.Errorf("%w: provider unreachable, try again", llmcredential.ErrVerificationUnavailable)
 	}
-	if errors.Is(err, output.ErrLLMUnauthorized) {
+	if errors.Is(err, output.ErrLLMUnauthorized) || errors.Is(err, output.ErrLLMUnreachable) {
 		credential.Status = llmcredential.StatusFailing
 		credential.VerifiedAt = nil
 		credential.LastError = "the provider rejected this API key"
+		if errors.Is(err, output.ErrLLMUnreachable) {
+			// Nothing answered, so nothing proved the key: a blocked private
+			// address or a broken TLS endpoint must not show as active.
+			credential.LastError = "could not connect to this endpoint; it must be a public HTTPS address with a valid certificate"
+		}
 		if updateErr := u.repo.SetVerification(ctx, orgID, credential.ID, credential.Status, nil, credential.LastError); updateErr != nil {
 			return Response{}, updateErr
 		}

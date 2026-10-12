@@ -151,9 +151,12 @@ type ErrBYOKCredentialFailed = llmcredential.RejectedError
 
 // Sentinel errors for SendMessage implementations and strict model routing.
 var (
-	ErrLLMTransient             = errors.New("llm: transient provider error")
-	ErrLLMPermanent             = errors.New("llm: permanent provider error")
-	ErrLLMUnauthorized          = fmt.Errorf("%w: credential rejected", ErrLLMPermanent)
+	ErrLLMTransient    = errors.New("llm: transient provider error")
+	ErrLLMPermanent    = errors.New("llm: permanent provider error")
+	ErrLLMUnauthorized = fmt.Errorf("%w: credential rejected", ErrLLMPermanent)
+	// ErrLLMUnreachable: the connection failed for good (address refused by
+	// the SSRF guard, TLS error) and no provider ever answered.
+	ErrLLMUnreachable           = fmt.Errorf("%w: endpoint unreachable", ErrLLMPermanent)
 	ErrLLMContextTooLong        = errors.New("llm: context too long")
 	ErrLLMRefusal               = errors.New("llm: refused by provider")
 	ErrLLMUnknownProvider       = errors.New("llm: unknown model provider")

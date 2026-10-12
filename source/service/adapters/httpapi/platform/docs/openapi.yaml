@@ -8478,10 +8478,16 @@ components:
       properties:
         provider:
           type: string
-          enum: [openai, anthropic, gemini, deepseek]
+          enum: [openai, anthropic, gemini, deepseek, openai_compatible]
         label: {type: string}
         api_key: {type: string, writeOnly: true}
-        base_url: {type: string, format: uri, description: Not supported yet; requests that set it are rejected with 400.}
+        base_url: {type: string, format: uri, description: Required for openai_compatible; an HTTPS OpenAI-compatible API base URL.}
+        models:
+          type: array
+          description: Required for openai_compatible; exact API model ids served by the endpoint.
+          minItems: 1
+          maxItems: 20
+          items: {type: string, maxLength: 200}
     LLMModel:
       type: object
       required: [id, display_name, enabled]
@@ -8547,10 +8553,13 @@ components:
       required: [id, provider, label, last4, status, created_at, updated_at]
       properties:
         id: {type: string, format: uuid}
-        provider: {type: string, enum: [openai, anthropic, gemini, deepseek]}
+        provider: {type: string, enum: [openai, anthropic, gemini, deepseek, openai_compatible]}
         label: {type: string}
         last4: {type: string}
         base_url: {type: string, format: uri}
+        models:
+          type: array
+          items: {type: string}
         status: {type: string, enum: [unverified, active, failing]}
         verified_at: {type: string, format: date-time}
         last_error: {type: string}

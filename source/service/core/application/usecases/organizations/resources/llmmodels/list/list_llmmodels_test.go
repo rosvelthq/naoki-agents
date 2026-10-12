@@ -7,6 +7,7 @@ import (
 
 	"naokiagents/service/core/application/usecases/organizations/resources/llmmodels/list"
 	"naokiagents/service/core/domain/appvars"
+	"naokiagents/service/core/domain/llmcredential"
 	"naokiagents/service/core/domain/llmmodelpolicy"
 )
 
@@ -15,10 +16,44 @@ type repo struct {
 	replaced *llmmodelpolicy.Policy
 }
 
-func (r *repo) GetPolicy(context.Context, string) (llmmodelpolicy.Policy, error) { return r.policy, nil }
+type credentialRepo struct{ credential *llmcredential.Credential }
+
+func (*credentialRepo) List(context.Context, string) ([]llmcredential.Credential, error) {
+	return nil, nil
+}
+func (*credentialRepo) Get(context.Context, string, string) (*llmcredential.Credential, error) {
+	return nil, nil
+}
+func (r *credentialRepo) GetByProvider(context.Context, string, llmcredential.Provider) (*llmcredential.Credential, error) {
+	return r.credential, nil
+}
+func (*credentialRepo) Upsert(context.Context, llmcredential.Credential) (llmcredential.Credential, error) {
+	return llmcredential.Credential{}, nil
+}
+func (*credentialRepo) Delete(context.Context, string, string) error { return nil }
+func (*credentialRepo) SetVerification(context.Context, string, string, llmcredential.Status, *time.Time, string) error {
+	return nil
+}
+func (*credentialRepo) CountByOrganization(context.Context, string) (int64, error) { return 0, nil }
+
+func (r *repo) GetPolicy(context.Context, string) (llmmodelpolicy.Policy, error) {
+	return r.policy, nil
+}
 func (r *repo) ReplacePolicy(_ context.Context, _ string, p llmmodelpolicy.Policy) error {
 	r.replaced = &p
 	return nil
+}
+
+func TestExecute_MergesCustomCredentialModels(t *testing.T) {
+	credentials := &credentialRepo{credential: &llmcredential.Credential{Models: []string{"org/Model-B"}}}
+	resp, err := list.NewUseCase(&repo{}, catalog{}, credentials).Execute(context.Background(), list.Command{OrganizationID: "org-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	custom := resp.Catalog.Models[2]
+	if custom.ID != "custom/org/Model-B" || custom.Model != "org/Model-B" || !custom.Enabled {
+		t.Fatalf("custom model = %+v", custom)
+	}
 }
 
 type catalog struct{}

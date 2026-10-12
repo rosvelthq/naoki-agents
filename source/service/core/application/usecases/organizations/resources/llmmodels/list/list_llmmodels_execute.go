@@ -12,5 +12,9 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if err != nil {
 		return Response{}, err
 	}
-	return Response{Catalog: llmmodelpolicy.BuildCatalog(policy, u.catalog.ActiveModels(time.Now().UTC()))}, nil
+	custom, err := customModels(ctx, u.credentials, cmd.OrganizationID)
+	if err != nil {
+		return Response{}, err
+	}
+	return Response{Catalog: llmmodelpolicy.BuildCatalog(policy, u.catalog.ActiveModels(time.Now().UTC()), custom)}, nil
 }

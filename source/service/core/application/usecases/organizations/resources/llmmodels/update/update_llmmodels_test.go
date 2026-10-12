@@ -8,6 +8,7 @@ import (
 
 	"naokiagents/service/core/application/usecases/organizations/resources/llmmodels/update"
 	"naokiagents/service/core/domain/appvars"
+	"naokiagents/service/core/domain/llmcredential"
 	"naokiagents/service/core/domain/llmmodelpolicy"
 )
 
@@ -16,9 +17,41 @@ type repo struct{ saved *llmmodelpolicy.Policy }
 func (r *repo) GetPolicy(context.Context, string) (llmmodelpolicy.Policy, error) {
 	return llmmodelpolicy.Policy{}, nil
 }
+
+type credentialRepo struct{ credential *llmcredential.Credential }
+
+func (*credentialRepo) List(context.Context, string) ([]llmcredential.Credential, error) {
+	return nil, nil
+}
+func (*credentialRepo) Get(context.Context, string, string) (*llmcredential.Credential, error) {
+	return nil, nil
+}
+func (r *credentialRepo) GetByProvider(context.Context, string, llmcredential.Provider) (*llmcredential.Credential, error) {
+	return r.credential, nil
+}
+func (*credentialRepo) Upsert(context.Context, llmcredential.Credential) (llmcredential.Credential, error) {
+	return llmcredential.Credential{}, nil
+}
+func (*credentialRepo) Delete(context.Context, string, string) error { return nil }
+func (*credentialRepo) SetVerification(context.Context, string, string, llmcredential.Status, *time.Time, string) error {
+	return nil
+}
+func (*credentialRepo) CountByOrganization(context.Context, string) (int64, error) { return 0, nil }
 func (r *repo) ReplacePolicy(_ context.Context, _ string, p llmmodelpolicy.Policy) error {
 	r.saved = &p
 	return nil
+}
+
+func TestExecute_AcceptsOpaqueCustomModel(t *testing.T) {
+	r := &repo{}
+	credentials := &credentialRepo{credential: &llmcredential.Credential{Models: []string{"org/Model-B"}}}
+	resp, err := update.NewUseCase(r, catalog{}, credentials).Execute(context.Background(), update.Command{OrganizationID: "org-1", Policy: llmmodelpolicy.Policy{Models: []llmmodelpolicy.Model{{ID: "custom/org/Model-B", Enabled: true}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.saved.Models[0].ID != "custom/org/Model-B" || resp.Catalog.Models[2].ID != "custom/org/Model-B" || !resp.Catalog.Models[2].Enabled {
+		t.Fatalf("saved=%+v catalog=%+v", r.saved, resp.Catalog)
+	}
 }
 
 type catalog struct{}

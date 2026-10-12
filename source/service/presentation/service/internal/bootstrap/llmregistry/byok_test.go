@@ -4,6 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -185,4 +190,62 @@ func TestByokProvider_DeepSeekConnection(t *testing.T) {
 			t.Errorf("byokProvider(%q, %q) = %q, want %q", tc.adapter, tc.id, got, tc.want)
 		}
 	}
+}
+
+func TestStrictRoutingClient_CustomModelUsesOpaqueAPIIDAndNeverFallsBack(t *testing.T) {
+	credential := &llmcredential.Credential{
+		ID: "cred-custom", Provider: llmcredential.ProviderOpenAICompatible, Label: "team", Models: []string{"org/Model-B"},
+	}
+	repo := &byokTestRepo{credential: credential}
+	orgClient, platformClient := &byokTestClient{}, &byokTestClient{}
+	r := &Registry{
+		byName: map[string]output.LLMClient{"openai": platformClient}, declared: map[string]struct{}{"custom": {}}, providers: map[string]string{},
+		byok: &byokState{repo: repo, keys: byokTestKeys{}, cache: map[string]cachedOrgClient{credential.ID: {updatedAt: credential.UpdatedAt, client: orgClient}}},
+	}
+	ctx := input.WithContextOrganizationID(context.Background(), "org-1")
+	if _, err := r.StrictRoutingClient().Complete(ctx, nil, output.LLMCompleteOptions{Model: "custom/org/Model-B"}); err != nil {
+		t.Fatal(err)
+	}
+	if orgClient.calls != 1 || platformClient.calls != 0 {
+		t.Fatalf("org calls=%d platform calls=%d", orgClient.calls, platformClient.calls)
+	}
+	if _, err := r.StrictRoutingClient().Complete(ctx, nil, output.LLMCompleteOptions{Model: "custom/not-declared"}); !errors.Is(err, output.ErrLLMProviderNotConfigured) {
+		t.Fatalf("undeclared err=%v", err)
+	}
+	if platformClient.calls != 0 {
+		t.Fatalf("platform fallback calls=%d", platformClient.calls)
+	}
+}
+
+func TestBuildOrgClient_CustomEndpointUsesInjectableTransport(t *testing.T) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.Path != "/v1/chat/completions" || req.Header.Get("Authorization") != "Bearer custom-key" {
+			t.Errorf("request path=%q auth=%q", req.URL.Path, req.Header.Get("Authorization"))
+		}
+		if body := readRequestBody(req); !strings.Contains(body, `"model":"org/Model-B"`) {
+			t.Errorf("body=%s", body)
+		}
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"ok"}}],"usage":{}}`))
+	})
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Skipf("sandbox cannot bind IPv4 test server: %v", err)
+	}
+	server := &httptest.Server{Listener: listener, Config: &http.Server{Handler: handler}}
+	server.Start()
+	defer server.Close()
+	r := &Registry{customHTTPClient: server.Client}
+	client, err := r.BuildOrgClient(llmcredential.ProviderOpenAICompatible, "custom-key", server.URL+"/v1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.Complete(context.Background(), nil, output.LLMCompleteOptions{Model: "org/Model-B"}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func readRequestBody(req *http.Request) string {
+	defer req.Body.Close()
+	b, _ := io.ReadAll(req.Body)
+	return string(b)
 }

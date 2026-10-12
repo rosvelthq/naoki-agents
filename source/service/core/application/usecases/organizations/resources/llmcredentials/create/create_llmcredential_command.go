@@ -11,6 +11,7 @@ type Command struct {
 	Label          string
 	APIKey         string
 	BaseURL        string
+	Models         []string
 	AccountID      string
 	OrganizationID string
 }

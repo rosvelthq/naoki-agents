@@ -56,6 +56,14 @@ func (p Policy) Configured() bool { return len(p.Models) > 0 }
 // model part decides; an exact provider match wins when two providers share a
 // model name.
 func (p Policy) Find(requested string) (Model, bool) {
+	if isCustomID(requested) {
+		for i := range p.Models {
+			if NormalizeID(p.Models[i].ID) == NormalizeID(requested) {
+				return p.Models[i], true
+			}
+		}
+		return Model{}, false
+	}
 	provider, model := splitModel(requested)
 	if model == "" {
 		return Model{}, false
@@ -122,7 +130,7 @@ func (p Policy) Validate(catalog map[string]bool) error {
 	seen := map[string]bool{}
 	enabled := map[string]bool{}
 	for _, m := range p.Models {
-		id := strings.ToLower(strings.TrimSpace(m.ID))
+		id := NormalizeID(m.ID)
 		if !catalog[id] {
 			return errors.Join(ErrInvalid, errors.New("unknown model "+m.ID))
 		}
@@ -142,11 +150,15 @@ func (p Policy) Validate(catalog map[string]bool) error {
 		if model == "" {
 			continue
 		}
-		if !enabled[strings.ToLower(strings.TrimSpace(model))] {
+		if !enabled[NormalizeID(model)] {
 			return errors.Join(ErrInvalid, errors.New("default "+string(purpose)+" must be an enabled model"))
 		}
 	}
 	return nil
+}
+
+func isCustomID(id string) bool {
+	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(id)), "custom/")
 }
 
 // splitModel returns the lowercased provider (may be empty) and model parts,

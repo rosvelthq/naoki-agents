@@ -90,6 +90,7 @@ require (
 	naokiagents/service/core/ports v0.0.0
 	naokiagents/service/infrastructure/di v0.0.0
 	naokiagents/service/infrastructure/postgresql v0.0.0
+	naokiagents/service/infrastructure/retry v0.0.0
 	naokiagents/services/conversations v0.0.0
 	naokiagents/services/ecosystem v0.0.0
 	naokiagents/services/ecosystem/docker v0.0.0
@@ -123,7 +124,6 @@ require (
 	github.com/yosida95/uritemplate/v3 v3.0.2 // indirect
 	golang.org/x/oauth2 v0.35.0 // indirect
 	naokiagents/service/adapters/repositories/conversationsbridge v0.0.0 // indirect
-	naokiagents/service/infrastructure/retry v0.0.0 // indirect
 	naokiagents/services/previewagent v0.0.0 // indirect
 )
 

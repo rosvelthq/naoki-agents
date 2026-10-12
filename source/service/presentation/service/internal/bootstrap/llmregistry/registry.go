@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"strings"
 	"sync"
@@ -30,6 +31,8 @@ type Registry struct {
 	mock      output.LLMClient
 	pricing   output.LLMPricingCatalog
 	byok      *byokState
+	// customHTTPClient is test-only injection for a loopback httptest server.
+	customHTTPClient func() *http.Client
 }
 
 // NewFromEnv registers all providers / connections available from env.

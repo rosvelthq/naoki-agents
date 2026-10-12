@@ -72,11 +72,26 @@ func TestExecute_StoresOnlySealedSecretAndReturnsLast4(t *testing.T) {
 	}
 }
 
-func TestExecute_RejectsCustomBaseURL(t *testing.T) {
+func TestExecute_RejectsEndpointConfigForNonCustomProvider(t *testing.T) {
 	repository := &repo{}
 	uc := create.NewUseCase(repository, &keys{}, entitlements{})
 	_, err := uc.Execute(context.Background(), create.Command{OrganizationID: "org-1", Provider: llmcredential.ProviderOpenAI, Label: "team", APIKey: "sk-secret", BaseURL: "http://169.254.169.254"})
 	if !errors.Is(err, llmcredential.ErrInvalid) || repository.stored.ID != "" {
 		t.Fatalf("err=%v stored=%+v", err, repository.stored)
+	}
+}
+
+func TestExecute_StoresCustomEndpointConfig(t *testing.T) {
+	repository := &repo{}
+	uc := create.NewUseCase(repository, &keys{}, entitlements{})
+	response, err := uc.Execute(context.Background(), create.Command{
+		OrganizationID: "org-1", Provider: llmcredential.ProviderOpenAICompatible, Label: "team", APIKey: "sk-secret",
+		BaseURL: "https://models.example/v1/", Models: []string{"Model-A", "org/Model-B"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if response.Credential.BaseURL != "https://models.example/v1" || len(repository.stored.Models) != 2 || repository.stored.Models[1] != "org/Model-B" {
+		t.Fatalf("credential = %+v", repository.stored)
 	}
 }

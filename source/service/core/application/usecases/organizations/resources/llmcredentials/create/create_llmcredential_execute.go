@@ -19,11 +19,6 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if orgID == "" || !cmd.Provider.IsValid() || strings.TrimSpace(cmd.Label) == "" || apiKey == "" {
 		return Response{}, fmt.Errorf("%w: provider, label, api_key, and organization are required", llmcredential.ErrInvalid)
 	}
-	// A custom endpoint would let an org point our servers at any host (SSRF);
-	// it arrives with custom providers, behind an allowlist.
-	if strings.TrimSpace(cmd.BaseURL) != "" {
-		return Response{}, fmt.Errorf("%w: base_url is not supported yet", llmcredential.ErrInvalid)
-	}
 	existing, err := u.repo.GetByProvider(ctx, orgID, cmd.Provider)
 	if err != nil {
 		return Response{}, err
@@ -43,7 +38,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if err != nil {
 		return Response{}, fmt.Errorf("seal LLM credential: %w", err)
 	}
-	credential, err := llmcredential.New(cmd.Provider, cmd.Label, sealed, llmcredential.Last4(apiKey), cmd.BaseURL, cmd.AccountID)
+	credential, err := llmcredential.New(cmd.Provider, cmd.Label, sealed, llmcredential.Last4(apiKey), cmd.BaseURL, cmd.Models, cmd.AccountID)
 	if err != nil {
 		return Response{}, err
 	}

@@ -46,9 +46,11 @@ func (f factory) BuildOrgClient(llmcredential.Provider, string, string) (output.
 	return client(f), nil
 }
 
-type client struct{ err error }
+type client struct {
+	err error
+}
 
-func (c client) Complete(context.Context, []output.LLMMessage, output.LLMCompleteOptions) (output.LLMCompleteResult, error) {
+func (c client) Complete(_ context.Context, _ []output.LLMMessage, opts output.LLMCompleteOptions) (output.LLMCompleteResult, error) {
 	return output.LLMCompleteResult{}, c.err
 }
 func (client) SendMessage(context.Context, []output.LLMMessage, []output.ToolSchema, output.LLMSendOptions) (output.LLMSendResponse, error) {
@@ -86,5 +88,33 @@ func TestExecute_StatusFollowsOnlyAuthErrors(t *testing.T) {
 				t.Fatalf("err=%v status=%q", err, repository.status)
 			}
 		})
+	}
+}
+
+type captureFactory struct{ model string }
+
+func (f *captureFactory) BuildOrgClient(llmcredential.Provider, string, string) (output.LLMClient, error) {
+	return captureClient{factory: f}, nil
+}
+
+type captureClient struct{ factory *captureFactory }
+
+func (c captureClient) Complete(_ context.Context, _ []output.LLMMessage, opts output.LLMCompleteOptions) (output.LLMCompleteResult, error) {
+	c.factory.model = opts.Model
+	return output.LLMCompleteResult{}, nil
+}
+func (captureClient) SendMessage(context.Context, []output.LLMMessage, []output.ToolSchema, output.LLMSendOptions) (output.LLMSendResponse, error) {
+	return output.LLMSendResponse{}, nil
+}
+func (captureClient) ModelLimits(string) output.ModelLimits { return output.ModelLimits{} }
+
+func TestExecute_CustomProviderVerifiesFirstDeclaredModel(t *testing.T) {
+	factory := &captureFactory{}
+	repository := &repo{credential: llmcredential.Credential{ID: "cred-1", Provider: llmcredential.ProviderOpenAICompatible, Models: []string{"org/Model-B"}, SealedSecret: []byte("sealed")}}
+	if _, err := verify.NewUseCase(repository, keys{}, factory).Execute(context.Background(), verify.Command{OrganizationID: "org-1", ID: "cred-1"}); err != nil {
+		t.Fatal(err)
+	}
+	if factory.model != "org/Model-B" {
+		t.Fatalf("model = %q", factory.model)
 	}
 }

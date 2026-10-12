@@ -29,11 +29,27 @@ func CatalogID(m appvars.LLMModel) string {
 	return strings.ToLower(strings.TrimSpace(m.Provider) + "/" + strings.TrimSpace(m.Model))
 }
 
+// CustomCatalogID preserves the organization-declared API model id verbatim.
+// OpenAI-compatible model ids can contain slashes and case-sensitive segments.
+func CustomCatalogID(model string) string { return "custom/" + strings.TrimSpace(model) }
+
+// NormalizeID lowercases platform ids, but never the opaque custom suffix.
+func NormalizeID(id string) string {
+	id = strings.TrimSpace(id)
+	if strings.HasPrefix(strings.ToLower(id), "custom/") {
+		return "custom/" + id[len("custom/"):]
+	}
+	return strings.ToLower(id)
+}
+
 // CatalogIDs indexes the platform catalog for Validate.
-func CatalogIDs(platform []appvars.LLMModel) map[string]bool {
-	out := make(map[string]bool, len(platform))
+func CatalogIDs(platform []appvars.LLMModel, custom ...[]string) map[string]bool {
+	out := make(map[string]bool, len(platform)+len(first(custom)))
 	for _, m := range platform {
 		out[CatalogID(m)] = true
+	}
+	for _, model := range first(custom) {
+		out[CustomCatalogID(model)] = true
 	}
 	return out
 }
@@ -41,10 +57,10 @@ func CatalogIDs(platform []appvars.LLMModel) map[string]bool {
 // BuildCatalog merges the organization copy over the live platform catalog.
 // A model the platform published after the copy was saved starts disabled; a
 // model the platform retired drops out.
-func BuildCatalog(policy Policy, platform []appvars.LLMModel) Catalog {
+func BuildCatalog(policy Policy, platform []appvars.LLMModel, custom ...[]string) Catalog {
 	saved := make(map[string]Model, len(policy.Models))
 	for _, m := range policy.Models {
-		saved[strings.ToLower(strings.TrimSpace(m.ID))] = m
+		saved[NormalizeID(m.ID)] = m
 	}
 	out := Catalog{Customized: policy.Configured(), Defaults: map[Purpose]string{}}
 	live := map[string]bool{}
@@ -57,8 +73,17 @@ func BuildCatalog(policy Policy, platform []appvars.LLMModel) Catalog {
 		}
 		out.Models = append(out.Models, row)
 	}
+	for _, model := range first(custom) {
+		id := CustomCatalogID(model)
+		live[id] = true
+		row := CatalogModel{ID: id, Provider: "custom", Model: model, Enabled: !out.Customized}
+		if m, ok := saved[id]; ok {
+			row.DisplayName, row.Enabled = m.DisplayName, m.Enabled
+		}
+		out.Models = append(out.Models, row)
+	}
 	for purpose, model := range policy.Defaults {
-		if live[strings.ToLower(strings.TrimSpace(model))] {
+		if live[NormalizeID(model)] {
 			out.Defaults[purpose] = model
 		}
 	}
@@ -70,14 +95,21 @@ func BuildCatalog(policy Policy, platform []appvars.LLMModel) Catalog {
 func (p Policy) Normalize() Policy {
 	out := Policy{Defaults: map[Purpose]string{}}
 	for _, m := range p.Models {
-		m.ID = strings.ToLower(strings.TrimSpace(m.ID))
+		m.ID = NormalizeID(m.ID)
 		m.DisplayName = strings.TrimSpace(m.DisplayName)
 		out.Models = append(out.Models, m)
 	}
 	for purpose, model := range p.Defaults {
-		if model = strings.ToLower(strings.TrimSpace(model)); model != "" {
+		if model = NormalizeID(model); model != "" {
 			out.Defaults[purpose] = model
 		}
 	}
 	return out
+}
+
+func first(values [][]string) []string {
+	if len(values) == 0 {
+		return nil
+	}
+	return values[0]
 }

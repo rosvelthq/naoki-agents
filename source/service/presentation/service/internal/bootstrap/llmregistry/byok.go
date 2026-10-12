@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"sync"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"naokiagents/service/core/domain/llmcredential"
 	"naokiagents/service/core/ports/input"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/service/infrastructure/retry"
 )
 
 type byokState struct {
@@ -76,9 +78,21 @@ func (r *Registry) BuildOrgClient(provider llmcredential.Provider, apiKey, baseU
 			cfg.BaseURL = baseURL
 		}
 		return deepseekllm.New(cfg)
+	case llmcredential.ProviderOpenAICompatible:
+		cfg := openaillm.DefaultConfig()
+		cfg.APIKey = apiKey
+		cfg.BaseURL = baseURL
+		return openaillm.NewWithHTTPClient(cfg, r.customEndpointHTTPClient())
 	default:
 		return nil, fmt.Errorf("unsupported BYOK provider %q", provider)
 	}
+}
+
+func (r *Registry) customEndpointHTTPClient() *http.Client {
+	if r.customHTTPClient != nil {
+		return r.customHTTPClient()
+	}
+	return retry.NewSSRFGuardedHTTPClient()
 }
 
 func (r *Registry) byokClient(ctx context.Context, model string) (output.LLMClient, *byokCredential, bool, error) {
@@ -95,7 +109,14 @@ func (r *Registry) byokClient(ctx context.Context, model string) (output.LLMClie
 	if !provider.IsValid() {
 		return nil, nil, false, nil
 	}
-	return r.byokClientForProvider(ctx, orgID, provider)
+	client, credential, found, err := r.byokClientForProvider(ctx, orgID, provider)
+	if err != nil || !found || provider != llmcredential.ProviderOpenAICompatible {
+		return client, credential, found, err
+	}
+	if !customModelDeclared(credential.credential.Models, APIModelID(model)) {
+		return nil, credential, true, fmt.Errorf("%w: custom model is not declared", output.ErrLLMProviderNotConfigured)
+	}
+	return client, credential, true, nil
 }
 
 func (r *Registry) byokClientForProvider(ctx context.Context, orgID string, provider llmcredential.Provider) (output.LLMClient, *byokCredential, bool, error) {
@@ -187,6 +208,9 @@ func (r *Registry) handleBYOKError(ctx context.Context, selected *byokCredential
 }
 
 func (r *Registry) providerForRoute(route string) llmcredential.Provider {
+	if strings.EqualFold(strings.TrimSpace(route), "custom") {
+		return llmcredential.ProviderOpenAICompatible
+	}
 	provider := llmcredential.Provider(strings.ToLower(strings.TrimSpace(route)))
 	if provider.IsValid() {
 		return provider
@@ -198,6 +222,15 @@ func (r *Registry) providerForRoute(route string) llmcredential.Provider {
 	}
 	r.mu.RUnlock()
 	return llmcredential.Provider(configured)
+}
+
+func customModelDeclared(models []string, model string) bool {
+	for _, declared := range models {
+		if declared == model {
+			return true
+		}
+	}
+	return false
 }
 
 func (r *Registry) canBYOKModel(model string) bool {

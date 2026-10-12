@@ -68,7 +68,10 @@ func (r *Repository) one(ctx context.Context, query string, args ...any) (*llmcr
 }
 
 func (r *Repository) Upsert(ctx context.Context, credential llmcredential.Credential) (llmcredential.Credential, error) {
-	config, err := json.Marshal(map[string]string{"base_url": credential.BaseURL})
+	config, err := json.Marshal(struct {
+		BaseURL string   `json:"base_url,omitempty"`
+		Models  []string `json:"models,omitempty"`
+	}{BaseURL: credential.BaseURL, Models: credential.Models})
 	if err != nil {
 		return llmcredential.Credential{}, fmt.Errorf("marshal LLM credential config: %w", err)
 	}
@@ -139,11 +142,13 @@ func scan(row scanner) (llmcredential.Credential, error) {
 		return llmcredential.Credential{}, err
 	}
 	var config struct {
-		BaseURL string `json:"base_url"`
+		BaseURL string   `json:"base_url"`
+		Models  []string `json:"models"`
 	}
 	if err := json.Unmarshal(raw, &config); err != nil {
 		return llmcredential.Credential{}, fmt.Errorf("unmarshal LLM credential config: %w", err)
 	}
 	credential.BaseURL = config.BaseURL
+	credential.Models = config.Models
 	return credential, nil
 }

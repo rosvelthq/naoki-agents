@@ -33,6 +33,7 @@ type createRequest struct {
 	Label    string                 `json:"label"`
 	APIKey   string                 `json:"api_key"`
 	BaseURL  string                 `json:"base_url"`
+	Models   []string               `json:"models"`
 }
 
 type credentialDTO struct {
@@ -41,6 +42,7 @@ type credentialDTO struct {
 	Label      string                 `json:"label"`
 	Last4      string                 `json:"last4"`
 	BaseURL    string                 `json:"base_url,omitempty"`
+	Models     []string               `json:"models,omitempty"`
 	Status     llmcredential.Status   `json:"status"`
 	VerifiedAt *time.Time             `json:"verified_at,omitempty"`
 	LastError  string                 `json:"last_error,omitempty"`
@@ -73,7 +75,7 @@ func (h *Handler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	resp, err := h.create.Execute(r.Context(), createcredential.Command{
-		Provider: body.Provider, Label: body.Label, APIKey: body.APIKey, BaseURL: body.BaseURL, AccountID: account.ID,
+		Provider: body.Provider, Label: body.Label, APIKey: body.APIKey, BaseURL: body.BaseURL, Models: body.Models, AccountID: account.ID,
 		OrganizationID: input.OrganizationIDFromContext(r.Context()),
 	})
 	if err != nil {
@@ -103,6 +105,6 @@ func (h *Handler) Verify(w http.ResponseWriter, r *http.Request) {
 
 func toDTO(view llmcredential.View) credentialDTO {
 	return credentialDTO{ID: view.ID, Provider: view.Provider, Label: view.Label, Last4: view.Last4,
-		BaseURL: view.BaseURL, Status: view.Status, VerifiedAt: view.VerifiedAt, LastError: view.LastError,
+		BaseURL: view.BaseURL, Models: view.Models, Status: view.Status, VerifiedAt: view.VerifiedAt, LastError: view.LastError,
 		CreatedAt: view.CreatedAt, UpdatedAt: view.UpdatedAt}
 }

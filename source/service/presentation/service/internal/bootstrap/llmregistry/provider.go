@@ -12,6 +12,7 @@ var knownProviders = map[string]struct{}{
 	"deepseek":  {},
 	"gemini":    {},
 	"openai":    {},
+	"custom":    {},
 }
 
 // CanonicalConnectionID normalizes connection ids to UPPER with hyphens as
@@ -95,6 +96,10 @@ func RouteProviderForModel(model string) (string, error) {
 // APIModelID strips a strict connection/provider prefix and an optional
 // catalog release suffix (…/0813) for adapter calls.
 func APIModelID(model string) string {
+	m := strings.TrimSpace(model)
+	if len(m) > len("custom/") && strings.EqualFold(m[:len("custom/")], "custom/") {
+		return m[len("custom/"):]
+	}
 	parts := strictModelParts(model)
 	if len(parts) < 2 {
 		return strings.TrimSpace(model)

@@ -42,7 +42,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	// Providers authenticate before routing the model, so only a 401/403 says
 	// the key is bad; a model or request error still proves it authenticated.
 	_, err = client.Complete(ctx, []output.LLMMessage{{Role: output.LLMRoleUser, Content: "Reply OK"}}, output.LLMCompleteOptions{
-		Model: verificationModel(credential.Provider), MaxTokens: 1,
+		Model: verificationModel(*credential), MaxTokens: 1,
 	})
 	if errors.Is(err, output.ErrLLMTransient) || errors.Is(err, context.DeadlineExceeded) {
 		return Response{}, fmt.Errorf("%w: provider unreachable, try again", llmcredential.ErrVerificationUnavailable)
@@ -69,8 +69,13 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	return Response{Credential: credential.View()}, nil
 }
 
-func verificationModel(provider llmcredential.Provider) string {
-	switch provider {
+func verificationModel(credential llmcredential.Credential) string {
+	switch credential.Provider {
+	case llmcredential.ProviderOpenAICompatible:
+		if len(credential.Models) > 0 {
+			return credential.Models[0]
+		}
+		return ""
 	case llmcredential.ProviderOpenAI:
 		return "gpt-4o-mini"
 	case llmcredential.ProviderAnthropic:

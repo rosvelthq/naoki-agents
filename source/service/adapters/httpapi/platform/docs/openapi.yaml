@@ -8166,7 +8166,7 @@ components:
       properties:
         provider:
           type: string
-          enum: [openai, anthropic, gemini]
+          enum: [openai, anthropic, gemini, deepseek]
         label: {type: string}
         api_key: {type: string, writeOnly: true}
         base_url: {type: string, format: uri, description: Not supported yet; requests that set it are rejected with 400.}
@@ -8216,7 +8216,7 @@ components:
       required: [id, provider, label, last4, status, created_at, updated_at]
       properties:
         id: {type: string, format: uuid}
-        provider: {type: string, enum: [openai, anthropic, gemini]}
+        provider: {type: string, enum: [openai, anthropic, gemini, deepseek]}
         label: {type: string}
         last4: {type: string}
         base_url: {type: string, format: uri}

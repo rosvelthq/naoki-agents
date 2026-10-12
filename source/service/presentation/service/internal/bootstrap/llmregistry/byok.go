@@ -9,6 +9,7 @@ import (
 	"time"
 
 	anthropicllm "naokiagents/service/adapters/llmclient/anthropic"
+	deepseekllm "naokiagents/service/adapters/llmclient/deepseek"
 	geminillm "naokiagents/service/adapters/llmclient/gemini"
 	openaillm "naokiagents/service/adapters/llmclient/openai"
 	"naokiagents/service/core/application/interfaces"
@@ -68,6 +69,13 @@ func (r *Registry) BuildOrgClient(provider llmcredential.Provider, apiKey, baseU
 			cfg.BaseURL = baseURL
 		}
 		return geminillm.New(cfg)
+	case llmcredential.ProviderDeepSeek:
+		cfg := deepseekllm.DefaultConfig()
+		cfg.APIKey = apiKey
+		if baseURL != "" {
+			cfg.BaseURL = baseURL
+		}
+		return deepseekllm.New(cfg)
 	default:
 		return nil, fmt.Errorf("unsupported BYOK provider %q", provider)
 	}
@@ -227,10 +235,13 @@ func byokProvider(adapter, id string) string {
 		return string(llmcredential.ProviderGemini)
 	case "anthropic", "anthropic_messages":
 		return string(llmcredential.ProviderAnthropic)
+	case "deepseek":
+		return string(llmcredential.ProviderDeepSeek)
 	case "openai", "openai_compat":
-		if CanonicalConnectionID(id) != "DEEPSEEK" {
-			return string(llmcredential.ProviderOpenAI)
+		if CanonicalConnectionID(id) == "DEEPSEEK" {
+			return string(llmcredential.ProviderDeepSeek)
 		}
+		return string(llmcredential.ProviderOpenAI)
 	}
 	return ""
 }

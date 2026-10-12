@@ -28,6 +28,7 @@ func (c *byokTestClient) SendMessage(context.Context, []output.LLMMessage, []out
 func (*byokTestClient) ModelLimits(string) output.ModelLimits { return output.ModelLimits{} }
 
 type byokTestRepo struct {
+	asked      llmcredential.Provider
 	credential *llmcredential.Credential
 	status     llmcredential.Status
 }
@@ -38,7 +39,8 @@ func (r *byokTestRepo) List(context.Context, string) ([]llmcredential.Credential
 func (r *byokTestRepo) Get(context.Context, string, string) (*llmcredential.Credential, error) {
 	return r.credential, nil
 }
-func (r *byokTestRepo) GetByProvider(context.Context, string, llmcredential.Provider) (*llmcredential.Credential, error) {
+func (r *byokTestRepo) GetByProvider(_ context.Context, _ string, provider llmcredential.Provider) (*llmcredential.Credential, error) {
+	r.asked = provider
 	return r.credential, nil
 }
 func (r *byokTestRepo) Upsert(context.Context, llmcredential.Credential) (llmcredential.Credential, error) {
@@ -152,5 +154,35 @@ func TestRotatedCredentialRebuildsClient(t *testing.T) {
 	}
 	if len(r.byok.cache) != 1 {
 		t.Fatalf("cache entries=%d", len(r.byok.cache))
+	}
+}
+
+func TestStrictRoutingClient_DeepSeekModelUsesOrgDeepSeekKey(t *testing.T) {
+	credential := &llmcredential.Credential{ID: "cred-ds", Provider: llmcredential.ProviderDeepSeek, Label: "team", Status: llmcredential.StatusActive}
+	repo := &byokTestRepo{credential: credential}
+	orgClient, platformClient := &byokTestClient{}, &byokTestClient{}
+	r := &Registry{
+		byName: map[string]output.LLMClient{"deepseek": platformClient}, declared: map[string]struct{}{"deepseek": {}},
+		providers: map[string]string{},
+		byok:      &byokState{repo: repo, keys: byokTestKeys{}, cache: map[string]cachedOrgClient{credential.ID: {updatedAt: credential.UpdatedAt, client: orgClient}}},
+	}
+	ctx := input.WithContextOrganizationID(context.Background(), "org-1")
+	if _, err := r.StrictRoutingClient().Complete(ctx, nil, output.LLMCompleteOptions{Model: "deepseek/deepseek-v4-flash"}); err != nil {
+		t.Fatal(err)
+	}
+	if repo.asked != llmcredential.ProviderDeepSeek || orgClient.calls != 1 || platformClient.calls != 0 {
+		t.Fatalf("asked=%q org calls=%d platform calls=%d", repo.asked, orgClient.calls, platformClient.calls)
+	}
+}
+
+func TestByokProvider_DeepSeekConnection(t *testing.T) {
+	for _, tc := range []struct{ adapter, id, want string }{
+		{"openai_compat", "deepseek", "deepseek"},
+		{"deepseek", "DS", "deepseek"},
+		{"openai_compat", "together", "openai"},
+	} {
+		if got := byokProvider(tc.adapter, tc.id); got != tc.want {
+			t.Errorf("byokProvider(%q, %q) = %q, want %q", tc.adapter, tc.id, got, tc.want)
+		}
 	}
 }

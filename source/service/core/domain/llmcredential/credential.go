@@ -12,11 +12,12 @@ const (
 	ProviderOpenAI    Provider = "openai"
 	ProviderAnthropic Provider = "anthropic"
 	ProviderGemini    Provider = "gemini"
+	ProviderDeepSeek  Provider = "deepseek"
 )
 
 func (p Provider) IsValid() bool {
 	switch p {
-	case ProviderOpenAI, ProviderAnthropic, ProviderGemini:
+	case ProviderOpenAI, ProviderAnthropic, ProviderGemini, ProviderDeepSeek:
 		return true
 	default:
 		return false

@@ -75,6 +75,8 @@ func verificationModel(provider llmcredential.Provider) string {
 		return "gpt-4o-mini"
 	case llmcredential.ProviderAnthropic:
 		return "claude-haiku-4-5"
+	case llmcredential.ProviderDeepSeek:
+		return "deepseek-v4-flash"
 	default:
 		return "gemini-3.5-flash-lite"
 	}

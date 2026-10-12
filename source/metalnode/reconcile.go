@@ -95,6 +95,7 @@ func (s *server) reconcileRuntime() {
 		log.Printf("reconcile: skipping orphan GC after discovery failure")
 	} else {
 		gcOrphanNetwork(keepBridges, keepTaps)
+		gcOrphanDNS(keepBridges)
 		gcOrphanVMDirs(keepVMDirs)
 		reclaimPublishPortRangeExcept(keepPorts)
 	}
@@ -371,8 +372,11 @@ func cleanupDurableProjectResources(dp durableProject) {
 	for _, dvm := range dp.VMs {
 		cleanupDurableVMResources(dvm)
 	}
-	if dp.DnsmasqPID > 0 {
-		_ = killPID(dp.DnsmasqPID)
+	// By gateway, not by the recorded pid: that pid is sudo's, and after a node
+	// restart it may name an unrelated process. Killing sudo alone left dnsmasq
+	// running under init.
+	for _, pid := range findDNSByGateway(dp.Gateway) {
+		killDNS(pid)
 	}
 	teardownJobBridge(dp.Bridge)
 	if dp.JobID != "" {
@@ -419,6 +423,14 @@ func gcOrphanNetwork(keepBridges, keepTaps map[string]struct{}) {
 			}
 			_ = runCmd(context.Background(), "sudo", "ip", "link", "delete", name)
 		}
+	}
+}
+
+// gcOrphanDNS stops every project dnsmasq whose bridge reconcile did not keep.
+func gcOrphanDNS(keepBridges map[string]struct{}) {
+	for _, pid := range findDNSOutside(keepBridges) {
+		log.Printf("reconcile: event=orphan_dnsmasq pid=%d", pid)
+		killDNS(pid)
 	}
 }
 
@@ -504,18 +516,6 @@ func processAlive(pid int) bool {
 	}
 	err = proc.Signal(syscall.Signal(0))
 	return err == nil
-}
-
-func killPID(pid int) error {
-	if pid <= 0 {
-		return nil
-	}
-	proc, err := os.FindProcess(pid)
-	if err != nil {
-		return nil
-	}
-	_ = proc.Kill()
-	return nil
 }
 
 func (s *server) armProjectTTL(projectID string, p *project, d time.Duration) {

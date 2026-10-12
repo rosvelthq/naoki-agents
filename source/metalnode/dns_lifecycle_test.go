@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"os/exec"
 	"strings"
 	"syscall"
@@ -114,6 +115,73 @@ func TestIsDNSCmdlineMatchesOneArgument(t *testing.T) {
 	}
 	if isDNSCmdline(notDNS, want) {
 		t.Error("matched a process that is not dnsmasq")
+	}
+}
+
+// TestDNSBridgeNamesOnlyProjectServers: the orphan sweep kills by bridge, so
+// it must recognise a project dnsmasq and nothing else -- not the sudo that
+// launched it, not a host dnsmasq, not another program with the same flag.
+func TestDNSBridgeNamesOnlyProjectServers(t *testing.T) {
+	nul := "\x00"
+	cmd := func(args ...string) string { return strings.Join(args, nul) + nul }
+	cases := []struct {
+		name    string
+		cmdline string
+		want    string
+		ok      bool
+	}{
+		{"project dnsmasq", cmd("/usr/sbin/dnsmasq", "--keep-in-foreground", "--interface=br-n921a3e7032", "--listen-address=10.57.152.1"), "br-n921a3e7032", true},
+		{"sudo launcher", cmd("sudo", "dnsmasq", "--interface=br-n921a3e7032"), "", false},
+		{"host dnsmasq", cmd("/usr/sbin/dnsmasq", "--interface=eth0"), "", false},
+		{"not dnsmasq", cmd("/usr/bin/socat", "--interface=br-n921a3e7032"), "", false},
+	}
+	for _, tc := range cases {
+		got, ok := dnsBridge(tc.cmdline)
+		if got != tc.want || ok != tc.ok {
+			t.Errorf("%s: dnsBridge = (%q, %v), want (%q, %v)", tc.name, got, ok, tc.want, tc.ok)
+		}
+	}
+}
+
+// TestFindDNSOutsideKeepsLiveBridges runs a fake dnsmasq per bridge -- a shell
+// whose argv[0] is named dnsmasq -- and checks that only the one whose bridge
+// was not kept is selected.
+func TestFindDNSOutsideKeepsLiveBridges(t *testing.T) {
+	if _, err := os.Stat("/proc/self/cmdline"); err != nil {
+		t.Skip("no /proc on this platform")
+	}
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("no sh binary")
+	}
+	start := func(bridge string) int {
+		c := &exec.Cmd{
+			Path: sh,
+			Args: []string{"/usr/sbin/dnsmasq", "-c", "while :; do sleep 1; done", "--interface=" + bridge},
+		}
+		if err := c.Start(); err != nil {
+			t.Fatalf("start fake dnsmasq: %v", err)
+		}
+		t.Cleanup(func() { _ = c.Process.Kill(); _ = c.Wait() })
+		return c.Process.Pid
+	}
+	live := start("br-ntestlive")
+	orphan := start("br-ntestorphan")
+
+	got := findDNSOutside(map[string]struct{}{"br-ntestlive": {}})
+	has := func(pid int) bool {
+		for _, p := range got {
+			if p == pid {
+				return true
+			}
+		}
+		return false
+	}
+	if !has(orphan) {
+		t.Errorf("orphan dnsmasq %d not selected; got %v", orphan, got)
+	}
+	if has(live) {
+		t.Errorf("dnsmasq %d on a kept bridge was selected", live)
 	}
 }
 

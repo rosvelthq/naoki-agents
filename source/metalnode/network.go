@@ -443,10 +443,17 @@ func stopJobDNS(p *project) {
 		if orphan == pid {
 			continue
 		}
-		_ = syscall.Kill(-orphan, syscall.SIGTERM)
-		if proc, err := os.FindProcess(orphan); err == nil {
-			_ = proc.Kill()
-		}
+		killDNS(orphan)
+	}
+}
+
+// killDNS stops one dnsmasq found through /proc. An orphan's parent is init, so
+// it no longer leads the group its sudo led; the group signal is for the case
+// where it still does, and the direct kill is the one that reaches an orphan.
+func killDNS(pid int) {
+	_ = syscall.Kill(-pid, syscall.SIGTERM)
+	if proc, err := os.FindProcess(pid); err == nil {
+		_ = proc.Kill()
 	}
 }
 
@@ -459,11 +466,36 @@ func findDNSByGateway(gateway string) []int {
 	if gateway == "" {
 		return nil
 	}
+	want := "--listen-address=" + gateway
+	return scanDNS(func(cmdline string) bool { return isDNSCmdline(cmdline, want) })
+}
+
+// findDNSOutside returns the pids of every project dnsmasq whose bridge is not
+// in keep.
+//
+// Killing by gateway only reaches a project the node still knows about. A
+// bridge that reconcile deletes as an orphan has no project left to name its
+// gateway, so its dnsmasq outlived it -- and each one holds an inotify instance
+// as user nobody. The stage node reached 109 of them and every new project then
+// failed with "dnsmasq: failed to create inotify: Too many open files", because
+// fs.inotify.max_user_instances is 128.
+func findDNSOutside(keep map[string]struct{}) []int {
+	return scanDNS(func(cmdline string) bool {
+		bridge, ok := dnsBridge(cmdline)
+		if !ok {
+			return false
+		}
+		_, kept := keep[bridge]
+		return !kept
+	})
+}
+
+// scanDNS returns the pids whose /proc cmdline satisfies match.
+func scanDNS(match func(cmdline string) bool) []int {
 	entries, err := filepath.Glob("/proc/[0-9]*/cmdline")
 	if err != nil {
 		return nil
 	}
-	want := "--listen-address=" + gateway
 	var out []int
 	for _, entry := range entries {
 		raw, readErr := os.ReadFile(entry)
@@ -471,7 +503,7 @@ func findDNSByGateway(gateway string) []int {
 			// The process exited between the glob and the read. Normal.
 			continue
 		}
-		if !isDNSCmdline(string(raw), want) {
+		if !match(string(raw)) {
 			continue
 		}
 		pid, convErr := strconv.Atoi(filepath.Base(filepath.Dir(entry)))
@@ -481,6 +513,24 @@ func findDNSByGateway(gateway string) []int {
 		out = append(out, pid)
 	}
 	return out
+}
+
+// dnsBridge returns the project bridge a dnsmasq cmdline serves. Only bridges
+// this node creates (br-n…) count, so a host dnsmasq is never a candidate. The
+// sudo that launched it carries the same arguments and is skipped: killing
+// dnsmasq ends it.
+func dnsBridge(cmdline string) (string, bool) {
+	args := strings.Split(strings.TrimRight(cmdline, "\x00"), "\x00")
+	if len(args) == 0 || !strings.HasSuffix(args[0], "dnsmasq") {
+		return "", false
+	}
+	for _, arg := range args[1:] {
+		bridge, ok := strings.CutPrefix(arg, "--interface=")
+		if ok && strings.HasPrefix(bridge, "br-n") {
+			return bridge, true
+		}
+	}
+	return "", false
 }
 
 // isDNSCmdline reports whether a /proc cmdline is a dnsmasq holding want. The

@@ -81,7 +81,7 @@ func (c *Client) Complete(ctx context.Context, messages []output.LLMMessage, opt
 		return c.doHTTPCall(ctx, body)
 	})
 	if err != nil {
-		return output.LLMCompleteResult{}, err
+		return output.LLMCompleteResult{}, mapToSentinel(err)
 	}
 	return fromCompleteResponse(resp, model)
 }

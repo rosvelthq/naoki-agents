@@ -1709,6 +1709,7 @@ type MockEcosystem struct {
 	ProvisionFunc func(context.Context, ecosystem.Spec) (ecosystem.Provisioned, error)
 	ExecFunc      func(context.Context, ecosystem.UnitRef, ecosystem.Command) (ecosystem.ExecResult, error)
 	DestroyFunc   func(context.Context, ecosystem.EcosystemRef) error
+	RenewFunc     func(context.Context, ecosystem.EcosystemRef, time.Duration) error
 	Decl          ecosystem.Declaration
 }
 
@@ -1733,6 +1734,13 @@ func (m *MockEcosystem) Exec(ctx context.Context, ref ecosystem.UnitRef, cmd eco
 func (m *MockEcosystem) Destroy(ctx context.Context, ref ecosystem.EcosystemRef) error {
 	if m.DestroyFunc != nil {
 		return m.DestroyFunc(ctx, ref)
+	}
+	return nil
+}
+
+func (m *MockEcosystem) Renew(ctx context.Context, ref ecosystem.EcosystemRef, ttl time.Duration) error {
+	if m.RenewFunc != nil {
+		return m.RenewFunc(ctx, ref, ttl)
 	}
 	return nil
 }

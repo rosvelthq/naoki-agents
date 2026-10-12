@@ -115,6 +115,8 @@ func (evalSvc) Declaration() ecosystem.Declaration {
 	return ecosystem.Declaration{Driver: "eval"}
 }
 
+func (evalSvc) Renew(context.Context, ecosystem.EcosystemRef, time.Duration) error { return nil }
+
 // fakeEnvRepo backs ProvisionBooting + sessionworkspace attach in process tests.
 type fakeEnvRepo struct {
 	mu        sync.Mutex

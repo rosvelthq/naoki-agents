@@ -145,6 +145,8 @@ func (s *bfSvc) Destroy(ctx context.Context, ref ecosystem.EcosystemRef) error {
 	return nil
 }
 
+func (s *bfSvc) Renew(context.Context, ecosystem.EcosystemRef, time.Duration) error { return nil }
+
 func (s *bfSvc) Declaration() ecosystem.Declaration {
 	// Labels are declared because the runtime keys its workspaces by
 	// naoki.workspace, which is how the clone-failure case finds the right unit.

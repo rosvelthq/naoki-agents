@@ -4,10 +4,10 @@ package process
 
 import (
 	"context"
-	agentlooptools "naokiagents/service/core/application/library/tools"
-	"naokiagents/services/ecosystem"
+	"time"
 
 	"naokiagents/service/core/application/interfaces"
+	agentlooptools "naokiagents/service/core/application/library/tools"
 	nfworkspace "naokiagents/service/core/application/library/tools/namespaces/naokifile/workspace"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	"naokiagents/service/core/application/services/dependencyanalyzer"
@@ -18,6 +18,7 @@ import (
 	bootenvironment "naokiagents/service/core/application/usecases/orchestrator/capabilities/environments/boot"
 	"naokiagents/service/core/application/usecases/workspace/capabilities/runtime/shellsteps"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/services/ecosystem"
 )
 
 // UseCase is the inbound entry for TICKETS_EXECUTION process.
@@ -29,41 +30,48 @@ type provisioner interface {
 	agentlooptools.Provisioner
 	Provision(ctx context.Context, spec ecosystem.Spec) (ecosystem.Provisioned, error)
 	Destroy(ctx context.Context, ref ecosystem.EcosystemRef) error
+	Renew(ctx context.Context, ref ecosystem.EcosystemRef, ttl time.Duration) error
 }
 
 type UseCase struct {
 	// ecosystems is the Ecosystems service. This use case was the last one that
 	// case still provisions through the legacy port — it is the last one that
 	// does — and already reads workspaces through the contract.
-	ecosystems     provisioner
-	environments   output.EnvironmentRepository
-	lifecycle      interfaces.EnvironmentLifecycleService
-	envBoot        environmentBootUC
-	vcs            output.VCSProviderRegistry
-	tickets        output.TicketRepository
-	trackers       output.TicketTrackerRepository
-	links          output.VCSRepositoryLinkRepository
-	installations  output.VCSInstallationRepository
-	imageBuilds    output.RepoImageBuildRepository
-	events         output.TicketEventRepository
-	projects       output.ProjectRepository
-	naokifileRes   resolvenaokifile.Service
-	naokifilePars  output.NaokifileParser
-	envResolver    resolveenv.Service
-	loop           agentloopsvc.AgentLoop
-	broadcast      interfaces.BroadcastService
-	workerActivity interfaces.WorkerActivityService
-	llm            output.LLMClient
-	webSearch      output.WebSearchProvider
-	webFetch       output.WebFetchProvider
-	shellUC        *shellsteps.UseCase
-	ticketMove     ticketmove.TicketMoveService
-	promptResolver promptresolver.Service
-	deps           dependencyanalyzer.Service
-	mcpProvider    output.MCPProvider
-	mcpServers     interfaces.MCPServersService
-	naokifileBuild nfworkspace.BuildFunc
-	log            output.Logger
+	ecosystems      provisioner
+	environments    output.EnvironmentRepository
+	runtimeSettings output.OrgRuntimeSettingsRepository
+	lifecycle       interfaces.EnvironmentLifecycleService
+	envBoot         environmentBootUC
+	vcs             output.VCSProviderRegistry
+	tickets         output.TicketRepository
+	trackers        output.TicketTrackerRepository
+	links           output.VCSRepositoryLinkRepository
+	installations   output.VCSInstallationRepository
+	imageBuilds     output.RepoImageBuildRepository
+	events          output.TicketEventRepository
+	projects        output.ProjectRepository
+	naokifileRes    resolvenaokifile.Service
+	naokifilePars   output.NaokifileParser
+	envResolver     resolveenv.Service
+	loop            agentloopsvc.AgentLoop
+	broadcast       interfaces.BroadcastService
+	workerActivity  interfaces.WorkerActivityService
+	llm             output.LLMClient
+	webSearch       output.WebSearchProvider
+	webFetch        output.WebFetchProvider
+	shellUC         *shellsteps.UseCase
+	ticketMove      ticketmove.TicketMoveService
+	promptResolver  promptresolver.Service
+	deps            dependencyanalyzer.Service
+	mcpProvider     output.MCPProvider
+	mcpServers      interfaces.MCPServersService
+	naokifileBuild  nfworkspace.BuildFunc
+	log             output.Logger
+}
+
+func (u *UseCase) WithRuntimeSettings(repo output.OrgRuntimeSettingsRepository) *UseCase {
+	u.runtimeSettings = repo
+	return u
 }
 
 // environmentBootUC is the preview boot path (same as ENVIRONMENT_BOOT / evaluation).

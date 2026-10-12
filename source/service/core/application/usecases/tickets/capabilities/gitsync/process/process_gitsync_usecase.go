@@ -3,14 +3,21 @@
 package process
 
 import (
-	agentlooptools "naokiagents/service/core/application/library/tools"
+	"context"
 	"time"
 
 	"naokiagents/service/core/application/interfaces"
+	agentlooptools "naokiagents/service/core/application/library/tools"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	bootenvironment "naokiagents/service/core/application/usecases/orchestrator/capabilities/environments/boot"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/services/ecosystem"
 )
+
+type previewRuntime interface {
+	agentlooptools.Provisioner
+	Renew(ctx context.Context, ref ecosystem.EcosystemRef, ttl time.Duration) error
+}
 
 // UseCase boots (or reuses) a ticket environment, merges the base branch into
 // the exec branch without force-push, then always tears the environment down.
@@ -22,7 +29,7 @@ type UseCase struct {
 	lifecycle  interfaces.EnvironmentLifecycleService
 	envBoot    *bootenvironment.UseCase
 	vcs        output.VCSProviderRegistry
-	ecosystems agentlooptools.Provisioner
+	ecosystems previewRuntime
 
 	// Phase C resolve (optional — without these, conflict aborts as Fase B).
 	loop                 agentloopsvc.AgentLoop
@@ -43,7 +50,7 @@ func NewUseCase(
 	lifecycle interfaces.EnvironmentLifecycleService,
 	envBoot *bootenvironment.UseCase,
 	vcs output.VCSProviderRegistry,
-	ecosystems agentlooptools.Provisioner,
+	ecosystems previewRuntime,
 ) *UseCase {
 	if tickets == nil || trackers == nil || envs == nil || links == nil || lifecycle == nil || ecosystems == nil {
 		panic("process gitsync: required dependency is nil")

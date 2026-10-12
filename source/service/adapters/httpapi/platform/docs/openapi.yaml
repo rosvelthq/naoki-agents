@@ -1162,6 +1162,56 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
 
+  /v1/organization-settings:
+    get:
+      operationId: getOrganizationSettings
+      summary: Get organization runtime settings
+      description: Requires `organization_settings:read`. A null preview TTL uses the platform default.
+      tags: [Organizations]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+      responses:
+        "200":
+          description: Organization runtime settings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrganizationRuntimeSettings"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    patch:
+      operationId: updateOrganizationSettings
+      summary: Update organization runtime settings
+      description: Requires `organization_settings:manage`. Set the preview TTL to null to restore the platform default.
+      tags: [Organizations]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OrganizationRuntimeSettings"
+      responses:
+        "200":
+          description: Updated organization runtime settings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrganizationRuntimeSettings"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
   /v1/organizations/members:
     get:
       operationId: listOrganizationMembers
@@ -5769,6 +5819,17 @@ components:
           description: >-
             Short-lived signed URL to the organization logo (D-27). Present on
             the organization detail read when a logo is set; omitted otherwise.
+
+    OrganizationRuntimeSettings:
+      type: object
+      required: [preview_ttl_minutes]
+      properties:
+        preview_ttl_minutes:
+          type: integer
+          minimum: 15
+          maximum: 1440
+          nullable: true
+          description: Preview lifetime in minutes; null uses the platform default for each preview path.
 
     OrganizationWithWarning:
       type: object

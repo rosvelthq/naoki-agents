@@ -15,9 +15,15 @@ type Config struct {
 // on the worker, free of any inbound request deadline, which is why the provider wait
 // is allowed to take minutes here and nowhere else.
 type UseCase struct {
-	cfg          Config
-	environments output.EnvironmentRepository
-	lifecycle    interfaces.EnvironmentLifecycleService
+	cfg             Config
+	environments    output.EnvironmentRepository
+	lifecycle       interfaces.EnvironmentLifecycleService
+	runtimeSettings output.OrgRuntimeSettingsRepository
+}
+
+func (u *UseCase) WithRuntimeSettings(repo output.OrgRuntimeSettingsRepository) *UseCase {
+	u.runtimeSettings = repo
+	return u
 }
 
 func NewUseCase(

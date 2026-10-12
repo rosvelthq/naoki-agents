@@ -35,6 +35,7 @@ import (
 	orgagentrepo "naokiagents/service/adapters/repositories/orgagentrepository/postgresql"
 	orgrepo "naokiagents/service/adapters/repositories/organizationrepository/postgresql"
 	orgrolerepo "naokiagents/service/adapters/repositories/orgrolerepository/postgresql"
+	orgruntimesettingsrepo "naokiagents/service/adapters/repositories/orgruntimesettingsrepository/postgresql"
 	orgsubstatusrepo "naokiagents/service/adapters/repositories/orgsubstatusrepository/postgresql"
 	prjrolerepo "naokiagents/service/adapters/repositories/prjrolerepository/postgresql"
 	projectrepo "naokiagents/service/adapters/repositories/projectrepository/postgresql"
@@ -91,6 +92,8 @@ import (
 	createorganization "naokiagents/service/core/application/usecases/organizations/resources/organizations/create"
 	listorganizations "naokiagents/service/core/application/usecases/organizations/resources/organizations/list"
 	listorganizationroles "naokiagents/service/core/application/usecases/organizations/resources/roles/list"
+	getruntimesettings "naokiagents/service/core/application/usecases/organizations/resources/runtimesettings/get"
+	updateruntimesettings "naokiagents/service/core/application/usecases/organizations/resources/runtimesettings/update"
 	disconnectsupabase "naokiagents/service/core/application/usecases/organizations/resources/supabaseconnections/disconnect"
 	listsupabaseconnections "naokiagents/service/core/application/usecases/organizations/resources/supabaseconnections/list"
 	discoversupabase "naokiagents/service/core/application/usecases/projects/capabilities/supabaseprojects/discover"
@@ -213,6 +216,7 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 	r.Template = templaterepo.NewRepository(pg)
 	r.LLMOrgCredential = llmcredentialrepo.NewRepository(pg)
 	r.LLMOrgModel = llmorgmodelrepo.NewRepository(pg)
+	r.OrgRuntimeSettings = orgruntimesettingsrepo.NewRepository(pg)
 	r.SlackIntegration = slackrepo.NewRepository(pg)
 	r.BillingPlan = billingplanrepo.NewRepository(pg)
 	r.BillingSubscription = billingsubrepo.NewRepository(pg)
@@ -421,6 +425,8 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 	d.UseCases.ListLLMModels = listllmmodels.NewUseCase(r.LLMOrgModel, d.Infra.LLMModels)
 	d.UseCases.UpdateLLMModels = updatellmmodels.NewUseCase(r.LLMOrgModel, d.Infra.LLMModels)
 	d.UseCases.ResetLLMModels = resetllmmodels.NewUseCase(r.LLMOrgModel, d.Infra.LLMModels)
+	d.UseCases.GetRuntimeSettings = getruntimesettings.NewUseCase(r.OrgRuntimeSettings)
+	d.UseCases.UpdateRuntimeSettings = updateruntimesettings.NewUseCase(r.OrgRuntimeSettings)
 
 	app = composition.NewApp()
 	if err := composition.RegisterAll(app, composition.RegisterDeps{
@@ -448,6 +454,7 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 			BillingEvent:        r.BillingEvent,
 			LLMOrgCredential:    r.LLMOrgCredential,
 			LLMOrgModel:         r.LLMOrgModel,
+			OrgRuntimeSettings:  r.OrgRuntimeSettings,
 			EnvironmentUsage:    envUsage,
 			Thread:              r.Thread,
 		},

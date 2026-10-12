@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"naokiagents/service/core/application/interfaces"
 	envshared "naokiagents/service/core/application/library/environments"
@@ -36,6 +37,10 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, err
 	}
 	entry := envshared.EntryWorkspace(ws)
+	ttl, err := u.previewTTL(ctx, orgID)
+	if err != nil {
+		return Response{}, err
+	}
 
 	row, err := u.lifecycle.Provision(ctx, interfaces.EnvironmentProvisionRequest{
 		OrganizationID: orgID,
@@ -45,7 +50,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		Branch:         entry.Branch,
 		ImageDigest:    entry.Build.Digest,
 		CreatedBy:      cmd.CreatedBy,
-		TTL:            u.cfg.TTL,
+		TTL:            ttl,
 	})
 	if err != nil {
 		return Response{}, err
@@ -59,6 +64,17 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		ExpiresAt: row.ExpiresAt,
 		CreatedAt: row.CreatedAt,
 	}, nil
+}
+
+func (u *UseCase) previewTTL(ctx context.Context, organizationID string) (time.Duration, error) {
+	if u.runtimeSettings == nil {
+		return u.cfg.TTL, nil
+	}
+	settings, err := u.runtimeSettings.Get(ctx, organizationID)
+	if err != nil {
+		return 0, fmt.Errorf("get organization runtime settings: %w", err)
+	}
+	return settings.PreviewTTL(u.cfg.TTL), nil
 }
 
 func (u *UseCase) resolveProjectScope(ctx context.Context, ticketID string) (string, string, error) {

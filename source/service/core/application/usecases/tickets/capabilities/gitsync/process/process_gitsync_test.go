@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/application/library/gitensure"
@@ -53,6 +54,8 @@ func (o *remapOp) Exec(_ context.Context, _ ecosystem.UnitRef, c ecosystem.Comma
 func (o *remapOp) Declaration() ecosystem.Declaration {
 	return ecosystem.Declaration{Driver: "remap"}
 }
+
+func (o *remapOp) Renew(context.Context, ecosystem.EcosystemRef, time.Duration) error { return nil }
 
 func (o *remapOp) run(cmd []string) (ecosystem.ExecResult, error) {
 	if len(cmd) >= 3 && cmd[0] == "sh" && cmd[1] == "-c" {

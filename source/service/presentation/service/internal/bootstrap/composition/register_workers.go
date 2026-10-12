@@ -343,6 +343,7 @@ func registerWorkerTicketPipelineUseCases(app *App, deps WorkerRegisterDeps) {
 			di.MustGet[promptresolver.Service](r),
 			di.MustGet[dependencyanalyzer.Service](r),
 		).WithLogger(deps.Logger).
+			WithRuntimeSettings(deps.Platform.OrgRuntimeSettings).
 			WithNaokifileBuild(di.MustGet[*buildimage.UseCase](r).ToolBuildFunc(deps.Logger)).
 			WithMCP(mcpProviderIfEnabled(deps), mcpServersIfEnabled(deps, r)), nil
 	})

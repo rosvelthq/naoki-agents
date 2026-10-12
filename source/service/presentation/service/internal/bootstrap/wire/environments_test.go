@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"naokiagents/service/presentation/service/internal/bootstrap/config"
+	"naokiagents/services/ecosystem"
 	"naokiagents/services/ecosystem/remote"
 
 	imagebuilderecs "naokiagents/service/adapters/imagebuilder/ecs"
@@ -42,6 +43,19 @@ func TestBuildEcosystem_MicroVMBuildsRemoteDriver(t *testing.T) {
 	}
 	if _, ok := rt.(*remote.Driver); !ok {
 		t.Fatalf("got %T, want *remote.Driver", rt)
+	}
+}
+
+func TestBuildEcosystem_MicroVMHonorsSpecTTL(t *testing.T) {
+	rt, err := buildEcosystem(config.EnvironmentsConfig{
+		ProviderMode: "microvm",
+		MicroVM:      config.MicroVMConfig{NodeURL: "http://127.0.0.1:8090", TTLMinutes: 120},
+	}, "", "localhost")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !rt.Declaration().Supports(ecosystem.CapTTL) {
+		t.Fatal("microVM driver still replaces Spec.TTL with the fixed configured TTL")
 	}
 }
 

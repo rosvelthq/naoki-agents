@@ -20,19 +20,25 @@ type Config struct {
 }
 
 type UseCase struct {
-	cfg           Config
-	tickets       output.TicketRepository
-	trackers      output.TicketTrackerRepository
-	links         output.VCSRepositoryLinkRepository
-	installations output.VCSInstallationRepository
-	vcs           output.VCSProviderRegistry
-	imageBuilds   output.RepoImageBuildRepository
-	naokifileRes  resolvenaokifile.Service
-	naokifilePars output.NaokifileParser
-	envResolver   declaredreqs.Service
-	lifecycle     interfaces.EnvironmentLifecycleService
-	supabase      interfaces.SupabaseIntegrationService
-	jobs          interfaces.JobDispatchService
+	cfg             Config
+	tickets         output.TicketRepository
+	trackers        output.TicketTrackerRepository
+	links           output.VCSRepositoryLinkRepository
+	installations   output.VCSInstallationRepository
+	vcs             output.VCSProviderRegistry
+	imageBuilds     output.RepoImageBuildRepository
+	naokifileRes    resolvenaokifile.Service
+	naokifilePars   output.NaokifileParser
+	envResolver     declaredreqs.Service
+	lifecycle       interfaces.EnvironmentLifecycleService
+	runtimeSettings output.OrgRuntimeSettingsRepository
+	supabase        interfaces.SupabaseIntegrationService
+	jobs            interfaces.JobDispatchService
+}
+
+func (u *UseCase) WithRuntimeSettings(repo output.OrgRuntimeSettingsRepository) *UseCase {
+	u.runtimeSettings = repo
+	return u
 }
 
 func (u *UseCase) WithSupabase(service interfaces.SupabaseIntegrationService, jobs interfaces.JobDispatchService) *UseCase {

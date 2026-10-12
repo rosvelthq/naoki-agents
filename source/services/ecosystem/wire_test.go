@@ -73,6 +73,11 @@ func goldenCases() []goldenCase {
 			empty: func() any { return &WireEcosystem{} },
 		},
 		{
+			file:  "renew_request.json",
+			value: WireRenewRequest{TTLMinutes: 75},
+			empty: func() any { return &WireRenewRequest{} },
+		},
+		{
 			// The failure that arrives with HTTP 202. Without Code there is
 			// nothing here a caller can branch on.
 			file: "provision_failed_response.json",

@@ -63,7 +63,6 @@ func buildRemoteEcosystem(envCfg config.EnvironmentsConfig) (dependencies.Ecosys
 		remote.WithProvisionTimeout(envCfg.MicroVM.ProvisionTimeout),
 		remote.WithRequestTimeout(envCfg.MicroVM.RequestTimeout),
 		remote.WithDestroyTimeout(envCfg.MicroVM.DeleteTimeout),
-		remote.WithTTLMinutes(envCfg.MicroVM.TTLMinutes),
 		remote.WithPullRefBase(host, repo),
 	)
 	if err != nil {

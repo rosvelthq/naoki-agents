@@ -3,6 +3,7 @@ package process
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 	bootenvironment "naokiagents/service/core/application/usecases/orchestrator/capabilities/environments/boot"
 	execlib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/library"
 	domainenvironment "naokiagents/service/core/domain/environment"
+	"naokiagents/services/ecosystem"
 )
 
 // Execute runs BOOT → MERGE → CLOSE. Conflict: Phase C resolve when wired,
@@ -223,10 +225,21 @@ func (u *UseCase) ensureEnvironment(
 	if fresh.Status != domainenvironment.StatusRunning {
 		return fresh, true, fmt.Errorf("gitsync: environment %s is %s after boot", fresh.ID, fresh.Status)
 	}
-	expires := time.Now().Add(environmentlifecycle.AgenticIdleTTL)
-	fresh.ExpiresAt = &expires
-	_ = u.envs.Update(ctx, *fresh)
+	if err := u.extendAgenticIdle(ctx, fresh); err != nil {
+		return fresh, true, err
+	}
 	return fresh, true, nil
+}
+
+func (u *UseCase) extendAgenticIdle(ctx context.Context, row *domainenvironment.Environment) error {
+	expires := time.Now().Add(environmentlifecycle.AgenticIdleTTL)
+	// Best effort, as in ticket execution: renewal never fails the sync.
+	if err := u.ecosystems.Renew(ctx, ecosystem.EcosystemRef(row.ID), environmentlifecycle.AgenticIdleTTL); err != nil {
+		slog.WarnContext(ctx, "environment idle ttl not renewed on the node", "environment", row.ID, "err", err)
+	}
+	row.ExpiresAt = &expires
+	_ = u.envs.Update(ctx, *row)
+	return nil
 }
 
 // canReuseEnv allows reuse only for this ticket's RUNNING env on the exec branch.

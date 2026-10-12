@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"naokiagents/services/ecosystem"
 	"naokiagents/services/ecosystem/internal/bridge"
@@ -62,6 +63,10 @@ func (a *Adapter) Exec(ctx context.Context, ref ecosystem.UnitRef, cmd ecosystem
 
 func (a *Adapter) Destroy(ctx context.Context, ref ecosystem.EcosystemRef) error {
 	return a.bridge.Destroy(ctx, ref)
+}
+
+func (a *Adapter) Renew(ctx context.Context, ref ecosystem.EcosystemRef, ttl time.Duration) error {
+	return a.bridge.Renew(ctx, ref, ttl)
 }
 
 func (a *Adapter) Declaration() ecosystem.Declaration {

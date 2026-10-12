@@ -42,6 +42,8 @@ func TestRegisterRoutes_llmRoutesReachOrganizationMiddleware(t *testing.T) {
 		{http.MethodGet, "/v1/llm-models"},
 		{http.MethodPut, "/v1/llm-models"},
 		{http.MethodDelete, "/v1/llm-models"},
+		{http.MethodGet, "/v1/organization-settings"},
+		{http.MethodPatch, "/v1/organization-settings"},
 	} {
 		req := httptest.NewRequest(tc.method, tc.path, nil)
 		req.Header.Set("Authorization", "Bearer good-token")

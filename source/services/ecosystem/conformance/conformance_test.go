@@ -37,6 +37,8 @@ func (f *fake) Destroy(ctx context.Context, ref ecosystem.EcosystemRef) error {
 	return f.destroy(ctx, ref)
 }
 
+func (f *fake) Renew(context.Context, ecosystem.EcosystemRef, time.Duration) error { return nil }
+
 func (f *fake) Exec(ctx context.Context, ref ecosystem.UnitRef, cmd ecosystem.Command) (ecosystem.ExecResult, error) {
 	return f.exec(ctx, ref, cmd)
 }

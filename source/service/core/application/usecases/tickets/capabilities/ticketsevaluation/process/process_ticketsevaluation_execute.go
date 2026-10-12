@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -32,6 +33,7 @@ import (
 	"naokiagents/service/core/domain/llmusage"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/services/ecosystem"
 )
 
 // Execute is the entry point. See type doc for the pipeline.
@@ -323,6 +325,10 @@ func (u *UseCase) ensurePreviewEnvironment(ctx context.Context, topo proclib.Res
 
 func (u *UseCase) extendAgenticIdle(ctx context.Context, row *domainenvironment.Environment) error {
 	expires := time.Now().Add(environmentlifecycle.AgenticIdleTTL)
+	// Best effort, as in ticket execution: renewal never fails the evaluation.
+	if err := u.ecosystems.Renew(ctx, ecosystem.EcosystemRef(row.ID), environmentlifecycle.AgenticIdleTTL); err != nil {
+		slog.WarnContext(ctx, "environment idle ttl not renewed on the node", "environment", row.ID, "err", err)
+	}
 	row.ExpiresAt = &expires
 	if err := u.environments.Update(ctx, *row); err != nil {
 		return fmt.Errorf("extend environment idle ttl: %w", err)

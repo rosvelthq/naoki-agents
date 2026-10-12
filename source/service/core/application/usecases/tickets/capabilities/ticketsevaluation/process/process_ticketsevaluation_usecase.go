@@ -8,9 +8,10 @@ package process
 
 import (
 	"context"
-	agentlooptools "naokiagents/service/core/application/library/tools"
+	"time"
 
 	"naokiagents/service/core/application/interfaces"
+	agentlooptools "naokiagents/service/core/application/library/tools"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	"naokiagents/service/core/application/services/dependencyanalyzer"
 	"naokiagents/service/core/application/services/promptresolver"
@@ -18,7 +19,13 @@ import (
 	bootenvironment "naokiagents/service/core/application/usecases/orchestrator/capabilities/environments/boot"
 	"naokiagents/service/core/application/usecases/workspace/capabilities/runtime/shellsteps"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/services/ecosystem"
 )
+
+type previewRuntime interface {
+	agentlooptools.Provisioner
+	Renew(ctx context.Context, ref ecosystem.EcosystemRef, ttl time.Duration) error
+}
 
 // environmentBootUC is the preview boot path (same as ENVIRONMENT_BOOT worker).
 type environmentBootUC interface {
@@ -26,7 +33,7 @@ type environmentBootUC interface {
 }
 
 type UseCase struct {
-	ecosystems         agentlooptools.Provisioner
+	ecosystems         previewRuntime
 	environments       output.EnvironmentRepository
 	lifecycle          interfaces.EnvironmentLifecycleService
 	envBoot            environmentBootUC
@@ -56,7 +63,7 @@ type UseCase struct {
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
 
 func NewUseCase(
-	ecosystems agentlooptools.Provisioner,
+	ecosystems previewRuntime,
 	environments output.EnvironmentRepository,
 	lifecycle interfaces.EnvironmentLifecycleService,
 	envBoot environmentBootUC,

@@ -30,6 +30,7 @@ type service struct {
 	installations     output.VCSInstallationRepository
 	vcs               output.VCSProviderRegistry
 	envs              output.EnvironmentRepository
+	runtimeSettings   output.OrgRuntimeSettingsRepository
 	ecosystems        agentlooptools.Provisioner
 	llm               output.LLMClient
 	loop              agentloopsvc.AgentLoop
@@ -62,6 +63,7 @@ type Deps struct {
 	Installations   output.VCSInstallationRepository
 	VCS             output.VCSProviderRegistry
 	Envs            output.EnvironmentRepository
+	RuntimeSettings output.OrgRuntimeSettingsRepository
 	Provider        agentlooptools.Provisioner
 	LLM             output.LLMClient
 	Loop            agentloopsvc.AgentLoop
@@ -118,6 +120,7 @@ func NewService(d Deps) interfaces.SessionAgentService {
 		installations:     d.Installations,
 		vcs:               d.VCS,
 		envs:              d.Envs,
+		runtimeSettings:   d.RuntimeSettings,
 		ecosystems:        d.Provider,
 		llm:               d.LLM,
 		loop:              d.Loop,

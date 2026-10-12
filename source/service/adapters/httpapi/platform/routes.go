@@ -175,6 +175,10 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 		requirePerm("organization", "update")(orgsH.UpdateOrganization))
 	orgProtected.HandleFunc("DELETE /v1/organizations",
 		requirePerm("organization", "delete")(orgsH.DeleteOrganization))
+	orgProtected.HandleFunc("GET /v1/organization-settings",
+		requirePerm("organization_settings", "read")(orgsH.GetRuntimeSettings))
+	orgProtected.HandleFunc("PATCH /v1/organization-settings",
+		requirePerm("organization_settings", "manage")(orgsH.UpdateRuntimeSettings))
 
 	// Organization logo (org-scoped, D-18).
 	if orgStorageH != nil {
@@ -548,6 +552,7 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 	protected.Handle("/v1/projects", withOrg(orgProtected))
 	protected.Handle("/v1/organizations/", withOrg(orgProtected))
 	protected.Handle("/v1/organizations", withOrg(orgProtected))
+	protected.Handle("/v1/organization-settings", withOrg(orgProtected))
 	if catalogH != nil || orgStorageH != nil {
 		protected.Handle("/v1/agents/", withOrg(orgProtected))
 		protected.Handle("/v1/agents", withOrg(orgProtected))

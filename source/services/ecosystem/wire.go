@@ -37,6 +37,11 @@ type WireProvisionRequest struct {
 	TTLMinutes int `json:"ttlMinutes"`
 }
 
+// WireRenewRequest is the body of POST /v1/projects/{id}/ttl.
+type WireRenewRequest struct {
+	TTLMinutes int `json:"ttlMinutes"`
+}
+
 // WireUnitSpec is one unit to bring up.
 type WireUnitSpec struct {
 	Name  string     `json:"name"`

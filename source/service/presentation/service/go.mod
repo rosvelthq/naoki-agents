@@ -58,6 +58,7 @@ require (
 	naokiagents/service/adapters/repositories/organizationrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/orgdatakeyrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/orgrolerepository/postgresql v0.0.0
+	naokiagents/service/adapters/repositories/orgruntimesettingsrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/orgsubstatusrepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/prjrolerepository/postgresql v0.0.0
 	naokiagents/service/adapters/repositories/projectmemberrepository/postgresql v0.0.0
@@ -236,6 +237,7 @@ replace (
 	naokiagents/service/adapters/repositories/organizationrepository/postgresql => ../../adapters/repositories/organizationrepository/postgresql
 	naokiagents/service/adapters/repositories/orgdatakeyrepository/postgresql => ../../adapters/repositories/orgdatakeyrepository/postgresql
 	naokiagents/service/adapters/repositories/orgrolerepository/postgresql => ../../adapters/repositories/orgrolerepository/postgresql
+	naokiagents/service/adapters/repositories/orgruntimesettingsrepository/postgresql => ../../adapters/repositories/orgruntimesettingsrepository/postgresql
 	naokiagents/service/adapters/repositories/orgsubstatusrepository/postgresql => ../../adapters/repositories/orgsubstatusrepository/postgresql
 	naokiagents/service/adapters/repositories/prjrolerepository/postgresql => ../../adapters/repositories/prjrolerepository/postgresql
 	naokiagents/service/adapters/repositories/projectmemberrepository/postgresql => ../../adapters/repositories/projectmemberrepository/postgresql

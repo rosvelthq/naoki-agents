@@ -2,6 +2,7 @@ package mock
 
 import (
 	"context"
+	"time"
 
 	ecosystemcontract "naokiagents/services/ecosystem"
 	"naokiagents/services/ecosystem/internal/bridge"
@@ -68,6 +69,10 @@ func (a *Adapter) Exec(ctx context.Context, ref ecosystemcontract.UnitRef, cmd e
 
 func (a *Adapter) Destroy(ctx context.Context, ref ecosystemcontract.EcosystemRef) error {
 	return a.bridge.Destroy(ctx, ref)
+}
+
+func (a *Adapter) Renew(ctx context.Context, ref ecosystemcontract.EcosystemRef, ttl time.Duration) error {
+	return a.bridge.Renew(ctx, ref, ttl)
 }
 
 func (a *Adapter) Declaration() ecosystemcontract.Declaration {

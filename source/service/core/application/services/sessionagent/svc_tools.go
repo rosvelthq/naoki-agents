@@ -278,6 +278,10 @@ func (t *enableWorkspaceTool) Execute(ctx context.Context, _ output.LLMToolCall)
 			"",
 		)}, nil
 	}
+	ttl, err := t.svc.previewTTL(ctx, orgID)
+	if err != nil {
+		return agentloopsvc.ToolOutput{}, err
+	}
 	row, err := t.svc.lifecycle.Provision(ctx, interfaces.EnvironmentProvisionRequest{
 		OrganizationID: orgID,
 		ProjectID:      projectID,
@@ -285,7 +289,7 @@ func (t *enableWorkspaceTool) Execute(ctx context.Context, _ output.LLMToolCall)
 		RepositoryID:   repoID,
 		Branch:         branch,
 		CreatedBy:      t.accountID,
-		TTL:            t.svc.envTTL,
+		TTL:            ttl,
 	})
 	if err != nil {
 		return agentloopsvc.ToolOutput{Content: enableWorkspaceFail(
@@ -303,6 +307,17 @@ func (t *enableWorkspaceTool) Execute(ctx context.Context, _ output.LLMToolCall)
 	repoHint := link.Repository.FullName
 	extra := fmt.Sprintf("repo=%s branch=%s", repoHint, branch)
 	return agentloopsvc.ToolOutput{Content: t.svc.formatEnvironmentReady(ctx, ready.ID, names, extra)}, nil
+}
+
+func (s *service) previewTTL(ctx context.Context, organizationID string) (time.Duration, error) {
+	if s.runtimeSettings == nil {
+		return s.envTTL, nil
+	}
+	settings, err := s.runtimeSettings.Get(ctx, organizationID)
+	if err != nil {
+		return 0, fmt.Errorf("get organization runtime settings: %w", err)
+	}
+	return settings.PreviewTTL(s.envTTL), nil
 }
 
 func (t *enableWorkspaceTool) ToHumanString(_ output.LLMToolCall) string {

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"naokiagents/services/ecosystem"
 )
@@ -94,5 +95,32 @@ func TestExpireProjectHonorsTTLGeneration(t *testing.T) {
 	}
 	if s.projects["job-1"] != nil {
 		t.Fatal("current TTL generation did not destroy the project")
+	}
+}
+
+func TestHandleRenewTTLRearmsProject(t *testing.T) {
+	oldDataDir := dataDir
+	dataDir = t.TempDir()
+	t.Cleanup(func() { dataDir = oldDataDir })
+	p := &project{jobID: "job-1", vms: make(map[string]*vm), ttlGeneration: 2}
+	s := &server{projects: map[string]*project{"job-1": p}}
+	before := time.Now()
+	req := httptest.NewRequest(http.MethodPost, "/v1/projects/job-1/ttl", strings.NewReader(`{"ttlMinutes":60}`))
+	rec := httptest.NewRecorder()
+	s.routes().ServeHTTP(rec, req)
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status = %d, body = %s", rec.Code, rec.Body.String())
+	}
+	p.mu.RLock()
+	generation, expiresAt, timer := p.ttlGeneration, p.expiresAt, p.ttlTimer
+	p.mu.RUnlock()
+	if timer != nil {
+		t.Cleanup(func() { timer.Stop() })
+	}
+	if generation != 3 {
+		t.Fatalf("ttl generation = %d, want 3", generation)
+	}
+	if expiresAt.Before(before.Add(59*time.Minute)) || expiresAt.After(time.Now().Add(61*time.Minute)) {
+		t.Fatalf("expiresAt = %s, want about 60 minutes from now", expiresAt)
 	}
 }

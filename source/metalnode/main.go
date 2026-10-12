@@ -170,6 +170,7 @@ func (s *server) routes() *http.ServeMux {
 	mux.HandleFunc("GET /v1/projects/{projectId}/environments", s.handleGet)
 	mux.HandleFunc("POST /v1/projects/{projectId}/environments", s.handleCreate)
 	mux.HandleFunc("DELETE /v1/projects/{projectId}/environments", s.handleDelete)
+	mux.HandleFunc("POST /v1/projects/{projectId}/ttl", s.handleRenewTTL)
 	mux.HandleFunc("POST /v1/projects/{projectId}/environments/{name}/exec", s.handleExec)
 	mux.HandleFunc("POST /v1/projects/{projectId}/environments/{name}/tools/{tool}", s.handleTool)
 	// Image build = same microVM lifecycle, then capture rootfs → OCI (no CodeBuild/DinD path).
@@ -334,6 +335,38 @@ func (s *server) handleDelete(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, ecosystem.CodeNotFound, err.Error())
 		return
 	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *server) handleRenewTTL(w http.ResponseWriter, r *http.Request) {
+	projectID := strings.TrimSpace(r.PathValue("projectId"))
+	var req ecosystem.WireRenewRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, ecosystem.CodeInvalid, err.Error())
+		return
+	}
+	if projectID == "" || req.TTLMinutes < 1 || req.TTLMinutes > maximumProjectTTLMinutes {
+		writeErr(w, http.StatusBadRequest, ecosystem.CodeInvalid, "projectId and ttlMinutes between 1 and 1440 are required")
+		return
+	}
+	s.mu.Lock()
+	p, ok := s.projects[projectID]
+	s.mu.Unlock()
+	if !ok {
+		writeErr(w, http.StatusNotFound, ecosystem.CodeNotFound, "project not found")
+		return
+	}
+	p.opMu.Lock()
+	defer p.opMu.Unlock()
+	s.mu.Lock()
+	current := s.projects[projectID]
+	s.mu.Unlock()
+	if current != p {
+		writeErr(w, http.StatusNotFound, ecosystem.CodeNotFound, "project not found")
+		return
+	}
+	s.resetProjectTTL(projectID, p, req.TTLMinutes)
+	s.persistState()
 	w.WriteHeader(http.StatusNoContent)
 }
 

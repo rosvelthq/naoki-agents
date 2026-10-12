@@ -35,8 +35,8 @@ type EcosystemRef string
 // and CapIncarnationRefs says whether it survives a re-provision safely.
 type UnitRef string
 
-// Ecosystem is what every driver must implement. Four verbs: bring an
-// ecosystem up, read it back, run something in a unit, tear it down.
+// Ecosystem is what every driver must implement: bring an ecosystem up, read
+// it back, run something in a unit, renew its lifetime, and tear it down.
 //
 // Consumers declare their own narrow port with just the verbs they use; Go's
 // structural interfaces make any driver satisfy it without declaring so.
@@ -65,6 +65,10 @@ type Ecosystem interface {
 	// Destroy releases the ecosystem and every unit in it. It is idempotent:
 	// destroying what is already gone returns nil, not CodeNotFound.
 	Destroy(ctx context.Context, ref EcosystemRef) error
+
+	// Renew resets the ecosystem's remaining lifetime. Drivers without a
+	// substrate timer validate the ref and otherwise treat this as a no-op.
+	Renew(ctx context.Context, ref EcosystemRef, ttl time.Duration) error
 
 	// Declaration says which optional capabilities this driver honours. The
 	// conformance suite reads it; so does any caller that must degrade.

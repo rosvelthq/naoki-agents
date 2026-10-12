@@ -17,6 +17,7 @@ import (
 	"naokiagents/service/core/domain/llmmodelpolicy"
 	domorganization "naokiagents/service/core/domain/organization"
 	domproject "naokiagents/service/core/domain/project"
+	"naokiagents/service/core/domain/runtimesettings"
 	domticket "naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/ports/output"
 )
@@ -40,6 +41,8 @@ func WriteUseCaseError(w http.ResponseWriter, err error, logPrefix string) {
 	case errors.Is(err, llmcredential.ErrNotFound):
 		httputil.WriteError(w, http.StatusNotFound, err.Error())
 	case errors.Is(err, llmmodelpolicy.ErrInvalid):
+		httputil.WriteError(w, http.StatusBadRequest, err.Error())
+	case errors.Is(err, runtimesettings.ErrInvalid):
 		httputil.WriteError(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, llmmodelpolicy.ErrModelNotEnabled):
 		httputil.WriteError(w, http.StatusForbidden, err.Error())

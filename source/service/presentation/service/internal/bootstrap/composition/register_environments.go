@@ -84,7 +84,7 @@ func registerEnvironmentUseCases(app *App, deps RegisterDeps, org func(di.Resolv
 		if deps.SupabaseIntegrationService != nil && deps.JobDispatch != nil {
 			useCase = useCase.WithSupabase(deps.SupabaseIntegrationService, deps.JobDispatch)
 		}
-		return useCase, nil
+		return useCase.WithRuntimeSettings(deps.Platform.OrgRuntimeSettings), nil
 	})
 	AddScoped(app, func(r di.Resolver) (*bootenvironment.UseCase, error) {
 		uc := bootenvironment.NewUseCase(
@@ -124,7 +124,7 @@ func registerEnvironmentUseCases(app *App, deps RegisterDeps, org func(di.Resolv
 			teardownenvironment.Config{TTL: deps.EnvironmentTTL},
 			di.MustGet[output.EnvironmentRepository](r),
 			di.MustGet[interfaces.EnvironmentLifecycleService](r),
-		), nil
+		).WithRuntimeSettings(deps.Platform.OrgRuntimeSettings), nil
 	})
 	AddScoped(app, func(r di.Resolver) (*rebootenvironment.UseCase, error) {
 		return rebootenvironment.NewUseCase(

@@ -25,5 +25,6 @@ type Repos struct {
 	BillingEvent        output.BillingWebhookEventRepository
 	LLMOrgCredential    output.LLMOrgCredentialRepository
 	LLMOrgModel         output.LLMOrgModelRepository
+	OrgRuntimeSettings  output.OrgRuntimeSettingsRepository
 	Thread              output.ThreadRepository
 }

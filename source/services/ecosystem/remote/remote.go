@@ -395,6 +395,24 @@ func (r *Driver) Destroy(ctx context.Context, ref ecosystem.EcosystemRef) error 
 	return err
 }
 
+// Renew resets the node's destroy timer for an existing ecosystem.
+func (r *Driver) Renew(ctx context.Context, ref ecosystem.EcosystemRef, ttl time.Duration) error {
+	const op = "Renew"
+	id := strings.TrimSpace(string(ref))
+	if id == "" {
+		return ecosystem.Errorf(ecosystem.CodeInvalid, op, "ecosystem ref is required")
+	}
+	minutes, err := ttlMinutes(op, ttl)
+	if err != nil {
+		return err
+	}
+	if minutes == 0 {
+		return ecosystem.Errorf(ecosystem.CodeInvalid, op, "ttl must be positive")
+	}
+	return r.call(ctx, op, http.MethodPost, r.projectURL(id)+"/ttl",
+		ecosystem.WireRenewRequest{TTLMinutes: minutes}, nil, r.requestTimeout)
+}
+
 // Exec runs a command in one unit and waits for it.
 func (r *Driver) Exec(ctx context.Context, ref ecosystem.UnitRef, cmd ecosystem.Command) (ecosystem.ExecResult, error) {
 	const op = "Exec"
@@ -845,7 +863,11 @@ func (r *Driver) callRaw(
 }
 
 func (r *Driver) ecosystemURL(id string) string {
-	return r.baseURL + "/v1/projects/" + url.PathEscape(id) + "/environments"
+	return r.projectURL(id) + "/environments"
+}
+
+func (r *Driver) projectURL(id string) string {
+	return r.baseURL + "/v1/projects/" + url.PathEscape(id)
 }
 
 func (r *Driver) unitURL(id, name string) string {

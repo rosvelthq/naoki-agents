@@ -24,6 +24,8 @@ import (
 	createorganization "naokiagents/service/core/application/usecases/organizations/resources/organizations/create"
 	listorganizations "naokiagents/service/core/application/usecases/organizations/resources/organizations/list"
 	listorganizationroles "naokiagents/service/core/application/usecases/organizations/resources/roles/list"
+	getruntimesettings "naokiagents/service/core/application/usecases/organizations/resources/runtimesettings/get"
+	updateruntimesettings "naokiagents/service/core/application/usecases/organizations/resources/runtimesettings/update"
 	disconnectsupabase "naokiagents/service/core/application/usecases/organizations/resources/supabaseconnections/disconnect"
 	listsupabaseconnections "naokiagents/service/core/application/usecases/organizations/resources/supabaseconnections/list"
 	generatebacklog "naokiagents/service/core/application/usecases/projects/capabilities/backlog/generate"
@@ -67,19 +69,21 @@ type UseCaseDeps struct {
 	GetAvatar    *getavatar.UseCase
 	RemoveAvatar *removeavatar.UseCase
 
-	CreateOrganization  *createorganization.UseCase
-	CreateLLMCredential *createllmcredential.UseCase
-	ListLLMCredentials  *listllmcredentials.UseCase
-	DeleteLLMCredential *deletellmcredential.UseCase
-	VerifyLLMCredential *verifyllmcredential.UseCase
-	ListLLMModels       *listllmmodels.UseCase
-	UpdateLLMModels     *updatellmmodels.UseCase
-	ResetLLMModels      *resetllmmodels.UseCase
-	ListOrgRoles        *listorganizationroles.UseCase
-	ListProjectRoles    *listprojectroles.UseCase
-	ListBillingPlans    *listplans.UseCase
-	CheckoutWebhook     *checkoutwebhook.UseCase
-	SubscriptionWebhook *subscriptionwebhook.UseCase
+	CreateOrganization    *createorganization.UseCase
+	CreateLLMCredential   *createllmcredential.UseCase
+	ListLLMCredentials    *listllmcredentials.UseCase
+	DeleteLLMCredential   *deletellmcredential.UseCase
+	VerifyLLMCredential   *verifyllmcredential.UseCase
+	ListLLMModels         *listllmmodels.UseCase
+	UpdateLLMModels       *updatellmmodels.UseCase
+	ResetLLMModels        *resetllmmodels.UseCase
+	GetRuntimeSettings    *getruntimesettings.UseCase
+	UpdateRuntimeSettings *updateruntimesettings.UseCase
+	ListOrgRoles          *listorganizationroles.UseCase
+	ListProjectRoles      *listprojectroles.UseCase
+	ListBillingPlans      *listplans.UseCase
+	CheckoutWebhook       *checkoutwebhook.UseCase
+	SubscriptionWebhook   *subscriptionwebhook.UseCase
 
 	StartVCSInstall          *startinstall.UseCase
 	CompleteVCSInstall       *completeinstall.UseCase

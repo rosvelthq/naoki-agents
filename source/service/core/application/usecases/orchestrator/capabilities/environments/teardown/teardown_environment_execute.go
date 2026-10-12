@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"naokiagents/service/core/application/interfaces"
 	domainenvironment "naokiagents/service/core/domain/environment"
@@ -87,6 +88,10 @@ func (u *UseCase) reprovision(
 	if createdBy == "" {
 		createdBy = previous.CreatedBy
 	}
+	ttl, err := u.previewTTL(ctx, previous.OrganizationID)
+	if err != nil {
+		return nil, err
+	}
 	created, err := u.lifecycle.Provision(ctx, interfaces.EnvironmentProvisionRequest{
 		OrganizationID: previous.OrganizationID,
 		ProjectID:      previous.ProjectID,
@@ -95,7 +100,7 @@ func (u *UseCase) reprovision(
 		Branch:         previous.Branch,
 		ImageDigest:    previous.ImageDigest,
 		CreatedBy:      createdBy,
-		TTL:            u.cfg.TTL,
+		TTL:            ttl,
 	})
 	if err != nil {
 		return nil, err
@@ -104,4 +109,15 @@ func (u *UseCase) reprovision(
 		return nil, errors.New("teardown_environment: provision returned no environment")
 	}
 	return created, nil
+}
+
+func (u *UseCase) previewTTL(ctx context.Context, organizationID string) (time.Duration, error) {
+	if u.runtimeSettings == nil {
+		return u.cfg.TTL, nil
+	}
+	settings, err := u.runtimeSettings.Get(ctx, organizationID)
+	if err != nil {
+		return 0, fmt.Errorf("get organization runtime settings: %w", err)
+	}
+	return settings.PreviewTTL(u.cfg.TTL), nil
 }

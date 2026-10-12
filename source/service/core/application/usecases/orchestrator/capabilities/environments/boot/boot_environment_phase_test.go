@@ -22,11 +22,13 @@ import (
 )
 
 func TestExecute_RecordsBootPhaseSequenceOnSuccess(t *testing.T) {
+	expires := time.Now().Add(59*time.Minute + 30*time.Second)
 	envRepo := &testutil.MockEnvironmentRepository{
 		GetByIDFn: func(_ context.Context, id string) (*domainenvironment.Environment, error) {
 			return &domainenvironment.Environment{
 				ID: id, TicketID: "tkt-1", ProjectID: "proj-1",
-				Status: domainenvironment.StatusBooting,
+				Status:    domainenvironment.StatusBooting,
+				ExpiresAt: &expires,
 			}, nil
 		},
 	}
@@ -35,6 +37,9 @@ func TestExecute_RecordsBootPhaseSequenceOnSuccess(t *testing.T) {
 			ecosystem.CapBridgeNet, ecosystem.CapBootCommand, ecosystem.CapPublishedPorts,
 		}},
 		ProvisionFunc: func(_ context.Context, spec ecosystem.Spec) (ecosystem.Provisioned, error) {
+			if spec.TTL != 60*time.Minute {
+				t.Fatalf("spec ttl = %s, want 60m from expires_at", spec.TTL)
+			}
 			units := make([]ecosystem.ProvisionedUnit, 0, len(spec.Units))
 			for _, u := range spec.Units {
 				units = append(units, ecosystem.ProvisionedUnit{
@@ -100,6 +105,28 @@ func TestExecute_ClearsPhaseOnFailure(t *testing.T) {
 		t.Fatalf("last phase = %q, want cleared", phases[len(phases)-1])
 	}
 }
+
+func TestRemainingEnvironmentTTLClampsAndCeils(t *testing.T) {
+	now := time.Now()
+	for _, tc := range []struct {
+		name    string
+		expires *time.Time
+		want    time.Duration
+	}{
+		{name: "no expiry leaves the provider default", want: 0},
+		{name: "expired clamps to one minute", expires: timePtr(now.Add(-time.Hour)), want: time.Minute},
+		{name: "partial minute rounds up", expires: timePtr(now.Add(time.Minute + time.Second)), want: 2 * time.Minute},
+		{name: "over a day clamps to one day", expires: timePtr(now.Add(48 * time.Hour)), want: 24 * time.Hour},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := remainingEnvironmentTTL(tc.expires, now); got != tc.want {
+				t.Fatalf("ttl = %s, want %s", got, tc.want)
+			}
+		})
+	}
+}
+
+func timePtr(value time.Time) *time.Time { return &value }
 
 func newPhaseBootUseCase(envRepo *testutil.MockEnvironmentRepository, eco *testutil.MockEcosystem) *UseCase {
 	nf := naokifile.Naokifile{

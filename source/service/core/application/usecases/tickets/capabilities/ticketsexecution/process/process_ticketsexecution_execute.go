@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
@@ -425,6 +426,10 @@ func (u *UseCase) bootstrapWorkspaces(ctx context.Context, jobID, ticketID strin
 // bootstrapPreviewWorkspaces reuses a RUNNING preview env from evaluation (or boots
 // one synchronously) so execution shares the same machine/ports/SETUP as preview.
 func (u *UseCase) bootstrapPreviewWorkspaces(ctx context.Context, ticketID string, resolved *proclib.Resolved, branchName string) ([]*proclib.Session, agentlooptools.Units, func(), error) {
+	ttl, err := u.previewTTL(ctx, resolved.OrganizationID)
+	if err != nil {
+		return nil, nil, nil, err
+	}
 	active, err := u.environments.GetActiveByTicketID(ctx, ticketID)
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("check active environment: %w", err)
@@ -457,7 +462,7 @@ func (u *UseCase) bootstrapPreviewWorkspaces(ctx context.Context, ticketID strin
 			Branch:         entry.Branch,
 			ImageDigest:    digest,
 			CreatedBy:      "",
-			TTL:            24 * time.Hour,
+			TTL:            ttl,
 		})
 		if err != nil {
 			return nil, nil, nil, fmt.Errorf("provision environment: %w", err)
@@ -474,10 +479,8 @@ func (u *UseCase) bootstrapPreviewWorkspaces(ctx context.Context, ticketID strin
 		}
 	}
 
-	expires := time.Now().Add(24 * time.Hour)
-	active.ExpiresAt = &expires
-	if err := u.environments.Update(ctx, *active); err != nil {
-		return nil, nil, nil, fmt.Errorf("extend environment ttl: %w", err)
+	if err := u.extendPreviewTTL(ctx, active, ttl); err != nil {
+		return nil, nil, nil, err
 	}
 
 	group := sessionworkspace.NewGroup(ticketID, u.environments)
@@ -538,6 +541,32 @@ func (u *UseCase) bootstrapPreviewWorkspaces(ctx context.Context, ticketID strin
 	// The preview environment outlives this job on purpose, so there is nothing to
 	// release. This was Group.Disconnect() returning nil.
 	return sessions, group, func() {}, nil
+}
+
+func (u *UseCase) extendPreviewTTL(ctx context.Context, active *domainenvironment.Environment, ttl time.Duration) error {
+	expires := time.Now().Add(ttl)
+	// Best effort: a node that cannot renew (older version, VM already gone)
+	// must not fail the job; the row's expiry still drives the reaper.
+	if err := u.ecosystems.Renew(ctx, ecosystem.EcosystemRef(active.ID), ttl); err != nil {
+		slog.WarnContext(ctx, "environment ttl not renewed on the node", "environment", active.ID, "err", err)
+	}
+	active.ExpiresAt = &expires
+	if err := u.environments.Update(ctx, *active); err != nil {
+		return fmt.Errorf("extend environment ttl: %w", err)
+	}
+	return nil
+}
+
+func (u *UseCase) previewTTL(ctx context.Context, organizationID string) (time.Duration, error) {
+	const fallback = 24 * time.Hour
+	if u.runtimeSettings == nil {
+		return fallback, nil
+	}
+	settings, err := u.runtimeSettings.Get(ctx, organizationID)
+	if err != nil {
+		return 0, fmt.Errorf("get organization runtime settings: %w", err)
+	}
+	return settings.PreviewTTL(fallback), nil
 }
 
 func (u *UseCase) bootstrapLegacyWorkspaces(ctx context.Context, jobID, ticketID string, resolved *proclib.Resolved, branchName string) ([]*proclib.Session, agentlooptools.Units, func(), error) {

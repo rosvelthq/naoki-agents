@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 
 	"naokiagents/service/core/application/library/ensurepr"
 	envshared "naokiagents/service/core/application/library/environments"
@@ -246,7 +247,7 @@ func (u *UseCase) bootEnvironment(ctx context.Context, row *domainenvironment.En
 		plans = append(plans, plan)
 	}
 
-	spec := ecosystem.Spec{Name: environmentID, Units: units}
+	spec := ecosystem.Spec{Name: environmentID, Units: units, TTL: remainingEnvironmentTTL(row.ExpiresAt, time.Now())}
 	if decl.Supports(ecosystem.CapLabels) {
 		spec.Labels = envshared.EnvironmentLabels(environmentID)
 	}
@@ -363,6 +364,24 @@ func (u *UseCase) bootEnvironment(ctx context.Context, row *domainenvironment.En
 	// caller holds refs and the service owns the ecosystem, so letting go is simply
 	// returning. Teardown finds it later by the same ref.
 	return envshared.OrderEndpointsEntryLast(endpoints, entryKey), nil
+}
+
+// remainingEnvironmentTTL is how long the VM may live: until the row expires,
+// in whole minutes, 1..1440. A row without an expiry leaves the provider's
+// default (zero), never a one-minute VM.
+func remainingEnvironmentTTL(expiresAt *time.Time, now time.Time) time.Duration {
+	if expiresAt == nil {
+		return 0
+	}
+	remaining := expiresAt.Sub(now)
+	minutes := int64(1)
+	if remaining > 0 {
+		minutes = int64((remaining + time.Minute - 1) / time.Minute)
+	}
+	if minutes > 1440 {
+		minutes = 1440
+	}
+	return time.Duration(minutes) * time.Minute
 }
 
 func resourceLimits(workspaces []proclib.Workspace) (int, int) {

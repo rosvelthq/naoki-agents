@@ -220,6 +220,7 @@ type PlatformRepos struct {
 	BillingEvent        output.BillingWebhookEventRepository
 	LLMOrgCredential    output.LLMOrgCredentialRepository
 	LLMOrgModel         output.LLMOrgModelRepository
+	OrgRuntimeSettings  output.OrgRuntimeSettingsRepository
 	EnvironmentUsage    output.EnvironmentUsageRepository
 	Thread              output.ThreadRepository
 }
@@ -1520,19 +1521,20 @@ func registerSessionUseCases(app *App, deps RegisterDeps) {
 			return nil, err
 		}
 		return sessionagent.NewService(sessionagent.Deps{
-			Writes:        writes,
-			Lifecycle:     lifecycle,
-			Supabase:      deps.SupabaseIntegrationService,
-			Jobs:          deps.JobDispatch,
-			Tickets:       di.MustGet[output.TicketRepository](r),
-			Trackers:      di.MustGet[output.TicketTrackerRepository](r),
-			Links:         di.MustGet[output.VCSRepositoryLinkRepository](r),
-			Repositories:  deps.Platform.VCSRepository,
-			Installations: deps.Platform.VCSInstallation,
-			VCS:           deps.VCSRegistry,
-			Envs:          envs,
-			Provider:      deps.Ecosystem,
-			LLM:           deps.LLMRegistry.StrictRoutingClient(),
+			Writes:          writes,
+			Lifecycle:       lifecycle,
+			Supabase:        deps.SupabaseIntegrationService,
+			Jobs:            deps.JobDispatch,
+			Tickets:         di.MustGet[output.TicketRepository](r),
+			Trackers:        di.MustGet[output.TicketTrackerRepository](r),
+			Links:           di.MustGet[output.VCSRepositoryLinkRepository](r),
+			Repositories:    deps.Platform.VCSRepository,
+			Installations:   deps.Platform.VCSInstallation,
+			VCS:             deps.VCSRegistry,
+			Envs:            envs,
+			RuntimeSettings: deps.Platform.OrgRuntimeSettings,
+			Provider:        deps.Ecosystem,
+			LLM:             deps.LLMRegistry.StrictRoutingClient(),
 			Loop: newTrackedAgentLoop(agentloophatsu.Config{
 				MaxIterations: deps.Sessions.MaxIterations,
 				MaxWallClock:  wallClock,

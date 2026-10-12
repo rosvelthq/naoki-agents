@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -16,7 +17,12 @@ import (
 	"time"
 
 	"naokiagents/services/ecosystem"
+	"naokiagents/services/ecosystem/internal/transport"
 )
+
+type doerFunc func(*http.Request) (*http.Response, error)
+
+func (f doerFunc) Do(req *http.Request) (*http.Response, error) { return f(req) }
 
 // fakeNode serves the nknode protocol the way the real one serves it, including
 // the parts that are easy to get wrong: a failed provision answers HTTP 202
@@ -71,6 +77,11 @@ func (f *fakeNode) mux() *http.ServeMux {
 			return
 		}
 		f.destroyed = append(f.destroyed, id)
+		w.WriteHeader(http.StatusNoContent)
+	})
+	mux.HandleFunc("POST /v1/projects/{projectId}/ttl", func(w http.ResponseWriter, r *http.Request) {
+		f.calls++
+		_ = readAll(f.t, r)
 		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.HandleFunc("POST /v1/projects/{projectId}/environments/{name}/exec", func(w http.ResponseWriter, r *http.Request) {
@@ -226,6 +237,33 @@ func TestRemote_ProvisionExecDestroy(t *testing.T) {
 	}
 	if len(node.destroyed) != 1 || node.destroyed[0] != "job-8f21" {
 		t.Errorf("destroyed = %v", node.destroyed)
+	}
+}
+
+func TestRemote_RenewSendsTTL(t *testing.T) {
+	var gotMethod, gotPath string
+	var gotBody []byte
+	driver, err := New("http://node.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	driver.client = transport.New(doerFunc(func(req *http.Request) (*http.Response, error) {
+		gotMethod, gotPath = req.Method, req.URL.EscapedPath()
+		gotBody, err = io.ReadAll(req.Body)
+		return &http.Response{StatusCode: http.StatusNoContent, Body: io.NopCloser(strings.NewReader(""))}, err
+	}))
+	if err := driver.Renew(context.Background(), "job-8f21", 75*time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	var sent ecosystem.WireRenewRequest
+	if err := json.Unmarshal(gotBody, &sent); err != nil {
+		t.Fatal(err)
+	}
+	if sent.TTLMinutes != 75 {
+		t.Fatalf("ttlMinutes = %d, want 75", sent.TTLMinutes)
+	}
+	if gotMethod != http.MethodPost || gotPath != "/v1/projects/job-8f21/ttl" {
+		t.Fatalf("request = %s %s", gotMethod, gotPath)
 	}
 }
 

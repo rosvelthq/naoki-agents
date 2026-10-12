@@ -47,7 +47,7 @@ func ConfigureHTTPMux(mux *http.ServeMux, d *dependencies.Dependencies) {
 
 	orgsHandler := platform.NewOrganizationsHandler(
 		uc.CreateOrganization, d.Repos.Organization,
-	)
+	).WithRuntimeSettings(uc.GetRuntimeSettings, uc.UpdateRuntimeSettings)
 	prjMembersHandler := platform.NewProjectMembersHandler()
 	rolesHandler := platform.NewRolesHandler(uc.ListOrgRoles, uc.ListProjectRoles)
 	requirePerm, requirePrjPerm := platform.PermissionMiddleware()

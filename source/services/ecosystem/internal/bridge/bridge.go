@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"naokiagents/services/ecosystem"
 	"naokiagents/services/ecosystem/internal/pod"
@@ -343,6 +344,23 @@ func (b *Bridge) Destroy(ctx context.Context, ref ecosystem.EcosystemRef) error 
 	}
 	b.mu.Unlock()
 	return mapErr(op, record.ecosystem.Disconnect())
+}
+
+func (b *Bridge) Renew(_ context.Context, ref ecosystem.EcosystemRef, ttl time.Duration) error {
+	const op = "Renew"
+	if strings.TrimSpace(string(ref)) == "" {
+		return ecosystem.Errorf(ecosystem.CodeInvalid, op, "ecosystem ref is required")
+	}
+	if ttl <= 0 {
+		return ecosystem.Errorf(ecosystem.CodeInvalid, op, "ttl must be positive")
+	}
+	b.mu.Lock()
+	_, ok := b.ecosystems[ref]
+	b.mu.Unlock()
+	if !ok {
+		return ecosystem.Errorf(ecosystem.CodeNotFound, op, "ecosystem ref %q is not registered", ref)
+	}
+	return nil
 }
 
 // destroyByLabel tears down an ecosystem this process is no longer tracking.

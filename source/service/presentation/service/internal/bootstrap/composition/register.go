@@ -630,7 +630,7 @@ func RegisterAll(app *App, deps RegisterDeps) error {
 		return llmcapabilities.NewService(deps.PricingCatalog), nil
 	})
 	AddScoped(app, func(di.Resolver) (interfaces.ModelPolicyService, error) {
-		return modelpolicy.NewService(deps.Platform.LLMOrgModel), nil
+		return modelpolicy.NewService(deps.Platform.LLMOrgModel, deps.Platform.LLMOrgCredential), nil
 	})
 
 	registerMemory(app, deps)

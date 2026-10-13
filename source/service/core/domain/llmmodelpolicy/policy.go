@@ -44,6 +44,9 @@ type Model struct {
 type Policy struct {
 	Models   []Model
 	Defaults map[Purpose]string
+	// Declared lists the model ids the organization's OpenAI-compatible key
+	// declares. It is not stored with the policy; the caller fills it.
+	Declared []string
 }
 
 // Configured reports whether the organization customized its catalog. An
@@ -88,16 +91,30 @@ func (p Policy) Find(requested string) (Model, bool) {
 }
 
 func (p Policy) Allows(requested string) bool {
+	if isCustomID(requested) {
+		// A custom model exists only while the organization's key declares
+		// it; declared, it is allowed until an admin switches it off.
+		if !p.declares(requested) {
+			return false
+		}
+		m, ok := p.Find(requested)
+		return !ok || m.Enabled
+	}
 	if !p.Configured() {
 		return true
 	}
 	m, ok := p.Find(requested)
-	if !ok && isCustomID(requested) {
-		// Declared on the organization's own key and never switched off; the
-		// registry still refuses a model the key does not declare.
-		return true
-	}
 	return ok && m.Enabled
+}
+
+func (p Policy) declares(id string) bool {
+	model := strings.TrimSpace(NormalizeID(id)[len("custom/"):])
+	for _, declared := range p.Declared {
+		if strings.TrimSpace(declared) == model {
+			return true
+		}
+	}
+	return false
 }
 
 // Resolve picks the model a turn runs on: the requested one if enabled, else

@@ -11,6 +11,7 @@ import (
 	"naokiagents/service/adapters/httpapi/platform/internal/usecasehttperr"
 	getlimit "naokiagents/service/core/application/usecases/organizations/resources/llmspendlimits/get"
 	updatelimit "naokiagents/service/core/application/usecases/organizations/resources/llmspendlimits/update"
+	"naokiagents/service/core/domain/llmspendlimit"
 	"naokiagents/service/core/domain/llmusage"
 	"naokiagents/service/core/ports/input"
 )
@@ -51,13 +52,19 @@ func (h *Handler) Get(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) Put(w http.ResponseWriter, r *http.Request) {
 	var body request
 	if err := httputil.DecodeBody(r, &body); err != nil && !errors.Is(err, io.EOF) {
-		httputil.WriteError(w, http.StatusBadRequest, err.Error())
+		// The decoder's text names Go types; say what a valid body looks like.
+		httputil.WriteError(w, http.StatusBadRequest, "monthly_token_limit must be a whole number and monthly_credit_limit a number, both from zero up, or null for no limit")
 		return
 	}
 	var scaled *int64
 	if body.MonthlyCreditLimit != nil {
 		if *body.MonthlyCreditLimit < 0 {
 			httputil.WriteError(w, http.StatusBadRequest, "monthly_credit_limit must be non-negative")
+			return
+		}
+		// Above this the scaled value no longer fits in 64 bits.
+		if *body.MonthlyCreditLimit > llmspendlimit.MaxMonthlyCredits {
+			httputil.WriteError(w, http.StatusBadRequest, "monthly_credit_limit must be at most 1000000000000")
 			return
 		}
 		value := llmusage.MajorToScaled(*body.MonthlyCreditLimit)

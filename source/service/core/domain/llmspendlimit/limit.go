@@ -9,6 +9,10 @@ import (
 
 var ErrInvalid = errors.New("invalid monthly LLM limit")
 
+// MaxMonthlyCredits is the largest credit cap in major units; its scaled
+// value (millionths) still fits in an int64.
+const MaxMonthlyCredits = 1_000_000_000_000
+
 // Limit holds optional monthly caps. Nil means that dimension is unlimited;
 // zero is deliberately a valid cap and blocks new turns.
 type Limit struct {

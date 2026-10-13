@@ -95,3 +95,12 @@ func TestExecute_StoresCustomEndpointConfig(t *testing.T) {
 		t.Fatalf("credential = %+v", repository.stored)
 	}
 }
+
+func TestExecute_RefusesBadEndpointBeforeSealing(t *testing.T) {
+	sealer := &keys{}
+	uc := create.NewUseCase(&repo{}, sealer, entitlements{})
+	_, err := uc.Execute(context.Background(), create.Command{OrganizationID: "org-1", Provider: llmcredential.ProviderOpenAICompatible, Label: "team", APIKey: "sk-secret", BaseURL: "https://u:p@models.example/v1", Models: []string{"m"}})
+	if !errors.Is(err, llmcredential.ErrInvalid) || sealer.plaintext != nil {
+		t.Fatalf("err=%v sealed=%v", err, sealer.plaintext != nil)
+	}
+}

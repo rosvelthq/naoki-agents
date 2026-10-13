@@ -19,6 +19,10 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if orgID == "" || !cmd.Provider.IsValid() || strings.TrimSpace(cmd.Label) == "" || apiKey == "" {
 		return Response{}, fmt.Errorf("%w: provider, label, api_key, and organization are required", llmcredential.ErrInvalid)
 	}
+	// Refuse a bad endpoint before sealing: sealing may call KMS.
+	if _, _, err := llmcredential.ValidateEndpointConfig(cmd.Provider, cmd.BaseURL, cmd.Models); err != nil {
+		return Response{}, err
+	}
 	existing, err := u.repo.GetByProvider(ctx, orgID, cmd.Provider)
 	if err != nil {
 		return Response{}, err

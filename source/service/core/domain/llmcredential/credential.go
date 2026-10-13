@@ -84,19 +84,26 @@ func New(provider Provider, label string, sealed []byte, last4, baseURL string, 
 	if !provider.IsValid() || label == "" || len(sealed) == 0 || last4 == "" {
 		return Credential{}, ErrInvalid
 	}
-	if provider == ProviderOpenAICompatible {
-		var err error
-		baseURL, models, err = ValidateOpenAICompatibleConfig(baseURL, models)
-		if err != nil {
-			return Credential{}, err
-		}
-	} else if strings.TrimSpace(baseURL) != "" || len(models) != 0 {
-		return Credential{}, fmt.Errorf("%w: base_url and models are only supported by openai_compatible", ErrInvalid)
+	baseURL, models, err := ValidateEndpointConfig(provider, baseURL, models)
+	if err != nil {
+		return Credential{}, err
 	}
 	return Credential{
 		Provider: provider, Label: label, SealedSecret: append([]byte(nil), sealed...),
 		SecretLast4: last4, BaseURL: baseURL, Models: append([]string(nil), models...), Status: StatusUnverified, CreatedBy: strings.TrimSpace(createdBy),
 	}, nil
+}
+
+// ValidateEndpointConfig checks the endpoint fields for provider: only
+// openai_compatible takes them, and then they are required.
+func ValidateEndpointConfig(provider Provider, baseURL string, models []string) (string, []string, error) {
+	if provider == ProviderOpenAICompatible {
+		return ValidateOpenAICompatibleConfig(baseURL, models)
+	}
+	if strings.TrimSpace(baseURL) != "" || len(models) != 0 {
+		return "", nil, fmt.Errorf("%w: base_url and models are only supported by openai_compatible", ErrInvalid)
+	}
+	return baseURL, models, nil
 }
 
 // ValidateOpenAICompatibleConfig validates and normalizes the only

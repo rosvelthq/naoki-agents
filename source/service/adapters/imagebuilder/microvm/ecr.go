@@ -18,7 +18,7 @@ type ecrAPI interface {
 }
 
 func newECRClient(ctx context.Context) (ecrAPI, error) {
-	cfg, err := config.LoadDefaultConfig(ctx)
+	cfg, err := config.LoadDefaultConfig(ctx, taskRole()...)
 	if err != nil {
 		return nil, err
 	}

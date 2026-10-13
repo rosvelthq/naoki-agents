@@ -35,7 +35,7 @@ func New(ctx context.Context, keyID, region string) (*Wrapper, error) {
 	if keyID == "" {
 		return nil, errors.New("aws kms key wrapper: key id is required")
 	}
-	cfg, err := awsconfig.LoadDefaultConfig(ctx, awsconfig.WithRegion(region))
+	cfg, err := awsconfig.LoadDefaultConfig(ctx, append(taskRole(), awsconfig.WithRegion(region))...)
 	if err != nil {
 		return nil, fmt.Errorf("aws kms key wrapper: load aws config: %w", err)
 	}

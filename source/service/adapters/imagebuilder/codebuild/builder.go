@@ -63,7 +63,7 @@ func New(ctx context.Context, cfg Config) (*Builder, error) {
 	if err != nil {
 		return nil, err
 	}
-	awsCfg, err := awsconfig.LoadDefaultConfig(ctx, awsconfig.WithRegion(cfg.Region))
+	awsCfg, err := awsconfig.LoadDefaultConfig(ctx, append(taskRole(), awsconfig.WithRegion(cfg.Region))...)
 	if err != nil {
 		return nil, fmt.Errorf("codebuild: load AWS config: %w", err)
 	}

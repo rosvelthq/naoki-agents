@@ -39,12 +39,23 @@ func TestBuildCatalog(t *testing.T) {
 }
 
 func TestBuildCatalog_CustomModelsPreserveOpaqueSuffix(t *testing.T) {
-	policy := Policy{Models: []Model{{ID: "custom/org/Model-B", Enabled: true}}}
+	policy := Policy{Models: []Model{{ID: "custom/org/Model-B", Enabled: false}}}
 	catalog := BuildCatalog(policy, nil, []string{"org/Model-B", "Model-A"})
-	if len(catalog.Models) != 2 || catalog.Models[0].ID != "custom/org/Model-B" || catalog.Models[0].Model != "org/Model-B" || !catalog.Models[0].Enabled || catalog.Models[1].Enabled {
+	if len(catalog.Models) != 2 || catalog.Models[0].ID != "custom/org/Model-B" || catalog.Models[0].Model != "org/Model-B" || catalog.Models[0].Enabled {
 		t.Fatalf("catalog = %+v", catalog)
 	}
-	if !policy.Allows("custom/org/Model-B") || policy.Allows("custom/org/model-b") {
+	if _, found := policy.Find("custom/org/model-b"); policy.Allows("custom/org/Model-B") || found {
 		t.Fatalf("custom policy must retain case and slash: %+v", policy)
+	}
+}
+
+func TestBuildCatalog_DeclaredCustomModelStartsEnabled(t *testing.T) {
+	policy := Policy{Models: []Model{{ID: "gemini/gemini-3.6-flash", Enabled: true}}}
+	catalog := BuildCatalog(policy, nil, []string{"Model-A"})
+	if !catalog.Customized || len(catalog.Models) != 1 || !catalog.Models[0].Enabled {
+		t.Fatalf("catalog = %+v", catalog)
+	}
+	if !policy.Allows("custom/Model-A") || policy.Allows("openai/gpt-5") {
+		t.Fatal("a declared custom model is allowed until switched off; platform models stay allowlisted")
 	}
 }

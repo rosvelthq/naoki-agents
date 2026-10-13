@@ -92,6 +92,11 @@ func (p Policy) Allows(requested string) bool {
 		return true
 	}
 	m, ok := p.Find(requested)
+	if !ok && isCustomID(requested) {
+		// Declared on the organization's own key and never switched off; the
+		// registry still refuses a model the key does not declare.
+		return true
+	}
 	return ok && m.Enabled
 }
 

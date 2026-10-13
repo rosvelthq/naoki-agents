@@ -56,7 +56,9 @@ func CatalogIDs(platform []appvars.LLMModel, custom ...[]string) map[string]bool
 
 // BuildCatalog merges the organization copy over the live platform catalog.
 // A model the platform published after the copy was saved starts disabled; a
-// model the platform retired drops out.
+// model the platform retired drops out. A model the organization declared on
+// its own key starts enabled: declaring it is the choice, and the copy only
+// records an explicit "off".
 func BuildCatalog(policy Policy, platform []appvars.LLMModel, custom ...[]string) Catalog {
 	saved := make(map[string]Model, len(policy.Models))
 	for _, m := range policy.Models {
@@ -76,7 +78,7 @@ func BuildCatalog(policy Policy, platform []appvars.LLMModel, custom ...[]string
 	for _, model := range first(custom) {
 		id := CustomCatalogID(model)
 		live[id] = true
-		row := CatalogModel{ID: id, Provider: "custom", Model: model, Enabled: !out.Customized}
+		row := CatalogModel{ID: id, Provider: "custom", Model: model, Enabled: true}
 		if m, ok := saved[id]; ok {
 			row.DisplayName, row.Enabled = m.DisplayName, m.Enabled
 		}

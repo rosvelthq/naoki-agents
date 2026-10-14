@@ -29,6 +29,7 @@ func TestExecute_HappyPath(t *testing.T) {
 				Description:     "Login fails on mobile",
 				Status:          ticket.StatusBacklog,
 				Priority:        2,
+				Origin:          &ticket.Origin{ThreadID: "thread-1", Position: 8},
 				CreatedAt:       now,
 				UpdatedAt:       now,
 			}, nil
@@ -56,6 +57,9 @@ func TestExecute_HappyPath(t *testing.T) {
 	}
 	if resp.Priority != 2 {
 		t.Errorf("Priority = %d, want %d", resp.Priority, 2)
+	}
+	if resp.Origin == nil || resp.Origin.ThreadID != "thread-1" || resp.Origin.Position != 8 {
+		t.Errorf("Origin = %+v", resp.Origin)
 	}
 }
 

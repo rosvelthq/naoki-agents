@@ -22,6 +22,8 @@ func (r *Repository) GetByID(ctx context.Context, id string) (*ticket.Ticket, er
 		purpose                                                                      sql.NullString
 		agentic                                                                      sql.NullString
 		activeValueTarget, activeRunMode                                             string
+		originThread                                                                 sql.NullString
+		originPosition                                                               sql.NullInt64
 		createdAt, updatedAt                                                         time.Time
 	)
 	err := r.pg.Conn(ctx).QueryRowContext(ctx,
@@ -29,6 +31,7 @@ func (r *Repository) GetByID(ctx context.Context, id string) (*ticket.Ticket, er
 			t.confidence, t.effort,
 			t.creator_account_id, ta.agent_id, t.due_date, t.purpose, t.agentic,
 			t.active_value_target, t.active_run_mode,
+			t.origin_thread_id, t.origin_position,
 			t.created_at, t.updated_at
 		 FROM tkt_tickets t
 		 LEFT JOIN tkt_ticket_agents ta ON ta.organization_id = t.organization_id AND ta.ticket_id = t.id
@@ -39,6 +42,7 @@ func (r *Repository) GetByID(ctx context.Context, id string) (*ticket.Ticket, er
 		&confidence, &effort,
 		&creator, &assignedAgent, &due, &purpose, &agentic,
 		&activeValueTarget, &activeRunMode,
+		&originThread, &originPosition,
 		&createdAt, &updatedAt,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -47,5 +51,5 @@ func (r *Repository) GetByID(ctx context.Context, id string) (*ticket.Ticket, er
 	if err != nil {
 		return nil, fmt.Errorf("query ticket: %w", err)
 	}
-	return ticketFromScannable(rowID, organizationID, trackerID, kind, status, substatus, name, description, priority, confidence, effort, creator, assignedAgent, due, purpose, agentic, activeValueTarget, activeRunMode, createdAt, updatedAt), nil
+	return ticketFromScannable(rowID, organizationID, trackerID, kind, status, substatus, name, description, priority, confidence, effort, creator, assignedAgent, due, purpose, agentic, activeValueTarget, activeRunMode, originThread, originPosition, createdAt, updatedAt), nil
 }

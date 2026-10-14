@@ -63,6 +63,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		SendInProgress:    sendInProgress,
 		AssignedMemberIDs: memberIDs,
 		ForkedFrom:        forkedFrom,
+		Origin:            t.Origin,
 		CreatedAt:         t.CreatedAt,
 		UpdatedAt:         t.UpdatedAt,
 	}, nil

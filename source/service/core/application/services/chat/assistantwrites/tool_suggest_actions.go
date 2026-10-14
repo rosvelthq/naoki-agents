@@ -28,9 +28,10 @@ const (
 	actionKindNavigate     = "navigate"
 	actionKindDraftMessage = "draft_message"
 
-	maxSuggestedActions = 4
-	maxActionLabelRunes = 40
-	maxDraftTextRunes   = 500
+	maxSuggestedActions  = 4
+	maxActionLabelRunes  = 40
+	maxDraftTextRunes    = 500
+	maxSessionDraftRunes = 4000
 )
 
 // Navigate target kinds. Ids are verified against the caller's organization
@@ -131,6 +132,11 @@ func (t *suggestActionsTool) Schema() output.ToolSchema {
 								MaxLength:   definition.Ptr(maxDraftTextRunes),
 								Description: "For draft_message: the text placed in the composer.",
 							},
+							"draft": {
+								Type:        definition.SchemaString,
+								MaxLength:   definition.Ptr(maxSessionDraftRunes),
+								Description: "For navigate to a session only: text placed in that session's composer.",
+							},
 						},
 						Required:             []string{"label", "kind"},
 						AdditionalProperties: definition.Ptr(false),
@@ -152,6 +158,7 @@ type suggestedAction struct {
 	Kind   string           `json:"kind"`
 	Target *suggestedTarget `json:"target"`
 	Text   string           `json:"text"`
+	Draft  string           `json:"draft"`
 }
 
 type suggestedTarget struct {
@@ -168,6 +175,7 @@ type actionButton struct {
 	Kind   string        `json:"kind"`
 	Target *actionTarget `json:"target,omitempty"`
 	Text   string        `json:"text,omitempty"`
+	Draft  string        `json:"draft,omitempty"`
 }
 
 // actionTarget is the semantic destination as the client receives it: ids the
@@ -184,6 +192,7 @@ type actionTarget struct {
 
 type actionButtonsPayload struct {
 	Card    string         `json:"card"`
+	Message string         `json:"message,omitempty"`
 	Actions []actionButton `json:"actions"`
 }
 
@@ -193,7 +202,7 @@ func (t *suggestActionsTool) Execute(ctx context.Context, call output.LLMToolCal
 		dec := json.NewDecoder(bytes.NewReader(raw))
 		dec.DisallowUnknownFields()
 		if err := dec.Decode(&a); err != nil {
-			return toolFeedback("%s: invalid arguments: %v. Only label, kind, target and text are accepted; there is no url field.", suggestActionsName, err)
+			return toolFeedback("%s: invalid arguments: %v. Only label, kind, target, text and draft are accepted; there is no url field.", suggestActionsName, err)
 		}
 		if len(a.Actions) == 0 {
 			return toolFeedback("%s: at least one action is required.", suggestActionsName)
@@ -242,10 +251,20 @@ func (t *suggestActionsTool) validateAction(ctx context.Context, act suggestedAc
 		if err != nil || msg != "" {
 			return actionButton{}, msg, err
 		}
-		return actionButton{Label: label, Kind: actionKindNavigate, Target: &target}, "", nil
+		draft := strings.TrimSpace(act.Draft)
+		if draft != "" && target.Kind != targetSession {
+			return actionButton{}, "draft is only valid when navigating to a session.", nil
+		}
+		if utf8.RuneCountInString(draft) > maxSessionDraftRunes {
+			return actionButton{}, fmt.Sprintf("session draft is longer than %d characters.", maxSessionDraftRunes), nil
+		}
+		return actionButton{Label: label, Kind: actionKindNavigate, Target: &target, Draft: draft}, "", nil
 	case actionKindDraftMessage:
 		if act.Target != nil {
 			return actionButton{}, "draft_message takes text, not a target.", nil
+		}
+		if strings.TrimSpace(act.Draft) != "" {
+			return actionButton{}, "draft_message takes text, not a session draft.", nil
 		}
 		text := strings.TrimSpace(act.Text)
 		if text == "" {

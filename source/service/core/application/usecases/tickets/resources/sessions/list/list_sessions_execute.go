@@ -62,6 +62,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 			TurnCount:         turnCount,
 			AssignedMemberIDs: memberIDs,
 			ForkedFrom:        forkedFrom,
+			Origin:            t.Origin,
 			UpdatedAt:         t.UpdatedAt,
 		})
 	}

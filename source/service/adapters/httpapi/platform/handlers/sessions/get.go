@@ -44,6 +44,7 @@ func (h *Handler) GetSession(w http.ResponseWriter, r *http.Request) {
 			}
 			return forkedFromDTO(resp.ForkedFrom.TicketID, resp.ForkedFrom.Name, resp.ForkedFrom.TurnID)
 		}(),
+		Origin:    originDTO(resp.Origin),
 		CreatedAt: resp.CreatedAt,
 		UpdatedAt: resp.UpdatedAt,
 	})

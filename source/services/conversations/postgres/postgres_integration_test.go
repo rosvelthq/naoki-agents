@@ -142,6 +142,73 @@ func TestIntegrationAppendSerializesPositions(t *testing.T) {
 	}
 }
 
+func TestIntegrationAppendSpawnedRecordsBothDirections(t *testing.T) {
+	svc, db, org, account, _ := integrationService(t)
+	th := newThread(t, svc, org, account)
+	_, target := integrationTickets(t, db, org)
+
+	row, err := svc.AppendSpawned(context.Background(), AppendSpawned{
+		OrganizationID: org,
+		ThreadID:       th.ID,
+		TicketID:       target,
+		TicketKind:     "session",
+		Name:           "Implement checkout",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if row.Type != TypeEvent || row.Position == nil {
+		t.Fatalf("spawned row = %#v", row)
+	}
+	var view EventView
+	if err := row.Payload.DecodeView(&view); err != nil {
+		t.Fatal(err)
+	}
+	if view.Kind != EventSpawned || view.TicketID != target || view.TicketKind != "session" || view.Name != "Implement checkout" {
+		t.Fatalf("spawned view = %#v", view)
+	}
+	var originThread string
+	var originPosition int64
+	if err := db.QueryRow(`SELECT origin_thread_id,origin_position FROM tkt_tickets WHERE organization_id=$1 AND id=$2`, org, target).Scan(&originThread, &originPosition); err != nil {
+		t.Fatal(err)
+	}
+	if originThread != th.ID || originPosition != *row.Position {
+		t.Fatalf("origin = (%q,%d), row = (%q,%d)", originThread, originPosition, th.ID, *row.Position)
+	}
+}
+
+func TestIntegrationAppendSpawnedFailureLeavesOriginNull(t *testing.T) {
+	svc, db, org, account, _ := integrationService(t)
+	_, target := integrationTickets(t, db, org)
+	chat, err := svc.CreateThread(context.Background(), CreateThread{
+		OrganizationID: org,
+		Type:           ThreadChat,
+		CreatedBy:      &account,
+		Members:        []string{account},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = svc.AppendSpawned(context.Background(), AppendSpawned{
+		OrganizationID: org,
+		ThreadID:       chat.ID,
+		TicketID:       target,
+		TicketKind:     "session",
+		Name:           "Must not trace",
+	})
+	if !errors.Is(err, ErrInvalid) {
+		t.Fatalf("error = %v, want ErrInvalid", err)
+	}
+	var originThread sql.NullString
+	var originPosition sql.NullInt64
+	if err := db.QueryRow(`SELECT origin_thread_id::text,origin_position FROM tkt_tickets WHERE organization_id=$1 AND id=$2`, org, target).Scan(&originThread, &originPosition); err != nil {
+		t.Fatal(err)
+	}
+	if originThread.Valid || originPosition.Valid {
+		t.Fatalf("origin survived failed event: thread=%v position=%v", originThread, originPosition)
+	}
+}
+
 func TestIntegrationTailWindowAndQueuedPublish(t *testing.T) {
 	svc, db, org, account, agent := integrationService(t)
 	th := newThread(t, svc, org, account)

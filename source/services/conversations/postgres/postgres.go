@@ -11,6 +11,7 @@ import (
 	"naokiagents/services/conversations/internal/messages/edit"
 	messagespublish "naokiagents/services/conversations/internal/messages/publish"
 	messagesredact "naokiagents/services/conversations/internal/messages/redact"
+	messagesspawn "naokiagents/services/conversations/internal/messages/spawn"
 	messagestail "naokiagents/services/conversations/internal/messages/tail"
 	"naokiagents/services/conversations/internal/threads"
 	threadscreate "naokiagents/services/conversations/internal/threads/create"
@@ -20,7 +21,7 @@ import (
 
 func New(db *sql.DB) conversations.Conversations {
 	return &service{
-		threads: threads.New(db), messages: messages.New(db), create: threadscreate.New(threadscreate.NewPostgres(db)), fork: threadsfork.New(threadsfork.NewPostgres(db)), append: messagesappend.New(messagesappend.NewPostgres(db)), publish: messagespublish.New(messagespublish.NewPostgres(db)), tail: messagestail.New(messagestail.NewPostgres(db)), edit: edit.New(edit.NewPostgres(db)), redact: messagesredact.New(messagesredact.NewPostgres(db)), lease: lease.New(lease.NewPostgres(db)), versionMarks: versionmarks.New(db),
+		threads: threads.New(db), messages: messages.New(db), create: threadscreate.New(threadscreate.NewPostgres(db)), fork: threadsfork.New(threadsfork.NewPostgres(db)), append: messagesappend.New(messagesappend.NewPostgres(db)), spawn: messagesspawn.New(messagesspawn.NewPostgres(db)), publish: messagespublish.New(messagespublish.NewPostgres(db)), tail: messagestail.New(messagestail.NewPostgres(db)), edit: edit.New(edit.NewPostgres(db)), redact: messagesredact.New(messagesredact.NewPostgres(db)), lease: lease.New(lease.NewPostgres(db)), versionMarks: versionmarks.New(db),
 	}
 }
 
@@ -30,6 +31,7 @@ type service struct {
 	create       *threadscreate.UseCase
 	fork         *threadsfork.UseCase
 	append       *messagesappend.UseCase
+	spawn        *messagesspawn.UseCase
 	publish      *messagespublish.UseCase
 	tail         *messagestail.UseCase
 	edit         *edit.UseCase
@@ -73,6 +75,12 @@ func (s *service) Append(ctx context.Context, c conversations.Append) ([]convers
 		return nil, err
 	}
 	return s.append.Execute(ctx, c)
+}
+func (s *service) AppendSpawned(ctx context.Context, c conversations.AppendSpawned) (conversations.Message, error) {
+	if err := c.Validate(); err != nil {
+		return conversations.Message{}, err
+	}
+	return s.spawn.Execute(ctx, c)
 }
 func (s *service) LatestEvents(ctx context.Context, q conversations.LatestEvents) (map[string]conversations.Message, error) {
 	if err := q.Validate(); err != nil {

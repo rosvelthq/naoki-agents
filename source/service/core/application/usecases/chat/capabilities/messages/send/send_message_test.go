@@ -200,10 +200,12 @@ func (surfaceAssistantReads) Tools() []agentloopsvc.Tool {
 
 type helpOnlyWrites struct{}
 
-func (helpOnlyWrites) Tools(string) []agentloopsvc.Tool { return namedTools("naoki_create_ticket") }
-func (helpOnlyWrites) HelpTools(string) []agentloopsvc.Tool {
+func (helpOnlyWrites) Tools(string, string) []agentloopsvc.Tool {
+	return namedTools("naoki_create_ticket")
+}
+func (helpOnlyWrites) HelpTools(string, string) []agentloopsvc.Tool {
 	return namedTools(
-		"naoki_ask_user", "naoki_suggest_actions", "naoki_list_projects",
+		"naoki_ask_user", "naoki_suggest_actions", "naoki_create_ticket", "naoki_start_session", "naoki_list_projects",
 		"naoki_connect_github", "naoki_list_github_installations", "naoki_list_github_repositories",
 		"naoki_create_project_from_repository", "naoki_list_project_repos", "naoki_link_repo_to_project",
 		"naoki_list_mcp_servers", "naoki_configure_mcp_server", "naoki_delete_mcp_server",
@@ -628,7 +630,7 @@ func TestSend_ToolsetIsHelpOnly(t *testing.T) {
 	for _, name := range []string{
 		"naoki_get_ticket", "naoki_list_tickets", "naoki_list_threads", "naoki_get_thread", "naoki_list_relations", "naoki_list_activity",
 		websearch.Name,
-		"naoki_ask_user", "naoki_suggest_actions", "naoki_list_projects",
+		"naoki_ask_user", "naoki_suggest_actions", "naoki_create_ticket", "naoki_start_session", "naoki_list_projects",
 		"naoki_connect_github", "naoki_list_github_installations", "naoki_list_github_repositories",
 		"naoki_create_project_from_repository", "naoki_list_project_repos", "naoki_link_repo_to_project",
 		"naoki_list_mcp_servers", "naoki_configure_mcp_server", "naoki_delete_mcp_server",
@@ -652,7 +654,7 @@ func TestSend_ToolsetIsHelpOnly(t *testing.T) {
 	for _, name := range []string{
 		"naoki_plan_backlog", "naoki_create_project_from_plan", "naoki_choose_design_style",
 		"naoki_search_templates", "naoki_create_agent", "naoki_create_skill", "naoki_create_directive",
-		"naoki_create_ticket", "naoki_update_ticket", "naoki_transition_ticket", "naoki_delete_ticket",
+		"naoki_update_ticket", "naoki_transition_ticket", "naoki_delete_ticket",
 	} {
 		if got[name] {
 			t.Errorf("help toolset must not expose %q", name)

@@ -393,7 +393,7 @@ func (u *UseCase) streamAgentRunAttached(ctx context.Context, cmd Command, lease
 		}
 		result, err := u.loop.Run(runCtx, agentloop.RunInput{
 			Conversation: prepared.history,
-			Tools:        u.toolset(cmd.AccountID, prepared.orgID, cmd.ProjectID, prepared.memoryScope, prepared.memoryUse),
+			Tools:        u.toolset(cmd.AccountID, cmd.ConversationID, prepared.orgID, cmd.ProjectID, prepared.memoryScope, prepared.memoryUse),
 			LLMClient:    u.llm,
 			Options:      agentloop.RunOptions{Model: prepared.model},
 			Events:       events,
@@ -472,7 +472,7 @@ func (u *UseCase) finishTurn(ctx context.Context, prepared preparedRun, threadID
 // toolset assembles the help-only assistant's tool surface. It is identical for
 // every mode; modes remain parsed for backwards compatibility but do not alter
 // the help experience.
-func (u *UseCase) toolset(accountID, orgID, projectID string, memoryScope interfaces.AssistantMemoryScope, memoryUse interfaces.MemoryUseCollector) []agentloop.Tool {
+func (u *UseCase) toolset(accountID, threadID, orgID, projectID string, memoryScope interfaces.AssistantMemoryScope, memoryUse interfaces.MemoryUseCollector) []agentloop.Tool {
 	tools := u.assistantReads.Tools()
 	if u.help != nil {
 		tools = append(tools, u.help.Tools()...)
@@ -481,7 +481,7 @@ func (u *UseCase) toolset(accountID, orgID, projectID string, memoryScope interf
 		tools = append(tools, websearch.New(u.webSearch))
 	}
 	if u.assistantWrites != nil {
-		tools = append(tools, u.assistantWrites.HelpTools(accountID)...)
+		tools = append(tools, u.assistantWrites.HelpTools(accountID, threadID)...)
 	}
 	if u.userMemory != nil {
 		tools = append(tools, u.userMemory.Tools(accountID)...)

@@ -18,6 +18,8 @@ func ticketFromScannable(
 	purpose sql.NullString,
 	agentic sql.NullString,
 	activeValueTarget, activeRunMode string,
+	originThread sql.NullString,
+	originPosition sql.NullInt64,
 	createdAt, updatedAt time.Time,
 ) *ticket.Ticket {
 	k := ticket.KindStandard
@@ -72,6 +74,9 @@ func ticketFromScannable(
 	}
 	if purpose.Valid {
 		tk.Purpose = ticket.Purpose(purpose.String)
+	}
+	if originThread.Valid && originPosition.Valid {
+		tk.Origin = &ticket.Origin{ThreadID: originThread.String, Position: originPosition.Int64}
 	}
 	return tk
 }

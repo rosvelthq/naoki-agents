@@ -24,6 +24,7 @@ type Response struct {
 	DueDate           *time.Time
 	ActiveValueTarget string
 	ActiveRunMode     string
+	Origin            *ticket.Origin
 	CreatedAt         time.Time
 	UpdatedAt         time.Time
 }

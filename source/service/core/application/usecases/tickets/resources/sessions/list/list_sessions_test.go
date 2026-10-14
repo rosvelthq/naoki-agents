@@ -56,6 +56,7 @@ func TestExecute_ListInteractiveSessions(t *testing.T) {
 					Name:      "Mine",
 					Status:    ticket.StatusInProgress,
 					Substatus: "IN_PROGRESS",
+					Origin:    &ticket.Origin{ThreadID: "assistant-1", Position: 5},
 				},
 				{
 					ID:        "session-2",
@@ -106,5 +107,8 @@ func TestExecute_ListInteractiveSessions(t *testing.T) {
 	}
 	if got := resp.Items[0].ForkedFrom; got == nil || got.TicketID != "origin-1" || got.Name != "Origin" || got.TurnID != "turn-1" {
 		t.Errorf("ForkedFrom = %+v", got)
+	}
+	if got := resp.Items[0].Origin; got == nil || got.ThreadID != "assistant-1" || got.Position != 5 {
+		t.Errorf("Origin = %+v", got)
 	}
 }

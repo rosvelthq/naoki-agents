@@ -47,6 +47,7 @@ func (h *Handler) ListSessions(w http.ResponseWriter, r *http.Request) {
 			Kind:       "INTERACTIVE",
 			TurnCount:  it.TurnCount,
 			ForkedFrom: forkedFrom,
+			Origin:     originDTO(it.Origin),
 			UpdatedAt:  it.UpdatedAt,
 		})
 	}

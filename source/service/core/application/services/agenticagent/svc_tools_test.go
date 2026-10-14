@@ -30,8 +30,8 @@ func (stubReads) Tools() []agentloopsvc.Tool {
 
 type stubWrites struct{}
 
-func (stubWrites) Tools(string) []agentloopsvc.Tool     { return nil }
-func (stubWrites) HelpTools(string) []agentloopsvc.Tool { return nil }
+func (stubWrites) Tools(string, string) []agentloopsvc.Tool     { return nil }
+func (stubWrites) HelpTools(string, string) []agentloopsvc.Tool { return nil }
 func (stubWrites) InteractionTools(string) []agentloopsvc.Tool {
 	return []agentloopsvc.Tool{namedTool{name: "naoki_ask_user"}}
 }

@@ -1344,13 +1344,23 @@ func registerTicketUseCases(app *App, deps RegisterDeps) {
 // report "not configured" instead of panicking.
 func registerAssistantWrites(app *App, deps RegisterDeps) {
 	AddScoped(app, func(r di.Resolver) (interfaces.AssistantWritesService, error) {
+		createSession := di.MustGet[*createsession.UseCase](r)
 		wd := assistantwrites.Deps{
-			CreateTicket:    di.MustGet[*createticket.UseCase](r),
+			CreateTicket: di.MustGet[*createticket.UseCase](r),
+			CreateSession: assistantwrites.StartSessionFunc(func(ctx context.Context, cmd assistantwrites.StartSessionCommand) (assistantwrites.StartSessionResponse, error) {
+				created, err := createSession.Execute(ctx, createsession.Command{
+					AccountID: cmd.AccountID, ProjectID: cmd.ProjectID, Name: cmd.Name, Description: cmd.Description,
+				})
+				return assistantwrites.StartSessionResponse{ID: created.ID, Name: created.Name}, err
+			}),
 			UpdateTicket:    di.MustGet[*updateticket.UseCase](r),
 			DeleteTicket:    di.MustGet[*deleteticket.UseCase](r),
 			TicketMove:      di.MustGet[ticketmove.TicketMoveService](r),
 			Tickets:         di.MustGet[output.TicketRepository](r),
 			Trackers:        di.MustGet[output.TicketTrackerRepository](r),
+			Permissions:     di.MustGet[output.PermissionEnforcer](r),
+			Conversations:   deps.Conversations,
+			OrganizationID:  di.MustGet[input.CurrentOrganization](r).ID(),
 			CreateProject:   di.MustGet[*createproject.UseCase](r),
 			UpdateProject:   di.MustGet[*updateproject.UseCase](r),
 			DeleteProject:   di.MustGet[*deleteproject.UseCase](r),

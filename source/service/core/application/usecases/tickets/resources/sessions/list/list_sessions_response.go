@@ -5,6 +5,7 @@ import (
 
 	"naokiagents/service/core/application/interfaces"
 	sessionlib "naokiagents/service/core/application/usecases/tickets/resources/sessions/library"
+	"naokiagents/service/core/domain/ticket"
 )
 
 type SessionSummary struct {
@@ -15,6 +16,7 @@ type SessionSummary struct {
 	TurnCount         int
 	AssignedMemberIDs []string
 	ForkedFrom        *sessionlib.ForkInfo
+	Origin            *ticket.Origin
 	UpdatedAt         time.Time
 }
 

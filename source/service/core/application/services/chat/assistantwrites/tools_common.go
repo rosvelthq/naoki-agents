@@ -8,7 +8,9 @@ import (
 
 	"naokiagents/service/core/application/library/tools/namespaces/naoki/naokihost"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
+	domainlog "naokiagents/service/core/domain/log"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/services/conversations"
 )
 
 const maxHumanLen = 120
@@ -48,6 +50,24 @@ func truncateHuman(s string) string {
 		return s
 	}
 	return s[:maxHumanLen-1] + "…"
+}
+
+func (b toolBinding) recordSpawn(ctx context.Context, ticketID, kind, name string) {
+	if b.threadID == "" || b.scope != nil {
+		return
+	}
+	_, err := b.svc.deps.Conversations.AppendSpawned(ctx, conversations.AppendSpawned{
+		OrganizationID: b.svc.deps.OrganizationID,
+		ThreadID:       b.threadID,
+		TicketID:       ticketID,
+		TicketKind:     kind,
+		Name:           name,
+	})
+	if err == nil {
+		return
+	}
+	b.svc.deps.Log.Log(domainlog.NewWarn("assistant writes: spawned trace unavailable",
+		domainlog.Fields("thread_id", b.threadID, "ticket_id", ticketID, "ticket_kind", kind, "error", err.Error())))
 }
 
 // confirmGate enforces an explicit confirmation handshake for destructive

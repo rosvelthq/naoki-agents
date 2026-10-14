@@ -7,10 +7,10 @@ import agentloopsvc "naokiagents/service/core/application/services/agentloop"
 // needs the acting account id for ownership and audit on the underlying use
 // cases.
 type AssistantWritesService interface {
-	Tools(accountID string) []agentloopsvc.Tool
+	Tools(accountID, threadID string) []agentloopsvc.Tool
 	// HelpTools returns the restricted organization-management surface exposed
 	// by the help-only Rosvelt Assistant.
-	HelpTools(accountID string) []agentloopsvc.Tool
+	HelpTools(accountID, threadID string) []agentloopsvc.Tool
 	InteractionTools(accountID string) []agentloopsvc.Tool
 	// TicketTools returns the ticket-scoped mutating tools used by agentic
 	// chat: transition (status moves) and update (reassign, priority, edits).

@@ -180,6 +180,7 @@ const (
 	EventAgentSwitched      EventKind = "agent_switched"
 	EventCompacted          EventKind = "compacted"
 	EventForked             EventKind = "forked"
+	EventSpawned            EventKind = "spawned"
 	EventNotice             EventKind = "notice"
 	// EventModeChanged sets the thread's mode (e.g. "plan") from its position
 	// on. The current mode is derived from the last one: there is no mode
@@ -223,6 +224,9 @@ type EventView struct {
 	// a pointer because 0 is a real cut: a fork with none of the parent's rows.
 	ToThreadID string `json:"toThreadId,omitempty"` // forked
 	AtPosition *int64 `json:"atPosition,omitempty"` // forked
+	TicketID   string `json:"ticketId,omitempty"`   // spawned
+	TicketKind string `json:"ticketKind,omitempty"` // spawned: session | ticket
+	Name       string `json:"name,omitempty"`       // spawned
 	// State is the session's standing after a turn; only on state.
 	State *StateView `json:"state,omitempty"` // state
 }

@@ -38,6 +38,7 @@ import (
 	initializerepo "naokiagents/service/core/application/usecases/vcs/resources/repositories/initialize"
 	listinstrepos "naokiagents/service/core/application/usecases/vcs/resources/repositories/listforinstallation"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/services/conversations"
 )
 
 // The following narrow interfaces decouple the write tools from the concrete
@@ -53,6 +54,23 @@ type (
 	}
 	ticketDeleter interface {
 		Execute(ctx context.Context, cmd deleteticket.Command) (deleteticket.Response, error)
+	}
+	StartSessionCommand struct {
+		AccountID   string
+		ProjectID   string
+		Name        string
+		Description string
+	}
+	StartSessionResponse struct {
+		ID   string
+		Name string
+	}
+	StartSessionFunc func(context.Context, StartSessionCommand) (StartSessionResponse, error)
+	sessionCreator   interface {
+		Execute(ctx context.Context, cmd StartSessionCommand) (StartSessionResponse, error)
+	}
+	spawnAppender interface {
+		AppendSpawned(ctx context.Context, cmd conversations.AppendSpawned) (conversations.Message, error)
 	}
 
 	projectCreator interface {
@@ -155,17 +173,25 @@ type (
 	}
 )
 
+func (f StartSessionFunc) Execute(ctx context.Context, cmd StartSessionCommand) (StartSessionResponse, error) {
+	return f(ctx, cmd)
+}
+
 // Deps carries the use cases and repositories the write tools delegate to.
 // Optional fields may be nil; the corresponding tool then reports that the
 // capability is not configured rather than panicking.
 type Deps struct {
 	// Tickets
-	CreateTicket ticketCreator
-	UpdateTicket ticketUpdater
-	DeleteTicket ticketDeleter
-	TicketMove   ticketmove.TicketMoveService
-	Tickets      output.TicketRepository
-	Trackers     output.TicketTrackerRepository
+	CreateTicket   ticketCreator
+	CreateSession  sessionCreator
+	UpdateTicket   ticketUpdater
+	DeleteTicket   ticketDeleter
+	TicketMove     ticketmove.TicketMoveService
+	Tickets        output.TicketRepository
+	Trackers       output.TicketTrackerRepository
+	Permissions    output.PermissionEnforcer
+	Conversations  spawnAppender
+	OrganizationID string
 
 	// Projects
 	CreateProject projectCreator

@@ -23,6 +23,7 @@ func TestExecute_ProvisionsStandardTicket(t *testing.T) {
 				Kind:            ticket.KindStandard,
 				Status:          ticket.StatusInProgress,
 				TicketTrackerID: "tracker-1",
+				Origin:          &ticket.Origin{ThreadID: "assistant-1", Position: 4},
 			}, nil
 		},
 	}
@@ -48,6 +49,9 @@ func TestExecute_ProvisionsStandardTicket(t *testing.T) {
 	}
 	if resp.ChatThreadID != chatID {
 		t.Fatalf("chat thread = %q, want %q", resp.ChatThreadID, chatID)
+	}
+	if resp.Origin == nil || resp.Origin.ThreadID != "assistant-1" || resp.Origin.Position != 4 {
+		t.Fatalf("origin = %+v", resp.Origin)
 	}
 }
 

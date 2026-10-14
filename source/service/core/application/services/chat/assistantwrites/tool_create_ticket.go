@@ -88,6 +88,7 @@ func (t *createTicketTool) Execute(ctx context.Context, call output.LLMToolCall)
 		if err != nil {
 			return "", err
 		}
+		t.recordSpawn(context.WithoutCancel(ctx), resp.ID, "ticket", resp.Name)
 		return fmt.Sprintf("Created ticket %s (%q), status %s.", resp.ID, resp.Name, resp.Status), nil
 	})
 }

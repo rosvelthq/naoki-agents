@@ -15,6 +15,7 @@ func (r *Repository) ListByTracker(ctx context.Context, ticketTrackerID string, 
 			t.confidence, t.effort,
 			t.creator_account_id, ta.agent_id, t.due_date, t.purpose, t.agentic,
 			t.active_value_target, t.active_run_mode,
+			t.origin_thread_id, t.origin_position,
 			t.created_at, t.updated_at,
 			count(*) OVER() AS total
 		 FROM tkt_tickets t
@@ -43,6 +44,8 @@ func (r *Repository) ListByTracker(ctx context.Context, ticketTrackerID string, 
 			purpose                                                                      sql.NullString
 			agentic                                                                      sql.NullString
 			activeValueTarget, activeRunMode                                             string
+			originThread                                                                 sql.NullString
+			originPosition                                                               sql.NullInt64
 			createdAt, updatedAt                                                         time.Time
 		)
 		if err := rows.Scan(
@@ -50,11 +53,12 @@ func (r *Repository) ListByTracker(ctx context.Context, ticketTrackerID string, 
 			&confidence, &effort,
 			&creator, &assignedAgent, &due, &purpose, &agentic,
 			&activeValueTarget, &activeRunMode,
+			&originThread, &originPosition,
 			&createdAt, &updatedAt, &total,
 		); err != nil {
 			return nil, 0, fmt.Errorf("scan ticket: %w", err)
 		}
-		t := ticketFromScannable(rowID, organizationID, trackerID, kind, status, substatus, name, description, priority, confidence, effort, creator, assignedAgent, due, purpose, agentic, activeValueTarget, activeRunMode, createdAt, updatedAt)
+		t := ticketFromScannable(rowID, organizationID, trackerID, kind, status, substatus, name, description, priority, confidence, effort, creator, assignedAgent, due, purpose, agentic, activeValueTarget, activeRunMode, originThread, originPosition, createdAt, updatedAt)
 		items = append(items, *t)
 	}
 	return items, total, rows.Err()

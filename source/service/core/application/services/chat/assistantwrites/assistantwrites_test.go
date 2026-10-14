@@ -3,6 +3,7 @@ package assistantwrites_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -42,19 +43,57 @@ import (
 	listinsts "naokiagents/service/core/application/usecases/vcs/resources/installations/list"
 	createlink "naokiagents/service/core/application/usecases/vcs/resources/links/create"
 	listinstrepos "naokiagents/service/core/application/usecases/vcs/resources/repositories/listforinstallation"
+	domainlog "naokiagents/service/core/domain/log"
 	"naokiagents/service/core/domain/organization"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/tickettracker"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/services/conversations"
 )
 
 // ── fakes for the narrow use-case interfaces ────────────────────────────────
 
-type fakeTicketCreate struct{ last createticket.Command }
+type fakeTicketCreate struct {
+	last createticket.Command
+	resp createticket.Response
+}
 
 func (f *fakeTicketCreate) Execute(_ context.Context, c createticket.Command) (createticket.Response, error) {
 	f.last = c
+	if f.resp.ID != "" {
+		return f.resp, nil
+	}
 	return createticket.Response{ID: "tk-1", Name: c.Name, Status: "TO_DO"}, nil
+}
+
+type fakeSessionCreate struct {
+	last assistantwrites.StartSessionCommand
+	resp assistantwrites.StartSessionResponse
+}
+
+func (f *fakeSessionCreate) Execute(_ context.Context, c assistantwrites.StartSessionCommand) (assistantwrites.StartSessionResponse, error) {
+	f.last = c
+	if f.resp.ID == "" {
+		return assistantwrites.StartSessionResponse{ID: "0190a000-0000-7000-8000-000000000002", Name: c.Name}, nil
+	}
+	return f.resp, nil
+}
+
+type fakeSpawnAppender struct {
+	last conversations.AppendSpawned
+	err  error
+}
+
+type captureLogger struct{ entries []domainlog.Entry }
+
+func (l *captureLogger) With(func(domainlog.Unknown) domainlog.Unknown) output.Logger { return l }
+func (l *captureLogger) Log(entry domainlog.Writable) {
+	l.entries = append(l.entries, domainlog.Snapshot(entry))
+}
+
+func (f *fakeSpawnAppender) AppendSpawned(_ context.Context, c conversations.AppendSpawned) (conversations.Message, error) {
+	f.last = c
+	return conversations.Message{}, f.err
 }
 
 type fakeTicketUpdate struct{}
@@ -287,10 +326,14 @@ func newDeps() (assistantwrites.Deps, *fakeTicketCreate, *fakeTicketDelete) {
 	}
 	return assistantwrites.Deps{
 		CreateTicket:     tc,
+		CreateSession:    &fakeSessionCreate{},
 		UpdateTicket:     fakeTicketUpdate{},
 		DeleteTicket:     td,
 		TicketMove:       &fakeTicketMove{},
 		Trackers:         trackers,
+		Permissions:      &testutil.MockPermissionEnforcer{},
+		Conversations:    &fakeSpawnAppender{},
+		OrganizationID:   "0190a000-0000-7000-8000-000000000010",
 		CreateProject:    fakeProjectCreate{},
 		UpdateProject:    fakeProjectUpdate{},
 		DeleteProject:    fakeProjectDelete{},
@@ -336,11 +379,11 @@ func call(args map[string]any) output.LLMToolCall {
 func TestTools_ExposesFullSet(t *testing.T) {
 	deps, _, _ := newDeps()
 	svc := assistantwrites.NewService(deps)
-	tools := svc.Tools("acc-1")
+	tools := svc.Tools("acc-1", "")
 	want := []string{
 		"naoki_ask_user",
 		"naoki_suggest_actions",
-		"naoki_create_ticket", "naoki_update_ticket", "naoki_transition_ticket", "naoki_delete_ticket",
+		"naoki_create_ticket", "naoki_start_session", "naoki_update_ticket", "naoki_transition_ticket", "naoki_delete_ticket",
 		"naoki_create_project", "naoki_update_project", "naoki_delete_project", "naoki_list_projects",
 		"naoki_search_templates",
 		"naoki_connect_github", "naoki_list_github_installations",
@@ -372,14 +415,14 @@ func TestHelpTools_ExposesExactSet(t *testing.T) {
 	deps, _, _ := newDeps()
 	svc := assistantwrites.NewService(deps)
 	want := []string{
-		"naoki_ask_user", "naoki_suggest_actions", "naoki_list_projects",
+		"naoki_ask_user", "naoki_suggest_actions", "naoki_create_ticket", "naoki_start_session", "naoki_list_projects",
 		"naoki_connect_github", "naoki_list_github_installations", "naoki_list_github_repositories",
 		"naoki_create_project_from_repository", "naoki_list_project_repos", "naoki_link_repo_to_project",
 		"naoki_list_mcp_servers", "naoki_configure_mcp_server", "naoki_delete_mcp_server",
 		"naoki_link_mcp_server", "naoki_unlink_mcp_server", "naoki_connect_mcp_server",
 	}
 	got := map[string]bool{}
-	for _, tool := range svc.HelpTools("acc-1") {
+	for _, tool := range svc.HelpTools("acc-1", "0190a000-0000-7000-8000-000000000011") {
 		got[tool.Schema().Name] = true
 	}
 	if len(got) != len(want) {
@@ -400,12 +443,12 @@ func TestTools_PanicsWithoutAccount(t *testing.T) {
 			t.Fatal("expected panic on empty account id")
 		}
 	}()
-	svc.Tools("")
+	svc.Tools("", "")
 }
 
 func find(t *testing.T, svc interfaces.AssistantWritesService, name string) agentloopsvc.Tool {
 	t.Helper()
-	for _, tl := range svc.Tools("acc-1") {
+	for _, tl := range svc.Tools("acc-1", "") {
 		if tl.Schema().Name == name {
 			return tl
 		}
@@ -430,6 +473,175 @@ func TestCreateTicket_ResolvesTrackerFromProject(t *testing.T) {
 	}
 	if !strings.Contains(out.Content, "tk-1") {
 		t.Errorf("output = %q, want ticket id", out.Content)
+	}
+}
+
+func TestCreateTicket_AssistantRecordsSpawnButSessionScopeDoesNot(t *testing.T) {
+	deps, tc, _ := newDeps()
+	tc.resp = createticket.Response{ID: "0190a000-0000-7000-8000-000000000021", Name: "My ticket", Status: "TO_DO"}
+	spawns := &fakeSpawnAppender{}
+	deps.Conversations = spawns
+	svc := assistantwrites.NewService(deps)
+
+	var assistantTool agentloopsvc.Tool
+	for _, tool := range svc.HelpTools("acc-1", "0190a000-0000-7000-8000-000000000022") {
+		if tool.Schema().Name == "naoki_create_ticket" {
+			assistantTool = tool
+		}
+	}
+	if assistantTool == nil {
+		t.Fatal("assistant create ticket tool not found")
+	}
+	if _, err := assistantTool.Execute(context.Background(), call(map[string]any{"project_id": "pj-1", "name": "My ticket"})); err != nil {
+		t.Fatal(err)
+	}
+	if spawns.last.ThreadID != "0190a000-0000-7000-8000-000000000022" || spawns.last.TicketID != tc.resp.ID || spawns.last.TicketKind != "ticket" {
+		t.Fatalf("spawn = %#v", spawns.last)
+	}
+
+	spawns.last = conversations.AppendSpawned{}
+	for _, tool := range svc.SessionTools("acc-1", interfaces.SessionToolScope{TicketID: "own", ProjectID: "pj-1"}) {
+		if tool.Schema().Name == "naoki_create_ticket" {
+			if _, err := tool.Execute(context.Background(), call(map[string]any{"name": "Follow-up"})); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if spawns.last != (conversations.AppendSpawned{}) {
+		t.Fatalf("session-scoped create wrote spawn = %#v", spawns.last)
+	}
+}
+
+func TestCreateTicket_SpawnFailureDoesNotFailCreatedTicket(t *testing.T) {
+	deps, tc, _ := newDeps()
+	tc.resp = createticket.Response{ID: "0190a000-0000-7000-8000-000000000025", Name: "My ticket", Status: "TO_DO"}
+	deps.Conversations = &fakeSpawnAppender{err: errors.New("event unavailable")}
+	logger := &captureLogger{}
+	deps.Log = logger
+	svc := assistantwrites.NewService(deps)
+	var tool agentloopsvc.Tool
+	for _, candidate := range svc.HelpTools("acc-1", "0190a000-0000-7000-8000-000000000026") {
+		if candidate.Schema().Name == "naoki_create_ticket" {
+			tool = candidate
+		}
+	}
+	out, err := tool.Execute(context.Background(), call(map[string]any{"project_id": "pj-1", "name": "My ticket"}))
+	if err != nil || !strings.Contains(out.Content, tc.resp.ID) {
+		t.Fatalf("output = %q, err = %v", out.Content, err)
+	}
+	if len(logger.entries) != 1 || logger.entries[0].Level() != domainlog.LevelWarn {
+		t.Fatalf("logs = %#v", logger.entries)
+	}
+}
+
+func TestStartSession_SuccessReturnsPrefilledCardAndSpawn(t *testing.T) {
+	deps, _, _ := newDeps()
+	creator := &fakeSessionCreate{}
+	spawns := &fakeSpawnAppender{}
+	deps.CreateSession = creator
+	deps.Conversations = spawns
+	svc := assistantwrites.NewService(deps)
+	var tool agentloopsvc.Tool
+	for _, candidate := range svc.HelpTools("acc-1", "0190a000-0000-7000-8000-000000000031") {
+		if candidate.Schema().Name == "naoki_start_session" {
+			tool = candidate
+		}
+	}
+	if tool == nil {
+		t.Fatal("start session tool not found")
+	}
+	out, err := tool.Execute(context.Background(), call(map[string]any{
+		"project_id": "0190a000-0000-7000-8000-000000000032",
+		"name":       "Fix checkout",
+		"prompt":     "Implement the checkout request",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if creator.last.Description != "Implement the checkout request" || creator.last.AccountID != "acc-1" {
+		t.Fatalf("create command = %#v", creator.last)
+	}
+	var card struct {
+		Card    string `json:"card"`
+		Message string `json:"message"`
+		Actions []struct {
+			Kind   string `json:"kind"`
+			Draft  string `json:"draft"`
+			Target struct {
+				Kind     string `json:"kind"`
+				TicketID string `json:"ticketId"`
+			} `json:"target"`
+		} `json:"actions"`
+	}
+	if err := json.Unmarshal([]byte(out.Content), &card); err != nil {
+		t.Fatal(err)
+	}
+	if card.Card != "action_buttons" || len(card.Actions) != 1 || card.Actions[0].Kind != "navigate" || card.Actions[0].Target.Kind != "session" || card.Actions[0].Target.TicketID == "" || card.Actions[0].Draft != "Implement the checkout request" {
+		t.Fatalf("card = %#v", card)
+	}
+	if !strings.Contains(card.Message, `Created session`) || spawns.last.TicketKind != "session" || spawns.last.ThreadID == "" {
+		t.Fatalf("message = %q, spawn = %#v", card.Message, spawns.last)
+	}
+}
+
+func TestStartSession_RejectsMissingParamsAndPermission(t *testing.T) {
+	for _, missing := range []string{"project_id", "name", "prompt"} {
+		t.Run("missing "+missing, func(t *testing.T) {
+			deps, _, _ := newDeps()
+			svc := assistantwrites.NewService(deps)
+			args := map[string]any{"project_id": "p", "name": "n", "prompt": "do it"}
+			delete(args, missing)
+			var tool agentloopsvc.Tool
+			for _, candidate := range svc.HelpTools("acc-1", "thread") {
+				if candidate.Schema().Name == "naoki_start_session" {
+					tool = candidate
+				}
+			}
+			out, err := tool.Execute(context.Background(), call(args))
+			if err != nil || !strings.Contains(out.Content, "missing required `"+missing+"`") {
+				t.Fatalf("output = %q, err = %v", out.Content, err)
+			}
+		})
+	}
+
+	deps, _, _ := newDeps()
+	creator := &fakeSessionCreate{}
+	deps.CreateSession = creator
+	deps.Permissions = &testutil.MockPermissionEnforcer{CanInProjectFn: func(context.Context, string, string, string, string) error {
+		return output.ErrForbidden
+	}}
+	svc := assistantwrites.NewService(deps)
+	var tool agentloopsvc.Tool
+	for _, candidate := range svc.HelpTools("acc-1", "thread") {
+		if candidate.Schema().Name == "naoki_start_session" {
+			tool = candidate
+		}
+	}
+	out, err := tool.Execute(context.Background(), call(map[string]any{"project_id": "p", "name": "n", "prompt": "do it"}))
+	if err != nil || !strings.Contains(out.Content, "not allowed") || creator.last.ProjectID != "" {
+		t.Fatalf("output = %q, command = %#v, err = %v", out.Content, creator.last, err)
+	}
+}
+
+func TestStartSession_EventFailureLeavesCreationSuccessful(t *testing.T) {
+	deps, _, _ := newDeps()
+	spawns := &fakeSpawnAppender{err: errors.New("event unavailable")}
+	logger := &captureLogger{}
+	deps.Conversations = spawns
+	deps.Log = logger
+	svc := assistantwrites.NewService(deps)
+	var tool agentloopsvc.Tool
+	for _, candidate := range svc.HelpTools("acc-1", "0190a000-0000-7000-8000-000000000041") {
+		if candidate.Schema().Name == "naoki_start_session" {
+			tool = candidate
+		}
+	}
+	out, err := tool.Execute(context.Background(), call(map[string]any{"project_id": "p", "name": "n", "prompt": "do it"}))
+	if err != nil || !strings.Contains(out.Content, "Created session") {
+		t.Fatalf("output = %q, err = %v", out.Content, err)
+	}
+	if len(logger.entries) != 1 || logger.entries[0].Level() != domainlog.LevelWarn {
+		t.Fatalf("logs = %#v", logger.entries)
 	}
 }
 

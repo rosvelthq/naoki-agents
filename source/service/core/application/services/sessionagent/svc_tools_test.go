@@ -22,12 +22,12 @@ type stubWrites struct {
 	lastScope   *interfaces.SessionToolScope
 }
 
-func (s stubWrites) Tools(string) []agentloopsvc.Tool            { return s.full }
-func (s stubWrites) HelpTools(string) []agentloopsvc.Tool        { return nil }
-func (s stubWrites) InteractionTools(string) []agentloopsvc.Tool { return s.interaction }
-func (s stubWrites) TicketTools(string) []agentloopsvc.Tool      { return nil }
-func (s stubWrites) MCPTools(string) []agentloopsvc.Tool         { return s.mcp }
-func (s stubWrites) GitHubTools(string) []agentloopsvc.Tool      { return s.github }
+func (s stubWrites) Tools(string, string) []agentloopsvc.Tool     { return s.full }
+func (s stubWrites) HelpTools(string, string) []agentloopsvc.Tool { return nil }
+func (s stubWrites) InteractionTools(string) []agentloopsvc.Tool  { return s.interaction }
+func (s stubWrites) TicketTools(string) []agentloopsvc.Tool       { return nil }
+func (s stubWrites) MCPTools(string) []agentloopsvc.Tool          { return s.mcp }
+func (s stubWrites) GitHubTools(string) []agentloopsvc.Tool       { return s.github }
 func (s stubWrites) SessionTools(_ string, scope interfaces.SessionToolScope) []agentloopsvc.Tool {
 	if s.lastScope != nil {
 		*s.lastScope = scope

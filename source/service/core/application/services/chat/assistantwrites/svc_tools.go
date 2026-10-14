@@ -8,23 +8,25 @@ import (
 type toolBinding struct {
 	svc       *service
 	accountID string
+	threadID  string
 	// scope is set only for session tools: it pins ticket writes to the
 	// session's own ticket and project. Nil everywhere else (chat, agentic),
 	// where the caller already passes explicit ids.
 	scope *interfaces.SessionToolScope
 }
 
-func (s *service) Tools(accountID string) []agentloopsvc.Tool {
+func (s *service) Tools(accountID, threadID string) []agentloopsvc.Tool {
 	if accountID == "" {
 		panic("assistant writes: account id is required")
 	}
-	b := toolBinding{svc: s, accountID: accountID}
+	b := toolBinding{svc: s, accountID: accountID, threadID: threadID}
 	return []agentloopsvc.Tool{
 		// Interaction
 		&askUserTool{b},
 		&suggestActionsTool{b},
 		// Tickets
 		&createTicketTool{b},
+		&startSessionTool{b},
 		&updateTicketTool{b},
 		&transitionTicketTool{b},
 		&deleteTicketTool{b},
@@ -78,14 +80,16 @@ func (s *service) Tools(accountID string) []agentloopsvc.Tool {
 // HelpTools is the floating assistant's constrained surface. Full Tools stays
 // available for the disabled product-creation flow, but chat only uses this
 // subset while the assistant is help-only.
-func (s *service) HelpTools(accountID string) []agentloopsvc.Tool {
+func (s *service) HelpTools(accountID, threadID string) []agentloopsvc.Tool {
 	if accountID == "" {
 		panic("assistant writes: account id is required")
 	}
-	b := toolBinding{svc: s, accountID: accountID}
+	b := toolBinding{svc: s, accountID: accountID, threadID: threadID}
 	return []agentloopsvc.Tool{
 		&askUserTool{b},
 		&suggestActionsTool{b},
+		&createTicketTool{b},
+		&startSessionTool{b},
 		&listProjectsTool{b},
 		&connectGitHubTool{b},
 		&listGitHubInstallationsTool{b},

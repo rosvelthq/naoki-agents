@@ -32,8 +32,21 @@ type SessionDTO struct {
 	TurnCount      int                   `json:"turnCount,omitempty"`
 	SendInProgress bool                  `json:"sendInProgress,omitempty"`
 	ForkedFrom     *SessionForkedFromDTO `json:"forkedFrom"`
+	Origin         *SessionOriginDTO     `json:"origin"`
 	CreatedAt      time.Time             `json:"createdAt,omitempty"`
 	UpdatedAt      time.Time             `json:"updatedAt,omitempty"`
+}
+
+type SessionOriginDTO struct {
+	ThreadID string `json:"threadId"`
+	Position int64  `json:"position"`
+}
+
+func originDTO(origin *ticket.Origin) *SessionOriginDTO {
+	if origin == nil {
+		return nil
+	}
+	return &SessionOriginDTO{ThreadID: origin.ThreadID, Position: origin.Position}
 }
 
 type SessionForkedFromDTO struct {

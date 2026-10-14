@@ -39,9 +39,10 @@ func TestGetByID_ScopedToCurrentOrganization(t *testing.T) {
 			"id", "organization_id", "ticket_tracker_id", "kind", "status", "substatus", "name", "description", "priority",
 			"confidence", "effort", "creator_account_id", "agent_id", "due_date", "purpose", "agentic",
 			"active_value_target", "active_run_mode",
+			"origin_thread_id", "origin_position",
 			"created_at", "updated_at",
 		}).AddRow(ticketID, orgA, "tt-1", "STANDARD", "BACKLOG", "BACKLOG", "osaka task", "desc", 1,
-			nil, nil, nil, nil, nil, nil, nil, "development", "run", now, now))
+			nil, nil, nil, nil, nil, nil, nil, "development", "run", "thread-1", int64(7), now, now))
 
 	gotA, err := repoA.GetByID(context.Background(), ticketID)
 	if err != nil {
@@ -49,6 +50,9 @@ func TestGetByID_ScopedToCurrentOrganization(t *testing.T) {
 	}
 	if gotA == nil || gotA.OrganizationID != orgA || gotA.Name != "osaka task" {
 		t.Fatalf("org A ticket = %+v", gotA)
+	}
+	if gotA.Origin == nil || gotA.Origin.ThreadID != "thread-1" || gotA.Origin.Position != 7 {
+		t.Fatalf("org A origin = %+v", gotA.Origin)
 	}
 
 	repoB, mockB, cleanupB := setupOrg(t, orgB)

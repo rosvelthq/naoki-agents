@@ -176,24 +176,37 @@ type TrackerDTO struct {
 }
 
 type TicketDTO struct {
-	ID                string     `json:"id"`
-	OrganizationID    string     `json:"organizationId"`
-	Name              string     `json:"name"`
-	Description       string     `json:"description"`
-	Kind              string     `json:"kind,omitempty"`
-	Status            string     `json:"status"`
-	Substatus         string     `json:"subStatus"`
-	Agentic           *string    `json:"agentic,omitempty"`
-	Priority          int        `json:"priority"`
-	Confidence        *int       `json:"confidence,omitempty"`
-	Effort            *string    `json:"effort,omitempty"`
-	AssignedAgentID   *string    `json:"assignedAgentId,omitempty"`
-	AssignedMemberIDs []string   `json:"assignedMemberIds"`
-	DueDate           *time.Time `json:"dueDate,omitempty"`
-	ActiveValueTarget string     `json:"activeValueTarget"`
-	ActiveRunMode     string     `json:"activeRunMode"`
-	CreatedAt         time.Time  `json:"createdAt"`
-	UpdatedAt         time.Time  `json:"updatedAt"`
+	ID                string           `json:"id"`
+	OrganizationID    string           `json:"organizationId"`
+	Name              string           `json:"name"`
+	Description       string           `json:"description"`
+	Kind              string           `json:"kind,omitempty"`
+	Status            string           `json:"status"`
+	Substatus         string           `json:"subStatus"`
+	Agentic           *string          `json:"agentic,omitempty"`
+	Priority          int              `json:"priority"`
+	Confidence        *int             `json:"confidence,omitempty"`
+	Effort            *string          `json:"effort,omitempty"`
+	AssignedAgentID   *string          `json:"assignedAgentId,omitempty"`
+	AssignedMemberIDs []string         `json:"assignedMemberIds"`
+	DueDate           *time.Time       `json:"dueDate,omitempty"`
+	ActiveValueTarget string           `json:"activeValueTarget"`
+	ActiveRunMode     string           `json:"activeRunMode"`
+	Origin            *TicketOriginDTO `json:"origin"`
+	CreatedAt         time.Time        `json:"createdAt"`
+	UpdatedAt         time.Time        `json:"updatedAt"`
+}
+
+type TicketOriginDTO struct {
+	ThreadID string `json:"threadId"`
+	Position int64  `json:"position"`
+}
+
+func OriginDTO(origin *ticket.Origin) *TicketOriginDTO {
+	if origin == nil {
+		return nil
+	}
+	return &TicketOriginDTO{ThreadID: origin.ThreadID, Position: origin.Position}
 }
 
 type TicketSummaryDTO struct {

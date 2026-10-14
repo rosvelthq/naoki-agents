@@ -34,6 +34,9 @@ type Conversations interface {
 	// idempotent by row id: a row whose ID already exists in the thread is
 	// returned as stored instead of written twice (a client or stream retry).
 	Append(ctx context.Context, cmd Append) ([]Message, error)
+	// AppendSpawned atomically publishes a spawned event and records its
+	// database-assigned position as the ticket's assistant-chat origin.
+	AppendSpawned(ctx context.Context, cmd AppendSpawned) (Message, error)
 	// Publish gives queued rows their positions, in the order given.
 	Publish(ctx context.Context, cmd Publish) ([]Message, error)
 	// List pages the published history forward from AfterPosition.
@@ -191,6 +194,14 @@ type Append struct {
 	// Queue stores the rows without positions: they wait outside the history
 	// until Publish (a message sent while a turn is running).
 	Queue bool
+}
+
+type AppendSpawned struct {
+	OrganizationID string
+	ThreadID       string
+	TicketID       string
+	TicketKind     string
+	Name           string
 }
 
 type Publish struct {

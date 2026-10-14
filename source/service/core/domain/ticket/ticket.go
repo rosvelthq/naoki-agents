@@ -40,8 +40,8 @@ type Ticket struct {
 	Priority    int
 	// Confidence and Effort are set by AI / internal jobs (not via user-facing create/update).
 	// They are returned in API responses for display.
-	Confidence *int
-	Effort     *Effort
+	Confidence       *int
+	Effort           *Effort
 	CreatorAccountID *string
 	// AssignedAgentID points at an org catalog agent (tkt_ticket_agents). Nil means
 	// unassigned. Enqueue treats a ticket as workable when status is TODO and an
@@ -62,8 +62,14 @@ type Ticket struct {
 	// ActiveRunMode selects NAOKIFILE scripts at boot (run|build_start).
 	// Default "run".
 	ActiveRunMode string
+	Origin        *Origin
 	CreatedAt     time.Time
 	UpdatedAt     time.Time
+}
+
+type Origin struct {
+	ThreadID string
+	Position int64
 }
 
 // NewTicket creates a ticket with validated required fields and sensible defaults.

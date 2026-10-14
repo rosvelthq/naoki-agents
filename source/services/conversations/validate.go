@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 	"unicode/utf8"
 )
@@ -70,6 +71,22 @@ func (c Append) Validate() error {
 		if err := m.Validate(); err != nil {
 			return fmt.Errorf("Messages[%d]: %w", i, err)
 		}
+	}
+	return nil
+}
+
+func (c AppendSpawned) Validate() error {
+	if err := requireThread(c.OrganizationID, c.ThreadID); err != nil {
+		return err
+	}
+	if !uuidPattern.MatchString(c.TicketID) {
+		return invalid("TicketID", "must be a UUID")
+	}
+	if c.TicketKind != "session" && c.TicketKind != "ticket" {
+		return invalid("TicketKind", `must be "session" or "ticket"`)
+	}
+	if strings.TrimSpace(c.Name) == "" {
+		return invalid("Name", "is required")
 	}
 	return nil
 }
@@ -318,6 +335,9 @@ func (v EventView) validate() error {
 	if v.Kind != EventForked && (v.ToThreadID != "" || v.AtPosition != nil) {
 		return invalid("Payload.View.toThreadId", fmt.Sprintf("toThreadId and atPosition belong to forked, not %s", v.Kind))
 	}
+	if v.Kind != EventSpawned && (v.TicketID != "" || v.TicketKind != "" || v.Name != "") {
+		return invalid("Payload.View.ticketId", fmt.Sprintf("ticketId, ticketKind and name belong to spawned, not %s", v.Kind))
+	}
 	switch v.Kind {
 	case EventTurnEnded:
 		switch v.Status {
@@ -354,12 +374,24 @@ func (v EventView) validate() error {
 		if v.AtPosition == nil || *v.AtPosition < 0 {
 			return invalid("Payload.View.atPosition", "is required on forked and must not be negative")
 		}
+	case EventSpawned:
+		if !uuidPattern.MatchString(v.TicketID) {
+			return invalid("Payload.View.ticketId", "is required on spawned and must be a UUID")
+		}
+		if v.TicketKind != "session" && v.TicketKind != "ticket" {
+			return invalid("Payload.View.ticketKind", `is required on spawned and must be "session" or "ticket"`)
+		}
+		if strings.TrimSpace(v.Name) == "" {
+			return invalid("Payload.View.name", "is required on spawned")
+		}
 	case EventInterruptRequested, EventCompacted:
 	default:
 		return invalid("Payload.View.kind", fmt.Sprintf("%q is not an event kind", v.Kind))
 	}
 	return nil
 }
+
+var uuidPattern = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
 // validate enforces the limits of a state event: a summary is required,
 // every text is bounded and no list carries an empty entry.

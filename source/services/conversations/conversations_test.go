@@ -60,6 +60,7 @@ func agentRow(p Payload) NewMessage {
 
 func TestNewMessageInvariants(t *testing.T) {
 	forkAt, zero, negative := int64(41), int64(0), int64(-1)
+	spawnedTicketID := "0190a000-0000-7000-8000-000000000001"
 	// One LLM response = one row: text, reasoning and its calls together.
 	response := agentRow(mustPayload(t,
 		AssistantView{Text: "leo", Calls: []CallView{{ID: "c1", Name: "read_file", Preview: "read a.go"}, {ID: "c2", Name: "ls", Preview: "ls"}}},
@@ -92,11 +93,13 @@ func TestNewMessageInvariants(t *testing.T) {
 			HeadSHA: "902c910bfeb553777a4a98bb19ac7368c323de65", Branch: "naoki/exec/t1/1"}, nil)},
 		"turn_ended head without branch": {Type: TypeEvent, Payload: mustPayload(t, EventView{Kind: EventTurnEnded, Status: TurnCompleted,
 			HeadSHA: "902c910bfeb553777a4a98bb19ac7368c323de65"}, nil)},
-		"nudge":          {Type: TypeEvent, Payload: mustPayload(t, EventView{Kind: EventNudge, Text: "keep going"}, nil)},
-		"mode_changed":   {Type: TypeEvent, Payload: mustPayload(t, EventView{Kind: EventModeChanged, Mode: "plan"}, nil)},
-		"forked":         {Type: TypeEvent, Payload: mustPayload(t, EventView{Kind: EventForked, ToThreadID: "child", AtPosition: &forkAt}, nil)},
-		"forked at 0":    {Type: TypeEvent, Payload: mustPayload(t, EventView{Kind: EventForked, ToThreadID: "child", AtPosition: &zero}, nil)},
-		"reasoning only": agentRow(mustPayload(t, AssistantView{}, AssistantLLM{Reasoning: "solo pienso"})),
+		"nudge":           {Type: TypeEvent, Payload: mustPayload(t, EventView{Kind: EventNudge, Text: "keep going"}, nil)},
+		"mode_changed":    {Type: TypeEvent, Payload: mustPayload(t, EventView{Kind: EventModeChanged, Mode: "plan"}, nil)},
+		"forked":          {Type: TypeEvent, Payload: mustPayload(t, EventView{Kind: EventForked, ToThreadID: "child", AtPosition: &forkAt}, nil)},
+		"forked at 0":     {Type: TypeEvent, Payload: mustPayload(t, EventView{Kind: EventForked, ToThreadID: "child", AtPosition: &zero}, nil)},
+		"spawned ticket":  {Type: TypeEvent, Payload: mustPayload(t, EventView{Kind: EventSpawned, TicketID: spawnedTicketID, TicketKind: "ticket", Name: "Fix checkout"}, nil)},
+		"spawned session": {Type: TypeEvent, Payload: mustPayload(t, EventView{Kind: EventSpawned, TicketID: spawnedTicketID, TicketKind: "session", Name: "Implement checkout"}, nil)},
+		"reasoning only":  agentRow(mustPayload(t, AssistantView{}, AssistantLLM{Reasoning: "solo pienso"})),
 	}
 	for name, m := range valid {
 		if err := m.Validate(); err != nil {
@@ -162,6 +165,12 @@ func TestNewMessageInvariants(t *testing.T) {
 	}
 	forkOnNudge := NewMessage{Type: TypeEvent, Payload: mustPayload(t,
 		EventView{Kind: EventNudge, Text: "x", ToThreadID: "child", AtPosition: &forkAt}, nil)}
+	spawned := func(ticketID, kind, name string) NewMessage {
+		return NewMessage{Type: TypeEvent, Payload: mustPayload(t,
+			EventView{Kind: EventSpawned, TicketID: ticketID, TicketKind: kind, Name: name}, nil)}
+	}
+	spawnOnNotice := NewMessage{Type: TypeEvent, Payload: mustPayload(t,
+		EventView{Kind: EventNotice, Text: "x", TicketID: spawnedTicketID, TicketKind: "ticket", Name: "Fix"}, nil)}
 
 	wrongVersion := valid["user"]
 	wrongVersion.Payload.V = 2
@@ -191,6 +200,12 @@ func TestNewMessageInvariants(t *testing.T) {
 		"forked without position":     forked("child", nil),
 		"forked at negative position": forked("child", &negative),
 		"fork link on a nudge":        forkOnNudge,
+		"spawned without ticket":      spawned("", "ticket", "Fix"),
+		"spawned with invalid ticket": spawned("not-a-uuid", "ticket", "Fix"),
+		"spawned without kind":        spawned(spawnedTicketID, "", "Fix"),
+		"spawned with invalid kind":   spawned(spawnedTicketID, "project", "Fix"),
+		"spawned without name":        spawned(spawnedTicketID, "ticket", " "),
+		"spawn fields on a notice":    spawnOnNotice,
 		"payload version from future": wrongVersion,
 		"retired type tool_call":      {Type: "tool_call", Payload: valid["user"].Payload},
 		"retired type reasoning":      {Type: "reasoning", Payload: valid["user"].Payload},

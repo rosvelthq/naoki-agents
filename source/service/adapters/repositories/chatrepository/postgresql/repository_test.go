@@ -177,6 +177,9 @@ func (f *fakeConversations) Append(ctx context.Context, cmd conversations.Append
 	}
 	return nil, nil
 }
+func (*fakeConversations) AppendSpawned(context.Context, conversations.AppendSpawned) (conversations.Message, error) {
+	return conversations.Message{}, nil
+}
 func (*fakeConversations) Publish(context.Context, conversations.Publish) ([]conversations.Message, error) {
 	return nil, nil
 }

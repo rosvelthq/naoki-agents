@@ -76,6 +76,7 @@ type card struct {
 		Kind   string            `json:"kind"`
 		Target map[string]string `json:"target"`
 		Text   string            `json:"text"`
+		Draft  string            `json:"draft"`
 	} `json:"actions"`
 }
 
@@ -142,6 +143,18 @@ func TestSuggestActions_TargetsWithoutIds(t *testing.T) {
 	}
 }
 
+func TestSuggestActions_SessionNavigateAcceptsDraft(t *testing.T) {
+	c := decodeCard(t, runSuggest(t, map[string]any{"actions": []any{
+		act("Open session", "navigate", map[string]any{
+			"target": map[string]any{"kind": "session", "ticket_id": ownTicketID},
+			"draft":  strings.Repeat("ñ", 4000),
+		}),
+	}}))
+	if len(c.Actions) != 1 || c.Actions[0].Draft != strings.Repeat("ñ", 4000) {
+		t.Fatalf("action = %+v", c.Actions)
+	}
+}
+
 // Every rejection returns a correctable message (not a card, not a run error).
 func TestSuggestActions_Rejects(t *testing.T) {
 	nav := func(target map[string]any) []any {
@@ -179,6 +192,9 @@ func TestSuggestActions_Rejects(t *testing.T) {
 		{"empty draft", []any{act("Ask", "draft_message", nil)}, "requires text"},
 		{"long draft", []any{act("Ask", "draft_message", map[string]any{"text": strings.Repeat("y", 501)})}, "longer than 500"},
 		{"draft with target", []any{act("Ask", "draft_message", map[string]any{"text": "hi", "target": map[string]any{"kind": "mcp_servers"}})}, "not a target"},
+		{"draft on project", []any{act("Go", "navigate", map[string]any{"target": map[string]any{"kind": "project", "project_id": ownProjectID}, "draft": "hello"})}, "only valid when navigating to a session"},
+		{"long session draft", []any{act("Go", "navigate", map[string]any{"target": map[string]any{"kind": "session", "ticket_id": ownTicketID}, "draft": strings.Repeat("y", 4001)})}, "longer than 4000"},
+		{"draft_message with draft", []any{act("Ask", "draft_message", map[string]any{"text": "hi", "draft": "hello"})}, "not a session draft"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

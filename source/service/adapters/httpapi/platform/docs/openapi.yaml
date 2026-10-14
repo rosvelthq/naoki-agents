@@ -7478,7 +7478,7 @@ components:
 
     Ticket:
       type: object
-      required: [id, name, description, status, subStatus, priority, createdAt, updatedAt]
+      required: [id, name, description, status, subStatus, priority, origin, createdAt, updatedAt]
       properties:
         id:
           type: string
@@ -7549,6 +7549,25 @@ components:
           type: string
           enum: [run, build_start]
           description: Active environment run_mode for boot (default run).
+        origin:
+          description: Assistant thread row that created this ticket, or null when it was created elsewhere or its trace could not be written.
+          oneOf:
+            - $ref: "#/components/schemas/AssistantCreatedOrigin"
+            - type: "null"
+
+    AssistantCreatedOrigin:
+      type: object
+      required: [threadId, position]
+      additionalProperties: false
+      properties:
+        threadId:
+          type: string
+          format: uuid
+        position:
+          type: integer
+          format: int64
+          minimum: 1
+          description: Position of the spawned event in the assistant thread.
 
     CreateTicketRequest:
       type: object
@@ -7952,7 +7971,7 @@ components:
     # ── Interactive Sessions ──────────────────────────────────────
     InteractiveSession:
       type: object
-      required: [id, name, status, kind]
+      required: [id, name, status, kind, origin]
       properties:
         id:
           type: string
@@ -7982,6 +8001,11 @@ components:
           oneOf:
             - $ref: "#/components/schemas/SessionForkedFrom"
             - type: "null"
+        origin:
+          description: Assistant thread row that created this session, or null when it was created elsewhere or its trace could not be written.
+          oneOf:
+            - $ref: "#/components/schemas/AssistantCreatedOrigin"
+            - type: "null"
         createdAt:
           type: string
           format: date-time
@@ -8002,6 +8026,24 @@ components:
         turnId:
           type: string
           format: uuid
+
+    SpawnedEventView:
+      type: object
+      description: Human-visible conversation event written in an assistant thread when it creates a session or ticket. Returned as a v2 thread message's view with type event.
+      required: [kind, ticketId, ticketKind, name]
+      additionalProperties: false
+      properties:
+        kind:
+          type: string
+          enum: [spawned]
+        ticketId:
+          type: string
+          format: uuid
+        ticketKind:
+          type: string
+          enum: [session, ticket]
+        name:
+          type: string
 
     ListInteractiveSessionsResponse:
       type: object

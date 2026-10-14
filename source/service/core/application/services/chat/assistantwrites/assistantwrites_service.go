@@ -13,8 +13,11 @@ var _ interfaces.AssistantWritesService = (*service)(nil)
 // NewService builds the write-tools service. Required use cases must be set;
 // optional integrations (InitializeRepo) may be nil.
 func NewService(deps Deps) interfaces.AssistantWritesService {
-	if deps.CreateTicket == nil || deps.UpdateTicket == nil || deps.DeleteTicket == nil {
+	if deps.CreateTicket == nil || deps.CreateSession == nil || deps.UpdateTicket == nil || deps.DeleteTicket == nil {
 		panic("assistant writes: ticket use cases are required")
+	}
+	if deps.Permissions == nil || deps.Conversations == nil || deps.OrganizationID == "" {
+		panic("assistant writes: traceability dependencies are required")
 	}
 	if deps.Trackers == nil {
 		panic("assistant writes: ticket tracker repository is required")

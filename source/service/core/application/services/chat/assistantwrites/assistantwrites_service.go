@@ -16,7 +16,9 @@ func NewService(deps Deps) interfaces.AssistantWritesService {
 	if deps.CreateTicket == nil || deps.CreateSession == nil || deps.UpdateTicket == nil || deps.DeleteTicket == nil {
 		panic("assistant writes: ticket use cases are required")
 	}
-	if deps.Permissions == nil || deps.Conversations == nil || deps.OrganizationID == "" {
+	// OrganizationID may be empty: the boot smoke resolves without an org, and
+	// recordSpawn falls back to the request's organization.
+	if deps.Permissions == nil || deps.Conversations == nil {
 		panic("assistant writes: traceability dependencies are required")
 	}
 	if deps.Trackers == nil {

@@ -10,6 +10,7 @@ import (
 	"naokiagents/service/core/application/interfaces"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	"naokiagents/service/core/application/services/chat/assistantwrites"
+	"naokiagents/service/core/application/services/currentorganization"
 	ticketmove "naokiagents/service/core/application/services/ticketmove"
 	createagent "naokiagents/service/core/application/usecases/organizations/resources/agents/create"
 	deleteagent "naokiagents/service/core/application/usecases/organizations/resources/agents/delete"
@@ -1311,4 +1312,27 @@ func TestSessionTools_PanicsWithoutAccount(t *testing.T) {
 		}
 	}()
 	svc.SessionTools("", sessionScope())
+}
+
+// The boot smoke resolves the service without an organization, so the
+// constructor must accept an empty one and take it from the request instead.
+func TestCreateTicket_SpawnUsesRequestOrganizationWhenDepsHaveNone(t *testing.T) {
+	deps, tc, _ := newDeps()
+	tc.resp = createticket.Response{ID: "0190a000-0000-7000-8000-000000000021", Name: "My ticket", Status: "TO_DO"}
+	spawns := &fakeSpawnAppender{}
+	deps.Conversations = spawns
+	deps.OrganizationID = ""
+	svc := assistantwrites.NewService(deps)
+
+	ctx := currentorganization.WithContextOrganizationID(context.Background(), "0190a000-0000-7000-8000-000000000099")
+	for _, tool := range svc.HelpTools("acc-1", "0190a000-0000-7000-8000-000000000022") {
+		if tool.Schema().Name == "naoki_create_ticket" {
+			if _, err := tool.Execute(ctx, call(map[string]any{"project_id": "pj-1", "name": "My ticket"})); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if spawns.last.OrganizationID != "0190a000-0000-7000-8000-000000000099" {
+		t.Fatalf("spawn organization = %q", spawns.last.OrganizationID)
+	}
 }

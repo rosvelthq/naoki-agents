@@ -8,6 +8,7 @@ import (
 
 	"naokiagents/service/core/application/library/tools/namespaces/naoki/naokihost"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
+	"naokiagents/service/core/application/services/currentorganization"
 	domainlog "naokiagents/service/core/domain/log"
 	"naokiagents/service/core/ports/output"
 	"naokiagents/services/conversations"
@@ -56,8 +57,12 @@ func (b toolBinding) recordSpawn(ctx context.Context, ticketID, kind, name strin
 	if b.threadID == "" || b.scope != nil {
 		return
 	}
+	orgID := b.svc.deps.OrganizationID
+	if orgID == "" {
+		orgID = currentorganization.IDFromContext(ctx)
+	}
 	_, err := b.svc.deps.Conversations.AppendSpawned(ctx, conversations.AppendSpawned{
-		OrganizationID: b.svc.deps.OrganizationID,
+		OrganizationID: orgID,
 		ThreadID:       b.threadID,
 		TicketID:       ticketID,
 		TicketKind:     kind,

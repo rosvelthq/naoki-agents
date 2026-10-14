@@ -38,7 +38,13 @@ func (h *Handler) GetSession(w http.ResponseWriter, r *http.Request) {
 		ChatThreadID:   resp.ChatThreadID,
 		TurnCount:      resp.TurnCount,
 		SendInProgress: resp.SendInProgress,
-		CreatedAt:      resp.CreatedAt,
-		UpdatedAt:      resp.UpdatedAt,
+		ForkedFrom: func() *SessionForkedFromDTO {
+			if resp.ForkedFrom == nil {
+				return nil
+			}
+			return forkedFromDTO(resp.ForkedFrom.TicketID, resp.ForkedFrom.Name, resp.ForkedFrom.TurnID)
+		}(),
+		CreatedAt: resp.CreatedAt,
+		UpdatedAt: resp.UpdatedAt,
 	})
 }

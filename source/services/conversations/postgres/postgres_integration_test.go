@@ -83,6 +83,24 @@ func dbUUID(t *testing.T, db *sql.DB) string {
 	return id
 }
 
+func integrationTickets(t *testing.T, db *sql.DB, org string) (string, string) {
+	t.Helper()
+	ctx := context.Background()
+	var project, tracker, origin, target string
+	if err := db.QueryRowContext(ctx, `INSERT INTO prj_projects (organization_id,name) VALUES ($1,'fork-'||uuidv7()::text) RETURNING id`, org).Scan(&project); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRowContext(ctx, `INSERT INTO tkt_trackers (organization_id,project_id,name,alias,integration) VALUES ($1,$2,'fork','fork-'||uuidv7()::text,'INTERNAL') RETURNING id`, org, project).Scan(&tracker); err != nil {
+		t.Fatal(err)
+	}
+	for _, out := range []*string{&origin, &target} {
+		if err := db.QueryRowContext(ctx, `INSERT INTO tkt_tickets (organization_id,ticket_tracker_id,name,kind,status) VALUES ($1,$2,'fork','INTERACTIVE','IN_PROGRESS') RETURNING id`, org, tracker).Scan(out); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return origin, target
+}
+
 func TestIntegrationAppendSerializesPositions(t *testing.T) {
 	svc, _, org, account, _ := integrationService(t)
 	th := newThread(t, svc, org, account)
@@ -765,6 +783,39 @@ func TestIntegrationForkRecordsTheForkOnTheParent(t *testing.T) {
 	}
 	if n := len(forkedEvents()); n != 2 {
 		t.Fatalf("a refused fork must leave no trace, parent has %d forked events", n)
+	}
+}
+
+func TestIntegrationForkTicketAttachmentDefaultAndOverride(t *testing.T) {
+	svc, db, org, account, _ := integrationService(t)
+	originTicket, targetTicket := integrationTickets(t, db, org)
+	ctx := context.Background()
+	parent, err := svc.CreateThread(ctx, CreateThread{
+		OrganizationID: org, Type: ThreadChat, CreatedBy: &account, TicketID: &originTicket,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Append(ctx, Append{OrganizationID: org, ThreadID: parent.ID, Messages: []NewMessage{userMessage(t, account)}}); err != nil {
+		t.Fatal(err)
+	}
+
+	inherited, err := svc.ForkThread(ctx, ForkThread{OrganizationID: org, ThreadID: parent.ID, AtPosition: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if inherited.TicketID == nil || *inherited.TicketID != originTicket {
+		t.Fatalf("default ticket = %v, want %s", inherited.TicketID, originTicket)
+	}
+
+	overridden, err := svc.ForkThread(ctx, ForkThread{
+		OrganizationID: org, ThreadID: parent.ID, AtPosition: 1, TargetTicketID: &targetTicket,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if overridden.TicketID == nil || *overridden.TicketID != targetTicket {
+		t.Fatalf("override ticket = %v, want %s", overridden.TicketID, targetTicket)
 	}
 }
 

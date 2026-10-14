@@ -6,6 +6,7 @@ import (
 	"time"
 
 	sessionlib "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/library"
+	sessionresource "naokiagents/service/core/application/usecases/tickets/resources/sessions/library"
 	"naokiagents/service/core/domain/ticket"
 )
 
@@ -39,6 +40,10 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if err != nil {
 		return Response{}, fmt.Errorf("list session members: %w", err)
 	}
+	forkedFrom, err := sessionresource.LookupFork(ctx, u.tickets, t.ID)
+	if err != nil {
+		return Response{}, err
+	}
 
 	sendInProgress := state.CurrentSendID != nil && *state.CurrentSendID != ""
 	if sendInProgress && state.CurrentSendStartedAt != nil && time.Since(*state.CurrentSendStartedAt) > sendLeaseTTL {
@@ -57,6 +62,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		TurnCount:         state.TurnCount,
 		SendInProgress:    sendInProgress,
 		AssignedMemberIDs: memberIDs,
+		ForkedFrom:        forkedFrom,
 		CreatedAt:         t.CreatedAt,
 		UpdatedAt:         t.UpdatedAt,
 	}, nil

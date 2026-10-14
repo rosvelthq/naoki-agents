@@ -74,6 +74,27 @@ func TestRegisterV2Routes_RestoreIsMounted(t *testing.T) {
 	}
 }
 
+func TestRegisterV2Routes_ForkSessionIsMounted(t *testing.T) {
+	app := newTestApp(t)
+	_ = di.AddScoped(app.Builder(), func(di.Resolver) (output.PermissionEnforcer, error) {
+		return &testutil.MockPermissionEnforcer{}, nil
+	})
+	authProvider := &fakeAuthProvider{acct: &auth.Account{ID: "acc-1", Email: "test@example.com"}}
+	threads := platform.NewThreadsV2Handler(missingThreadConversations{&testutil.MockConversationHistory{}}, nil, nil)
+	mux := http.NewServeMux()
+	platform.RegisterV2Routes(mux, app.Container(), fakeOrgRepo{}, threads, middleware.Auth(authProvider))
+
+	req := httptest.NewRequest(http.MethodPost, "/v2/threads/0190a000-0000-7000-8000-000000000001/fork-session", strings.NewReader(`{"turnId":"0190a000-0000-7000-8000-0000000000b1"}`))
+	req.Header.Set("Authorization", "Bearer good-token")
+	req.Header.Set("X-Organization-Id", testOrgID)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusNotFound || strings.TrimSpace(rec.Body.String()) != `{"error":"thread not found"}` {
+		t.Fatalf("status = %d, body = %s; fork-session route did not reach the thread handler", rec.Code, rec.Body)
+	}
+}
+
 func TestRegisterRoutes_supabaseOAuthStartReachesOrganizationMiddleware(t *testing.T) {
 	t.Parallel()
 	app := newTestApp(t)

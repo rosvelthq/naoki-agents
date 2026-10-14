@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"naokiagents/service/core/application/interfaces"
+	sessionlib "naokiagents/service/core/application/usecases/tickets/resources/sessions/library"
 )
 
 type Response struct {
@@ -18,6 +19,7 @@ type Response struct {
 	TurnCount         int
 	SendInProgress    bool
 	AssignedMemberIDs []string
+	ForkedFrom        *sessionlib.ForkInfo
 	CreatedAt         time.Time
 	UpdatedAt         time.Time
 }

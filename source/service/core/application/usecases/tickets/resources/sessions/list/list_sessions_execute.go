@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	sessionlib "naokiagents/service/core/application/usecases/tickets/resources/sessions/library"
 	"naokiagents/service/core/domain/ticket"
 )
 
@@ -48,6 +49,10 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		if state != nil {
 			turnCount = state.TurnCount
 		}
+		forkedFrom, err := sessionlib.LookupFork(ctx, u.tickets, t.ID)
+		if err != nil {
+			return Response{}, err
+		}
 
 		visible = append(visible, SessionSummary{
 			ID:                t.ID,
@@ -56,6 +61,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 			Substatus:         t.Substatus,
 			TurnCount:         turnCount,
 			AssignedMemberIDs: memberIDs,
+			ForkedFrom:        forkedFrom,
 			UpdatedAt:         t.UpdatedAt,
 		})
 	}

@@ -163,6 +163,9 @@ type ForkThread struct {
 	// keeps: a published position of its history, or 0 for none of it.
 	AtPosition int64
 	CreatedBy  *string
+	// TargetTicketID attaches the child to this ticket. Nil preserves the
+	// parent's ticket attachment, which is the restore/rewind behavior.
+	TargetTicketID *string
 }
 
 // NewMessage is a row to append. ID is optional but recommended: callers

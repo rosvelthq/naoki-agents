@@ -4750,6 +4750,53 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /v2/threads/{threadId}/fork-session:
+    post:
+      operationId: forkSessionFromThreadVersion
+      summary: Create a new session from a finished turn
+      description: |
+        Creates a new interactive session whose chat inherits the named
+        finished turn by thread lineage. When the turn carries a code
+        checkpoint, the new execution branch is created at that commit in
+        every linked repository that contains it.
+      tags: [Interactive Sessions]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/ThreadId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ForkSessionRequest"
+      responses:
+        "201":
+          description: Forked session created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ForkSessionResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: Thread or finished turn not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: The origin session has a running turn or queued message.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
   /v2/threads/{threadId}/version-marks:
     get:
       operationId: listSessionThreadVersionMarks
@@ -7930,12 +7977,31 @@ components:
         sendInProgress:
           type: boolean
           description: True when a send lease is held (agent turn running, including after SSE disconnect).
+        forkedFrom:
+          description: Origin session and selected version, or null for a root session.
+          oneOf:
+            - $ref: "#/components/schemas/SessionForkedFrom"
+            - type: "null"
         createdAt:
           type: string
           format: date-time
         updatedAt:
           type: string
           format: date-time
+
+    SessionForkedFrom:
+      type: object
+      required: [ticketId, name, turnId]
+      additionalProperties: false
+      properties:
+        ticketId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        turnId:
+          type: string
+          format: uuid
 
     ListInteractiveSessionsResponse:
       type: object
@@ -8058,6 +8124,38 @@ components:
         turnId:
           type: string
           format: uuid
+
+    ForkSessionRequest:
+      type: object
+      required: [turnId]
+      additionalProperties: false
+      properties:
+        turnId:
+          type: string
+          format: uuid
+
+    ForkSessionResponse:
+      type: object
+      required: [ticketId, chatThreadId, name, branch, headSha]
+      additionalProperties: false
+      properties:
+        ticketId:
+          type: string
+          format: uuid
+        chatThreadId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        branch:
+          type: string
+          pattern: "^naoki/exec/.+/1$"
+        headSha:
+          description: Selected turn commit when at least one repository accepted it; otherwise null.
+          oneOf:
+            - type: string
+              pattern: "^[0-9a-f]{40}$"
+            - type: "null"
 
     SetVersionMarkRequest:
       type: object

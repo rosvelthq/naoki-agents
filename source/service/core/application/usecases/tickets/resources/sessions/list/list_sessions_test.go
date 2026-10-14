@@ -39,6 +39,12 @@ func TestExecute_ListInteractiveSessions(t *testing.T) {
 		},
 	}
 	tickets := &testutil.MockTicketRepository{
+		GetByIDFn: func(_ context.Context, id string) (*ticket.Ticket, error) {
+			if id == "origin-1" {
+				return &ticket.Ticket{ID: id, Name: "Origin"}, nil
+			}
+			return nil, nil
+		},
 		ListByProjectAndKindFn: func(_ context.Context, _ string, kind ticket.Kind, _, _ int) ([]ticket.Ticket, int, error) {
 			if kind != ticket.KindInteractive {
 				t.Fatalf("kind = %q, want INTERACTIVE", kind)
@@ -59,6 +65,12 @@ func TestExecute_ListInteractiveSessions(t *testing.T) {
 					Substatus: "IN_PROGRESS",
 				},
 			}, 2, nil
+		},
+		ListRelationsFn: func(_ context.Context, id string, _, _ int) ([]ticket.Relation, int, error) {
+			if id == "session-1" {
+				return []ticket.Relation{{FromTicketID: id, ToTicketID: "origin-1", Type: ticket.RelationForkedFrom, TurnID: "turn-1"}}, 1, nil
+			}
+			return nil, 0, nil
 		},
 	}
 	members := &testutil.MockTicketMemberRepository{
@@ -91,5 +103,8 @@ func TestExecute_ListInteractiveSessions(t *testing.T) {
 	}
 	if resp.Items[0].TurnCount != 3 {
 		t.Errorf("TurnCount = %d, want 3", resp.Items[0].TurnCount)
+	}
+	if got := resp.Items[0].ForkedFrom; got == nil || got.TicketID != "origin-1" || got.Name != "Origin" || got.TurnID != "turn-1" {
+		t.Errorf("ForkedFrom = %+v", got)
 	}
 }

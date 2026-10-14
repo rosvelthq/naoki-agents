@@ -53,6 +53,9 @@ func (c ForkThread) Validate() error {
 	if c.AtPosition < 0 {
 		return invalid("AtPosition", "must be a published position or 0")
 	}
+	if c.TargetTicketID != nil && *c.TargetTicketID == "" {
+		return invalid("TargetTicketID", "must not be empty when set")
+	}
 	return nil
 }
 

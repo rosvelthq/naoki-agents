@@ -249,12 +249,22 @@ func (u *UseCase) findTurn(ctx context.Context, org, chat, turnID string) (targe
 // current lineage. Version marks use the same validation as restore, without
 // forking or changing the session state.
 func (u *UseCase) ValidateFinishedTurn(ctx context.Context, org, chat, turnID string) error {
+	_, err := u.ResolveFinishedTurn(ctx, org, chat, turnID)
+	return err
+}
+
+// ResolveFinishedTurn validates a turn in the thread's lineage and returns
+// the cut immediately after its turn_ended row and that row's code checkpoint.
+func (u *UseCase) ResolveFinishedTurn(ctx context.Context, org, chat, turnID string) (interfaces.SessionFinishedTurn, error) {
 	turn, err := u.findTurn(ctx, org, chat, turnID)
 	if err != nil {
-		return err
+		return interfaces.SessionFinishedTurn{}, err
 	}
-	_, err = u.finishedTurn(ctx, org, chat, turnID, turn.position)
-	return err
+	cut, err := u.finishedTurn(ctx, org, chat, turnID, turn.position)
+	if err != nil {
+		return interfaces.SessionFinishedTurn{}, err
+	}
+	return interfaces.SessionFinishedTurn{Position: cut.position, HeadSHA: cut.sha}, nil
 }
 
 // finishedTurn finds the requested turn's turn_ended in the current lineage.

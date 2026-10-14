@@ -22,17 +22,31 @@ type transitionRequest struct {
 
 // SessionDTO is the HTTP shape for InteractiveSession (OpenAPI).
 type SessionDTO struct {
-	ID             string    `json:"id"`
-	Name           string    `json:"name"`
-	Description    string    `json:"description"`
-	Status         string    `json:"status"`
-	Substatus      string    `json:"subStatus"`
-	Kind           string    `json:"kind"`
-	ChatThreadID   string    `json:"chatThreadId,omitempty"`
-	TurnCount      int       `json:"turnCount,omitempty"`
-	SendInProgress bool      `json:"sendInProgress,omitempty"`
-	CreatedAt      time.Time `json:"createdAt,omitempty"`
-	UpdatedAt      time.Time `json:"updatedAt,omitempty"`
+	ID             string                `json:"id"`
+	Name           string                `json:"name"`
+	Description    string                `json:"description"`
+	Status         string                `json:"status"`
+	Substatus      string                `json:"subStatus"`
+	Kind           string                `json:"kind"`
+	ChatThreadID   string                `json:"chatThreadId,omitempty"`
+	TurnCount      int                   `json:"turnCount,omitempty"`
+	SendInProgress bool                  `json:"sendInProgress,omitempty"`
+	ForkedFrom     *SessionForkedFromDTO `json:"forkedFrom"`
+	CreatedAt      time.Time             `json:"createdAt,omitempty"`
+	UpdatedAt      time.Time             `json:"updatedAt,omitempty"`
+}
+
+type SessionForkedFromDTO struct {
+	TicketID string `json:"ticketId"`
+	Name     string `json:"name"`
+	TurnID   string `json:"turnId"`
+}
+
+func forkedFromDTO(ticketID, name, turnID string) *SessionForkedFromDTO {
+	if ticketID == "" {
+		return nil
+	}
+	return &SessionForkedFromDTO{TicketID: ticketID, Name: name, TurnID: turnID}
 }
 
 type MessageDTO struct {

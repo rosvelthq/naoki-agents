@@ -35,14 +35,19 @@ func (h *Handler) ListSessions(w http.ResponseWriter, r *http.Request) {
 	}
 	items := make([]SessionDTO, 0, len(resp.Items))
 	for _, it := range resp.Items {
+		var forkedFrom *SessionForkedFromDTO
+		if it.ForkedFrom != nil {
+			forkedFrom = forkedFromDTO(it.ForkedFrom.TicketID, it.ForkedFrom.Name, it.ForkedFrom.TurnID)
+		}
 		items = append(items, SessionDTO{
-			ID:        it.ID,
-			Name:      it.Name,
-			Status:    it.Status,
-			Substatus: it.Substatus,
-			Kind:      "INTERACTIVE",
-			TurnCount: it.TurnCount,
-			UpdatedAt: it.UpdatedAt,
+			ID:         it.ID,
+			Name:       it.Name,
+			Status:     it.Status,
+			Substatus:  it.Substatus,
+			Kind:       "INTERACTIVE",
+			TurnCount:  it.TurnCount,
+			ForkedFrom: forkedFrom,
+			UpdatedAt:  it.UpdatedAt,
 		})
 	}
 	httputil.WriteJSON(w, http.StatusOK, map[string]any{"items": items, "total": resp.Total})

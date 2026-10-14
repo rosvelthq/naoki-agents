@@ -25,6 +25,9 @@ func (p *Postgres) Fork(ctx context.Context, c conversations.ForkThread) (conver
 	if err := tx.QueryRowContext(ctx, `SELECT t.type,tt.ticket_id FROM thr_threads t LEFT JOIN thr_ticket_threads tt ON tt.organization_id=t.organization_id AND tt.thread_id=t.id WHERE t.organization_id=$1 AND t.id=$2 FOR UPDATE OF t`, c.OrganizationID, c.ThreadID).Scan(&typ, &ticket); err != nil {
 		return conversations.Thread{}, store.MapNoRows("lock fork parent", err)
 	}
+	if c.TargetTicketID != nil {
+		ticket = sql.NullString{String: *c.TargetTicketID, Valid: true}
+	}
 	// 0 keeps none of the parent's rows, so there is no position to check.
 	if c.AtPosition > 0 {
 		var exists bool

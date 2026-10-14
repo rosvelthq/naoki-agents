@@ -15,6 +15,7 @@ import (
 	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
 	"naokiagents/service/adapters/httpapi/platform/internal/testorgscope"
 	getconversation "naokiagents/service/core/application/usecases/chat/resources/conversations/get"
+	forksession "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/fork"
 	rewindsession "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/rewind"
 	versionmarks "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/versionmarks"
 	"naokiagents/service/core/domain/auth"
@@ -250,6 +251,7 @@ func (f *fakeAccounts) GetEmailsByAccountIDs(_ context.Context, ids []string) (m
 type env struct {
 	// rewind, when set, is the session rewind use case the scope serves.
 	rewind       *rewindsession.UseCase
+	forkSession  *forksession.UseCase
 	versionMarks *versionmarks.UseCase
 	accounts     *fakeAccounts
 	attachments  interfaces.MessageAttachmentsService
@@ -299,6 +301,9 @@ func (e *env) requestWith(method, target, body string) *http.Request {
 	})
 	if e.rewind != nil {
 		_ = di.AddScoped(b, func(di.Resolver) (*rewindsession.UseCase, error) { return e.rewind, nil })
+	}
+	if e.forkSession != nil {
+		_ = di.AddScoped(b, func(di.Resolver) (*forksession.UseCase, error) { return e.forkSession, nil })
 	}
 	if e.versionMarks != nil {
 		_ = di.AddScoped(b, func(di.Resolver) (*versionmarks.UseCase, error) { return e.versionMarks, nil })

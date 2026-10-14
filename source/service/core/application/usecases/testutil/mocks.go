@@ -370,6 +370,9 @@ func (m *MockTicketRepository) RemoveRelation(ctx context.Context, id string) er
 	return m.RemoveRelationFn(ctx, id)
 }
 func (m *MockTicketRepository) ListRelations(ctx context.Context, ticketID string, offset, limit int) ([]ticket.Relation, int, error) {
+	if m.ListRelationsFn == nil {
+		return nil, 0, nil
+	}
 	return m.ListRelationsFn(ctx, ticketID, offset, limit)
 }
 func (m *MockTicketRepository) ListChildren(ctx context.Context, parentID string) ([]ticket.Relation, error) {

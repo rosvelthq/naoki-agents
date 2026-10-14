@@ -161,3 +161,39 @@ func TestExecute_HappyPath(t *testing.T) {
 		t.Fatalf("unexpected response: %+v", resp)
 	}
 }
+
+func TestExecute_ExposesForkOrigin(t *testing.T) {
+	chatID := "chat-1"
+	tickets := &testutil.MockTicketRepository{
+		GetByIDFn: func(_ context.Context, id string) (*ticket.Ticket, error) {
+			switch id {
+			case "session-1":
+				return &ticket.Ticket{ID: id, Kind: ticket.KindInteractive, Status: ticket.StatusInProgress, TicketTrackerID: "tracker-1"}, nil
+			case "origin-1":
+				return &ticket.Ticket{ID: id, Name: "Origin"}, nil
+			default:
+				return nil, nil
+			}
+		},
+		ListRelationsFn: func(context.Context, string, int, int) ([]ticket.Relation, int, error) {
+			return []ticket.Relation{{FromTicketID: "session-1", ToTicketID: "origin-1", Type: ticket.RelationForkedFrom, TurnID: "turn-1"}}, 1, nil
+		},
+	}
+	uc := getsession.NewUseCase(
+		&testutil.MockTicketTrackerRepository{GetByIDFn: func(context.Context, string) (*tickettracker.TicketTracker, error) {
+			return &tickettracker.TicketTracker{ID: "tracker-1", ProjectID: "project-1"}, nil
+		}},
+		tickets,
+		&testutil.MockTicketMemberRepository{},
+		&testutil.MockSessionStateRepository{GetByTicketIDFn: func(context.Context, string) (*ticket.SessionState, error) {
+			return &ticket.SessionState{ChatThreadID: &chatID}, nil
+		}},
+	)
+	resp, err := uc.Execute(context.Background(), getsession.Command{AccountID: "acct-1", TicketID: "session-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.ForkedFrom == nil || resp.ForkedFrom.TicketID != "origin-1" || resp.ForkedFrom.Name != "Origin" || resp.ForkedFrom.TurnID != "turn-1" {
+		t.Fatalf("forked from = %+v", resp.ForkedFrom)
+	}
+}

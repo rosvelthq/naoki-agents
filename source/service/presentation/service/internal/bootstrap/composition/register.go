@@ -138,6 +138,7 @@ import (
 	setvaluetarget "naokiagents/service/core/application/usecases/tickets/capabilities/runtimevars/setvaluetarget"
 	answersessionmessage "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/answer"
 	enqueuesession "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/enqueue"
+	forksession "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/fork"
 	interruptsession "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/interrupt"
 	pressuresession "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/pressure"
 	rewindsession "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/rewind"
@@ -1728,6 +1729,25 @@ func registerSessionUseCases(app *App, deps RegisterDeps) {
 			deps.Conversations,
 			di.MustGet[interfaces.SessionCodeRestoreService](r),
 			rewindsession.Options{LeaseTimeout: lease, MaxMessages: deps.Sessions.MaxHistoryMessages},
+		), nil
+	})
+	AddScoped(app, func(r di.Resolver) (*forksession.UseCase, error) {
+		_, lease, err := config.LiveSessionsBudgets()
+		if err != nil {
+			return nil, err
+		}
+		return forksession.NewUseCase(
+			di.MustGet[output.TicketTrackerRepository](r),
+			di.MustGet[output.TicketRepository](r),
+			di.MustGet[output.TicketMemberRepository](r),
+			di.MustGet[output.SessionStateRepository](r),
+			deps.Conversations,
+			di.MustGet[*rewindsession.UseCase](r),
+			di.MustGet[output.VCSRepositoryLinkRepository](r),
+			deps.Platform.VCSInstallation,
+			deps.VCSRegistry,
+			deps.Broadcast,
+			forksession.Options{LeaseTimeout: lease},
 		), nil
 	})
 	AddScoped(app, func(r di.Resolver) (*versionmarks.UseCase, error) {

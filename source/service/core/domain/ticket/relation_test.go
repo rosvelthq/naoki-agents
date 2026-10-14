@@ -117,3 +117,12 @@ func TestNewRelations(t *testing.T) {
 		}
 	})
 }
+
+func TestNewRelationsForkedFrom(t *testing.T) {
+	const thisTicket = "ticket-1"
+	rel := ticket.Relation{ID: "fork-1", FromTicketID: thisTicket, ToTicketID: "origin-1", Type: ticket.RelationForkedFrom, TurnID: "turn-1"}
+	got := ticket.NewRelations(thisTicket, []ticket.Relation{rel})
+	if got.ForkedFrom == nil || *got.ForkedFrom != rel {
+		t.Fatalf("forked from = %+v", got.ForkedFrom)
+	}
+}

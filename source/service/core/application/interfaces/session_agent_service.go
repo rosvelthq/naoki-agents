@@ -27,6 +27,9 @@ type SessionAgentTurnRequest struct {
 	// MemoryUse carries prompt-body and successful memory_read deliveries to
 	// the turn boundary, where they are persisted in one batch.
 	MemoryUse MemoryUseCollector
+	// TurnID is the thread turn this run belongs to; the session state it
+	// produces names it, since that state can land while the next turn runs.
+	TurnID string
 }
 
 // MessageAppendMeta carries encode enrichment from the agent tool registry

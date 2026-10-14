@@ -160,7 +160,7 @@ func reply(t *testing.T, v any) string {
 
 func turn() interfaces.SessionStateTurn {
 	return interfaces.SessionStateTurn{
-		OrganizationID: "org-1", TicketID: "tk-1", ThreadID: "th-1", Model: "turn/model",
+		OrganizationID: "org-1", TicketID: "tk-1", ThreadID: "th-1", TurnID: "turn-6", Model: "turn/model",
 		StopReason:   "DONE",
 		UserMessage:  "Fix the login redirect",
 		FinalMessage: "Fixed the redirect in auth.ts.",
@@ -300,6 +300,9 @@ func TestKeepStoresStateAndUpdatesAnAutomaticTicket(t *testing.T) {
 	}
 	if id := h.appended[0].Messages[0].TurnID; id == nil || *id != "turn-7" {
 		t.Errorf("state row turn = %v, want the thread's open turn", id)
+	}
+	if stored[0].TurnID != "turn-6" {
+		t.Errorf("state names turn %q, want the turn it summarizes (turn-6), not the open one", stored[0].TurnID)
 	}
 	if tickets.tk.Name != "Fix login redirect" || tickets.tk.Description != "The login now returns to the page you came from." {
 		t.Fatalf("ticket = %q / %q: name and description were the keeper's, so they follow it", tickets.tk.Name, tickets.tk.Description)

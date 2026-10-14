@@ -78,6 +78,9 @@ func (s *service) latest(ctx context.Context, orgID, threadID string) (*conversa
 }
 
 func (s *service) store(ctx context.Context, turn interfaces.SessionStateTurn, state conversations.StateView) error {
+	// The row may join the next turn (below); the state still names the turn
+	// it summarizes, so versions and the transcript attach it to the right one.
+	state.TurnID = turn.TurnID
 	payload, err := conversations.NewPayload(conversations.EventView{Kind: conversations.EventState, State: &state}, nil)
 	if err != nil {
 		return err

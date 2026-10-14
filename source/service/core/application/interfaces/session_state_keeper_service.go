@@ -17,7 +17,9 @@ type SessionStateTurn struct {
 	OrganizationID string
 	TicketID       string
 	// ThreadID is the session's CHAT thread: where the state event is stored.
-	ThreadID  string
+	ThreadID string
+	// TurnID is the turn this state summarizes.
+	TurnID    string
 	AccountID string
 	// Model is the turn's model, the fallback when the keeper has none of its
 	// own configured.

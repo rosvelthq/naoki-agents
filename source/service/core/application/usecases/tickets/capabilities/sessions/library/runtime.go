@@ -638,6 +638,7 @@ func (r Runtime) runOneAgentTurn(
 	}()
 
 	result, err := r.SessionAgent.RunTurn(ctx, interfaces.SessionAgentTurnRequest{
+		TurnID:    marker.ID,
 		AccountID: in.AccountID,
 		Ticket:    prepared.Ticket,
 		ProjectID: prepared.ProjectID,

@@ -248,6 +248,9 @@ type StateView struct {
 	Pending     []string `json:"pending,omitempty"`
 	Decisions   []string `json:"decisions,omitempty"`
 	TriedFailed []string `json:"triedFailed,omitempty"`
+	// TurnID is the turn this state summarizes. The row itself carries the
+	// thread's open turn, which can already be the next one.
+	TurnID string `json:"turnId,omitempty"`
 }
 
 // NewPayload builds a Payload from a typed view and an optional provider part.

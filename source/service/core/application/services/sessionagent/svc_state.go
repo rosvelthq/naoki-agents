@@ -24,6 +24,7 @@ func (s *service) keepState(ctx context.Context, req interfaces.SessionAgentTurn
 		OrganizationID: orgID,
 		TicketID:       req.Ticket.ID,
 		ThreadID:       req.ThreadID,
+		TurnID:         req.TurnID,
 		AccountID:      req.AccountID,
 		Model:          req.Model,
 		StopReason:     stopReason,

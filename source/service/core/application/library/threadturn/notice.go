@@ -16,6 +16,12 @@ import (
 // library may not import the output port.
 const ContextTooLongNotice = "This conversation is too long for the model's context window. Start a new conversation or shorten the history and try again."
 
+// ProviderNotConfiguredNotice is shown when the selected model has neither a
+// platform key nor a usable organization key. Callers match
+// output.ErrLLMProviderNotConfigured themselves: this library cannot import
+// the output port.
+const ProviderNotConfiguredNotice = "The model for this conversation has no key on this workspace. An admin can add one in Settings → LLM keys or choose another default in Settings → Models."
+
 // FailureNotice is what the user reads when a turn fails for a reason they
 // can fix; empty when the failure is ours to fix. Turns that used to end as a
 // bare "failed" left an organization guessing why its own key stopped working.

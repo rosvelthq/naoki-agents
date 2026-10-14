@@ -20,8 +20,11 @@ func (r *repo) GetPolicy(context.Context, string) (llmmodelpolicy.Policy, error)
 
 type credentialRepo struct{ credential *llmcredential.Credential }
 
-func (*credentialRepo) List(context.Context, string) ([]llmcredential.Credential, error) {
-	return nil, nil
+func (r *credentialRepo) List(context.Context, string) ([]llmcredential.Credential, error) {
+	if r.credential == nil {
+		return nil, nil
+	}
+	return []llmcredential.Credential{*r.credential}, nil
 }
 func (*credentialRepo) Get(context.Context, string, string) (*llmcredential.Credential, error) {
 	return nil, nil
@@ -44,12 +47,12 @@ func (r *repo) ReplacePolicy(_ context.Context, _ string, p llmmodelpolicy.Polic
 
 func TestExecute_AcceptsOpaqueCustomModel(t *testing.T) {
 	r := &repo{}
-	credentials := &credentialRepo{credential: &llmcredential.Credential{Models: []string{"org/Model-B"}}}
-	resp, err := update.NewUseCase(r, catalog{}, credentials).Execute(context.Background(), update.Command{OrganizationID: "org-1", Policy: llmmodelpolicy.Policy{Models: []llmmodelpolicy.Model{{ID: "custom/org/Model-B", Enabled: true}}}})
+	credentials := &credentialRepo{credential: &llmcredential.Credential{Provider: llmcredential.ProviderOpenAICompatible, Models: []string{"org/Model-B"}}}
+	resp, err := update.NewUseCase(r, catalog{}, credentials, nil).Execute(context.Background(), update.Command{OrganizationID: "org-1", Policy: llmmodelpolicy.Policy{Models: []llmmodelpolicy.Model{{ID: "custom/org/Model-B", Enabled: true}}}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if r.saved.Models[0].ID != "custom/org/Model-B" || resp.Catalog.Models[2].ID != "custom/org/Model-B" || !resp.Catalog.Models[2].Enabled {
+	if r.saved.Models[0].ID != "custom/org/Model-B" || resp.Catalog.Models[3].ID != "custom/org/Model-B" || !resp.Catalog.Models[3].Enabled {
 		t.Fatalf("saved=%+v catalog=%+v", r.saved, resp.Catalog)
 	}
 }
@@ -57,12 +60,12 @@ func TestExecute_AcceptsOpaqueCustomModel(t *testing.T) {
 type catalog struct{}
 
 func (catalog) ActiveModels(time.Time) []appvars.LLMModel {
-	return []appvars.LLMModel{{Provider: "gemini", Model: "gemini-3.6-flash"}, {Provider: "openai", Model: "gpt-4o"}}
+	return []appvars.LLMModel{{Provider: "gemini", Model: "gemini-3.6-flash"}, {Provider: "openai", Model: "gpt-4o"}, {Provider: "anthropic", Model: "claude-haiku-4-5"}}
 }
 
 func TestExecute_SavesNormalizedCopy(t *testing.T) {
 	r := &repo{}
-	resp, err := update.NewUseCase(r, catalog{}).Execute(context.Background(), update.Command{
+	resp, err := update.NewUseCase(r, catalog{}, nil, providerAvailability{"gemini": true}).Execute(context.Background(), update.Command{
 		OrganizationID: "org-1",
 		Policy: llmmodelpolicy.Policy{
 			Models:   []llmmodelpolicy.Model{{ID: " Gemini/gemini-3.6-flash ", DisplayName: " Fast ", Enabled: true}},
@@ -87,9 +90,49 @@ func TestExecute_RejectsUnknownOrEmpty(t *testing.T) {
 		{Models: []llmmodelpolicy.Model{{ID: "made/up", Enabled: true}}},
 	} {
 		r := &repo{}
-		_, err := update.NewUseCase(r, catalog{}).Execute(context.Background(), update.Command{OrganizationID: "org-1", Policy: p})
+		_, err := update.NewUseCase(r, catalog{}, nil, nil).Execute(context.Background(), update.Command{OrganizationID: "org-1", Policy: p})
 		if !errors.Is(err, llmmodelpolicy.ErrInvalid) || r.saved != nil {
 			t.Fatalf("policy %+v: err = %v, saved = %v", p, err, r.saved)
 		}
+	}
+}
+
+type providerAvailability map[string]bool
+
+func (p providerAvailability) ProviderConfigured(provider string) bool { return p[provider] }
+
+func TestExecute_DefaultRequiresAvailableProvider(t *testing.T) {
+	policy := func(model string) llmmodelpolicy.Policy {
+		return llmmodelpolicy.Policy{
+			Models:   []llmmodelpolicy.Model{{ID: model, Enabled: true}},
+			Defaults: map[llmmodelpolicy.Purpose]string{llmmodelpolicy.PurposeChat: model},
+		}
+	}
+	for _, tc := range []struct {
+		name        string
+		model       string
+		credential  *llmcredential.Credential
+		providers   providerAvailability
+		wantFailure bool
+	}{
+		{name: "unavailable", model: "anthropic/claude-haiku-4-5", wantFailure: true},
+		{name: "platform key", model: "anthropic/claude-haiku-4-5", providers: providerAvailability{"anthropic": true}},
+		{name: "organization key", model: "anthropic/claude-haiku-4-5", credential: &llmcredential.Credential{Provider: llmcredential.ProviderAnthropic, Status: llmcredential.StatusActive}},
+		{name: "declared custom model", model: "custom/org/Model-B", credential: &llmcredential.Credential{Provider: llmcredential.ProviderOpenAICompatible, Status: llmcredential.StatusActive, Models: []string{"org/Model-B"}}},
+		{name: "failing organization key", model: "anthropic/claude-haiku-4-5", credential: &llmcredential.Credential{Provider: llmcredential.ProviderAnthropic, Status: llmcredential.StatusFailing}, wantFailure: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := &repo{}
+			_, err := update.NewUseCase(r, catalog{}, &credentialRepo{credential: tc.credential}, tc.providers).Execute(context.Background(), update.Command{OrganizationID: "org-1", Policy: policy(tc.model)})
+			if tc.wantFailure {
+				if !errors.Is(err, llmmodelpolicy.ErrDefaultModelUnavailable) || err.Error() != tc.model+" has no key on this workspace. Add one in Settings → LLM keys or pick another default." || r.saved != nil {
+					t.Fatalf("err = %v, saved = %v", err, r.saved)
+				}
+				return
+			}
+			if err != nil || r.saved == nil {
+				t.Fatalf("err = %v, saved = %v", err, r.saved)
+			}
+		})
 	}
 }

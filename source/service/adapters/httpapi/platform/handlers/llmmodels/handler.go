@@ -28,6 +28,7 @@ type modelDTO struct {
 	Model          string `json:"model,omitempty"`
 	DisplayName    string `json:"display_name"`
 	Enabled        bool   `json:"enabled"`
+	Available      bool   `json:"available"`
 	SupportsVision bool   `json:"supports_vision,omitempty"`
 }
 
@@ -84,7 +85,7 @@ func (h *Handler) Reset(w http.ResponseWriter, r *http.Request) {
 func toDTO(c llmmodelpolicy.Catalog) catalogDTO {
 	out := catalogDTO{Customized: c.Customized, Models: make([]modelDTO, len(c.Models)), Defaults: map[string]string{}}
 	for i, m := range c.Models {
-		out.Models[i] = modelDTO{ID: m.ID, Provider: m.Provider, Model: m.Model, DisplayName: m.DisplayName, Enabled: m.Enabled, SupportsVision: m.SupportsVision}
+		out.Models[i] = modelDTO{ID: m.ID, Provider: m.Provider, Model: m.Model, DisplayName: m.DisplayName, Enabled: m.Enabled, Available: m.Available, SupportsVision: m.SupportsVision}
 	}
 	for purpose, model := range c.Defaults {
 		out.Defaults[string(purpose)] = model

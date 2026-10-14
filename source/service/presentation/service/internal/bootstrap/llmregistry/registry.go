@@ -35,6 +35,8 @@ type Registry struct {
 	customHTTPClient func() *http.Client
 }
 
+var _ output.LLMProviderAvailability = (*Registry)(nil)
+
 // NewFromEnv registers all providers / connections available from env.
 func NewFromEnv(pricing ...output.LLMPricingCatalog) *Registry {
 	r := &Registry{
@@ -363,6 +365,13 @@ func (r *Registry) ClientIfConfigured(provider string) (output.LLMClient, bool) 
 		return c, true
 	}
 	return nil, false
+}
+
+// ProviderConfigured reports whether a platform client is configured for the
+// provider or connection.
+func (r *Registry) ProviderConfigured(provider string) bool {
+	_, ok := r.ClientIfConfigured(provider)
+	return ok
 }
 
 // IsDeclared reports whether connection/provider is known (ENUM or legacy).

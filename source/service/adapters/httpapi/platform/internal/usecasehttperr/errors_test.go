@@ -14,6 +14,7 @@ import (
 	publishticket "naokiagents/service/core/application/usecases/tickets/capabilities/publishticket"
 	"naokiagents/service/core/domain/billing"
 	dominvite "naokiagents/service/core/domain/invite"
+	"naokiagents/service/core/domain/llmmodelpolicy"
 	"naokiagents/service/core/domain/organization"
 	"naokiagents/service/core/domain/ticket"
 )
@@ -73,6 +74,24 @@ func TestWriteUseCaseError_WrappedValidation(t *testing.T) {
 	usecasehttperr.WriteUseCaseError(rec, err, "test")
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusBadRequest)
+	}
+}
+
+func TestWriteUseCaseError_DefaultModelWithoutKey(t *testing.T) {
+	rec := httptest.NewRecorder()
+	err := &llmmodelpolicy.DefaultModelUnavailableError{Model: "anthropic/claude-haiku-4-5"}
+	usecasehttperr.WriteUseCaseError(rec, err, "test")
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400", rec.Code)
+	}
+	var body struct {
+		Error string `json:"error"`
+	}
+	if decodeErr := json.NewDecoder(rec.Body).Decode(&body); decodeErr != nil {
+		t.Fatal(decodeErr)
+	}
+	if body.Error != "anthropic/claude-haiku-4-5 has no key on this workspace. Add one in Settings → LLM keys or pick another default." {
+		t.Fatalf("body = %#v", body)
 	}
 }
 

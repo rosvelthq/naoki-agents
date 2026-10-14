@@ -292,6 +292,16 @@ func (fakeConversationHistory) RepairLLMHistory(messages []output.LLMMessage) []
 	return agentloophistory.RepairToolHistory(messages)
 }
 
+type recordingConversationHistory struct {
+	fakeConversationHistory
+	appends []conversations.Append
+}
+
+func (h *recordingConversationHistory) Append(ctx context.Context, cmd conversations.Append) ([]conversations.Message, error) {
+	h.appends = append(h.appends, cmd)
+	return h.fakeConversationHistory.Append(ctx, cmd)
+}
+
 type windowConversationHistory struct {
 	rows []conversations.Message
 }
@@ -837,6 +847,32 @@ func TestSend_MidRunError_EmitsTerminalError(t *testing.T) {
 	if len(ended) != 1 || ended[0].TurnEnded.Status != "failed" {
 		t.Fatalf("turn_ended = %+v, want exactly one with status failed", ended)
 	}
+}
+
+func TestSend_ProviderNotConfiguredRecordsNotice(t *testing.T) {
+	repo := &fakeChatRepo{conv: goodConv(), leaseResult: chat.LeaseAcquired}
+	history := &recordingConversationHistory{}
+	loop := &fakeLoop{result: agentloopsvc.RunResult{
+		StopReason:  agentloopsvc.StopProviderError,
+		ProviderErr: fmt.Errorf("route: %w", output.ErrLLMProviderNotConfigured),
+	}}
+	uc := sendmessage.NewUseCase(repo, history, loop, fakeLLM{}, stubAssistantReads{}, nil, nil, nil, nil, turngate.NewService(), sendmessage.Options{
+		DefaultModel: "deepseek/deepseek-v4-flash", LeaseTimeout: 10 * time.Minute, MaxMessages: 50,
+	})
+	resp, err := uc.Execute(context.Background(), baseCmd())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = drainEvents(resp)
+	for _, append := range history.appends {
+		for _, message := range append.Messages {
+			var event conversations.EventView
+			if message.Type == conversations.TypeEvent && message.Payload.DecodeView(&event) == nil && event.Text == "The model for this conversation has no key on this workspace. An admin can add one in Settings → LLM keys or choose another default in Settings → Models." {
+				return
+			}
+		}
+	}
+	t.Fatalf("notice was not appended: %+v", history.appends)
 }
 
 func tailKinds(events []sendlib.StreamEvent, n int) []sendlib.EventKind {

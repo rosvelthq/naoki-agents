@@ -18,8 +18,11 @@ type repo struct {
 
 type credentialRepo struct{ credential *llmcredential.Credential }
 
-func (*credentialRepo) List(context.Context, string) ([]llmcredential.Credential, error) {
-	return nil, nil
+func (r *credentialRepo) List(context.Context, string) ([]llmcredential.Credential, error) {
+	if r.credential == nil {
+		return nil, nil
+	}
+	return []llmcredential.Credential{*r.credential}, nil
 }
 func (*credentialRepo) Get(context.Context, string, string) (*llmcredential.Credential, error) {
 	return nil, nil
@@ -45,8 +48,8 @@ func (r *repo) ReplacePolicy(_ context.Context, _ string, p llmmodelpolicy.Polic
 }
 
 func TestExecute_ResetEnablesCustomCredentialModels(t *testing.T) {
-	credentials := &credentialRepo{credential: &llmcredential.Credential{Models: []string{"org/Model-B"}}}
-	resp, err := reset.NewUseCase(&repo{}, catalog{}, credentials).Execute(context.Background(), reset.Command{OrganizationID: "org-1"})
+	credentials := &credentialRepo{credential: &llmcredential.Credential{Provider: llmcredential.ProviderOpenAICompatible, Models: []string{"org/Model-B"}}}
+	resp, err := reset.NewUseCase(&repo{}, catalog{}, credentials, nil).Execute(context.Background(), reset.Command{OrganizationID: "org-1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +67,7 @@ func (catalog) ActiveModels(time.Time) []appvars.LLMModel {
 
 func TestExecute_DropsCopy(t *testing.T) {
 	r := &repo{}
-	resp, err := reset.NewUseCase(r, catalog{}).Execute(context.Background(), reset.Command{OrganizationID: "org-1"})
+	resp, err := reset.NewUseCase(r, catalog{}, nil, nil).Execute(context.Background(), reset.Command{OrganizationID: "org-1"})
 	if err != nil {
 		t.Fatal(err)
 	}

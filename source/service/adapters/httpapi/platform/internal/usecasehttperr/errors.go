@@ -42,7 +42,7 @@ func WriteUseCaseError(w http.ResponseWriter, err error, logPrefix string) {
 		httputil.WriteError(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, llmcredential.ErrNotFound):
 		httputil.WriteError(w, http.StatusNotFound, err.Error())
-	case errors.Is(err, llmmodelpolicy.ErrInvalid):
+	case errors.Is(err, llmmodelpolicy.ErrInvalid), errors.Is(err, llmmodelpolicy.ErrDefaultModelUnavailable):
 		httputil.WriteError(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, runtimesettings.ErrInvalid), errors.Is(err, llmspendlimit.ErrInvalid):
 		httputil.WriteError(w, http.StatusBadRequest, err.Error())

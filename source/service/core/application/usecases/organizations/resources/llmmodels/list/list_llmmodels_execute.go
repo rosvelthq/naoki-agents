@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	"naokiagents/service/core/domain/llmmodelpolicy"
+	modelslibrary "naokiagents/service/core/application/usecases/organizations/resources/llmmodels/library"
 )
 
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
@@ -12,9 +12,9 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if err != nil {
 		return Response{}, err
 	}
-	custom, err := customModels(ctx, u.credentials, cmd.OrganizationID)
+	catalog, err := modelslibrary.BuildCatalog(ctx, cmd.OrganizationID, policy, u.catalog.ActiveModels(time.Now().UTC()), u.credentials, u.providers)
 	if err != nil {
 		return Response{}, err
 	}
-	return Response{Catalog: llmmodelpolicy.BuildCatalog(policy, u.catalog.ActiveModels(time.Now().UTC()), custom)}, nil
+	return Response{Catalog: catalog}, nil
 }

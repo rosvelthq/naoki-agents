@@ -13,6 +13,7 @@ type CatalogModel struct {
 	Model          string
 	DisplayName    string
 	Enabled        bool
+	Available      bool
 	SupportsVision bool
 }
 

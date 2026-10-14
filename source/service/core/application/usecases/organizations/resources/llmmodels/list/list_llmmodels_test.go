@@ -18,8 +18,11 @@ type repo struct {
 
 type credentialRepo struct{ credential *llmcredential.Credential }
 
-func (*credentialRepo) List(context.Context, string) ([]llmcredential.Credential, error) {
-	return nil, nil
+func (r *credentialRepo) List(context.Context, string) ([]llmcredential.Credential, error) {
+	if r.credential == nil {
+		return nil, nil
+	}
+	return []llmcredential.Credential{*r.credential}, nil
 }
 func (*credentialRepo) Get(context.Context, string, string) (*llmcredential.Credential, error) {
 	return nil, nil
@@ -45,8 +48,8 @@ func (r *repo) ReplacePolicy(_ context.Context, _ string, p llmmodelpolicy.Polic
 }
 
 func TestExecute_MergesCustomCredentialModels(t *testing.T) {
-	credentials := &credentialRepo{credential: &llmcredential.Credential{Models: []string{"org/Model-B"}}}
-	resp, err := list.NewUseCase(&repo{}, catalog{}, credentials).Execute(context.Background(), list.Command{OrganizationID: "org-1"})
+	credentials := &credentialRepo{credential: &llmcredential.Credential{Provider: llmcredential.ProviderOpenAICompatible, Models: []string{"org/Model-B"}}}
+	resp, err := list.NewUseCase(&repo{}, catalog{}, credentials, nil).Execute(context.Background(), list.Command{OrganizationID: "org-1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,12 +67,26 @@ func (catalog) ActiveModels(time.Time) []appvars.LLMModel {
 
 func TestExecute_MergesCopyOverCatalog(t *testing.T) {
 	r := &repo{policy: llmmodelpolicy.Policy{Models: []llmmodelpolicy.Model{{ID: "gemini/gemini-3.6-flash", Enabled: true}}}}
-	resp, err := list.NewUseCase(r, catalog{}).Execute(context.Background(), list.Command{OrganizationID: "org-1"})
+	resp, err := list.NewUseCase(r, catalog{}, nil, providerAvailability{"gemini": true}).Execute(context.Background(), list.Command{OrganizationID: "org-1"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	c := resp.Catalog
 	if !c.Customized || len(c.Models) != 2 || !c.Models[0].Enabled || c.Models[1].Enabled {
 		t.Fatalf("catalog = %+v", c)
+	}
+}
+
+type providerAvailability map[string]bool
+
+func (p providerAvailability) ProviderConfigured(provider string) bool { return p[provider] }
+
+func TestExecute_MarksProviderAvailability(t *testing.T) {
+	resp, err := list.NewUseCase(&repo{}, catalog{}, nil, providerAvailability{"gemini": true}).Execute(context.Background(), list.Command{OrganizationID: "org-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !resp.Catalog.Models[0].Available || resp.Catalog.Models[1].Available {
+		t.Fatalf("availability = %+v", resp.Catalog.Models)
 	}
 }

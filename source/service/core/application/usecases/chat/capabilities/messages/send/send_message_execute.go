@@ -408,7 +408,11 @@ func (u *UseCase) streamAgentRunAttached(ctx context.Context, cmd Command, lease
 			},
 		})
 		if err != nil {
-			if text := threadturn.FailureNotice(err); text != "" {
+			text := threadturn.FailureNotice(err)
+			if errors.Is(err, output.ErrLLMProviderNotConfigured) {
+				text = threadturn.ProviderNotConfiguredNotice
+			}
+			if text != "" {
 				u.noticeTurn(context.WithoutCancel(runCtx), prepared, cmd.ConversationID, text, emit)
 			}
 			_ = emit(sendlib.ErrorStreamEvent(mapLLMRoutingErr(err)))
@@ -422,6 +426,9 @@ func (u *UseCase) streamAgentRunAttached(ctx context.Context, cmd Command, lease
 		text := threadturn.FailureNotice(result.ProviderErr)
 		if errors.Is(result.ProviderErr, output.ErrLLMContextTooLong) {
 			text = threadturn.ContextTooLongNotice
+		}
+		if errors.Is(result.ProviderErr, output.ErrLLMProviderNotConfigured) {
+			text = threadturn.ProviderNotConfiguredNotice
 		}
 		if text != "" {
 			u.noticeTurn(context.WithoutCancel(runCtx), prepared, cmd.ConversationID, text, emit)

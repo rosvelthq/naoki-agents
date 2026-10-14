@@ -3,12 +3,14 @@ package send_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
 	"naokiagents/service/core/application/interfaces"
 	currentorganization "naokiagents/service/core/application/services/currentorganization"
 	"naokiagents/service/core/application/usecases/testutil"
+	sessionlib "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/library"
 	sendsession "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/send"
 	"naokiagents/service/core/domain/billing"
 	"naokiagents/service/core/domain/ticket"
@@ -31,6 +33,12 @@ type stubSessionAgent struct{}
 
 func (stubSessionAgent) RunTurn(context.Context, interfaces.SessionAgentTurnRequest) (interfaces.SessionAgentTurnResult, error) {
 	return interfaces.SessionAgentTurnResult{StopReason: "DONE"}, nil
+}
+
+type providerErrorSessionAgent struct{}
+
+func (providerErrorSessionAgent) RunTurn(context.Context, interfaces.SessionAgentTurnRequest) (interfaces.SessionAgentTurnResult, error) {
+	return interfaces.SessionAgentTurnResult{StopReason: "PROVIDER_ERROR", ProviderErr: fmt.Errorf("route: %w", output.ErrLLMProviderNotConfigured)}, nil
 }
 
 func newSendUC(
@@ -217,5 +225,51 @@ func TestExecute_RejectsOverQuota(t *testing.T) {
 	var reached *billing.ErrLimitReached
 	if !errors.As(err, &reached) {
 		t.Fatalf("got %v, want ErrLimitReached", err)
+	}
+}
+
+func TestExecute_ProviderNotConfiguredRecordsNotice(t *testing.T) {
+	chatID := "thread-1"
+	position := int64(1)
+	var notices []string
+	history := &testutil.MockConversationHistory{
+		StateFn: func(context.Context, conversations.GetThread) (conversations.ThreadState, error) {
+			return conversations.ThreadState{OpenTurnID: "turn-1"}, nil
+		},
+		GetFn: func(_ context.Context, q conversations.GetMessage) (conversations.Message, error) {
+			return conversations.Message{ID: q.MessageID, Position: &position}, nil
+		},
+		AppendFn: func(_ context.Context, cmd conversations.Append) ([]conversations.Message, error) {
+			for _, message := range cmd.Messages {
+				var event conversations.EventView
+				if message.Type == conversations.TypeEvent && message.Payload.DecodeView(&event) == nil && event.Kind == conversations.EventNotice {
+					notices = append(notices, event.Text)
+				}
+			}
+			return []conversations.Message{{ID: "event", Position: &position}}, nil
+		},
+	}
+	tickets := &testutil.MockTicketRepository{
+		GetByIDFn: func(context.Context, string) (*ticket.Ticket, error) {
+			return &ticket.Ticket{ID: "ticket-1", OrganizationID: "org-1", Kind: ticket.KindInteractive}, nil
+		},
+		CreateMessageFn: func(context.Context, ticket.Message) (string, time.Time, error) { return "message-1", time.Now(), nil },
+	}
+	state := &testutil.MockSessionStateRepository{
+		GetByTicketIDFn: func(context.Context, string) (*ticket.SessionState, error) {
+			return &ticket.SessionState{TicketID: "ticket-1", ChatThreadID: &chatID}, nil
+		},
+		AcquireSendLeaseFn: func(context.Context, string, string, string, time.Duration) (ticket.SessionLeaseAcquireResult, error) {
+			return ticket.SessionLeaseAcquired, nil
+		},
+	}
+	uc := sendsession.NewUseCase(tickets, history, &testutil.MockTicketMemberRepository{}, state, nil, nil, nil, providerErrorSessionAgent{}, stubLLM{}, nil, sendsession.Options{})
+	resp, err := uc.Execute(context.Background(), sendsession.Command{AccountID: "account-1", TicketID: "ticket-1", Content: "hello", Model: "gemini/model"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessionlib.Drain(resp.Events)
+	if len(notices) != 1 || notices[0] != "The model for this conversation has no key on this workspace. An admin can add one in Settings → LLM keys or choose another default in Settings → Models." {
+		t.Fatalf("notices = %#v", notices)
 	}
 }

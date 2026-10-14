@@ -22,4 +22,7 @@ func TestFailureNotice(t *testing.T) {
 	if !strings.Contains(ContextTooLongNotice, "too long for the model's context window") {
 		t.Fatalf("context notice = %q", ContextTooLongNotice)
 	}
+	if ProviderNotConfiguredNotice != "The model for this conversation has no key on this workspace. An admin can add one in Settings → LLM keys or choose another default in Settings → Models." {
+		t.Fatalf("provider notice = %q", ProviderNotConfiguredNotice)
+	}
 }

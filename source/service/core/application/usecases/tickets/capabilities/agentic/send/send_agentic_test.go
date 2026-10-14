@@ -52,9 +52,10 @@ func (s *stubPrompts) resolve(_ context.Context, agentID, _ string, _ []string, 
 
 // stubAgentTurn plays one scripted turn: a tool round and a final reply.
 type stubAgentTurn struct {
-	mu   sync.Mutex
-	reqs []interfaces.AgenticAgentTurnRequest
-	done chan struct{}
+	mu          sync.Mutex
+	reqs        []interfaces.AgenticAgentTurnRequest
+	done        chan struct{}
+	providerErr error
 }
 
 func (s *stubAgentTurn) RunTurn(ctx context.Context, req interfaces.AgenticAgentTurnRequest) (interfaces.AgenticAgentTurnResult, error) {
@@ -62,6 +63,9 @@ func (s *stubAgentTurn) RunTurn(ctx context.Context, req interfaces.AgenticAgent
 	s.reqs = append(s.reqs, req)
 	s.mu.Unlock()
 	defer close(s.done)
+	if s.providerErr != nil {
+		return interfaces.AgenticAgentTurnResult{StopReason: "PROVIDER_ERROR", ProviderErr: s.providerErr}, nil
+	}
 	meta := interfaces.MessageAppendMeta{
 		NameByCallID:    map[string]string{"c1": "naoki_get_ticket"},
 		PreviewByCallID: map[string]string{"c1": "get ticket"},
@@ -149,14 +153,16 @@ type fixture struct {
 	tickets   *testutil.MockTicketRepository
 	leases    *stubLease
 	rows      *[]persistedRow
+	notices   *[]string
 	mu        *sync.Mutex
 }
 
 func newFixture(t *testing.T, ticketKind ticket.Kind) fixture {
 	t.Helper()
 	var (
-		mu   sync.Mutex
-		rows []persistedRow
+		mu      sync.Mutex
+		rows    []persistedRow
+		notices []string
 	)
 	seq := 0
 	tickets := &testutil.MockTicketRepository{
@@ -229,6 +235,14 @@ func newFixture(t *testing.T, ticketKind ticket.Kind) fixture {
 			return conversations.Message{ID: q.MessageID, Position: &position}, nil
 		},
 		AppendFn: func(_ context.Context, cmd conversations.Append) ([]conversations.Message, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			for _, message := range cmd.Messages {
+				var event conversations.EventView
+				if message.Type == conversations.TypeEvent && message.Payload.DecodeView(&event) == nil && event.Kind == conversations.EventNotice {
+					notices = append(notices, event.Text)
+				}
+			}
 			return []conversations.Message{{ID: "event-turn-ended", Position: &position, Type: cmd.Messages[0].Type}}, nil
 		},
 	}
@@ -238,7 +252,7 @@ func newFixture(t *testing.T, ticketKind ticket.Kind) fixture {
 		turngate.NewService(),
 		sendagentic.Options{DefaultModel: "test-model"},
 	)
-	return fixture{uc: uc, agentTurn: agentTurn, prompts: prompts, broadcast: broadcast, tickets: tickets, leases: leases, rows: &rows, mu: &mu}
+	return fixture{uc: uc, agentTurn: agentTurn, prompts: prompts, broadcast: broadcast, tickets: tickets, leases: leases, rows: &rows, notices: &notices, mu: &mu}
 }
 
 func TestExecute_MentionRunsTurnAndPersistsReplies(t *testing.T) {
@@ -350,6 +364,34 @@ func TestExecute_AcceptsInteractiveTicket(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
+}
+
+func TestExecute_ProviderNotConfiguredRecordsNotice(t *testing.T) {
+	f := newFixture(t, ticket.KindStandard)
+	f.agentTurn.providerErr = fmt.Errorf("route: %w", output.ErrLLMProviderNotConfigured)
+	_, err := f.uc.Execute(context.Background(), sendagentic.Command{AccountID: "acc-1", ThreadID: "th-1", Content: "@frontend-agent hi"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-f.agentTurn.done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("agent turn did not run")
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		f.mu.Lock()
+		found := false
+		for _, notice := range *f.notices {
+			found = found || notice == "The model for this conversation has no key on this workspace. An admin can add one in Settings → LLM keys or choose another default in Settings → Models."
+		}
+		f.mu.Unlock()
+		if found {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("notices = %#v", *f.notices)
 }
 
 func TestExecute_RequiresMention(t *testing.T) {

@@ -296,6 +296,9 @@ func (r Runtime) runTurn(ctx context.Context, in RunTurnInput, events chan<- ses
 		if errors.Is(result.ProviderErr, output.ErrLLMContextTooLong) {
 			text = threadturn.ContextTooLongNotice
 		}
+		if errors.Is(result.ProviderErr, output.ErrLLMProviderNotConfigured) {
+			text = threadturn.ProviderNotConfiguredNotice
+		}
 		if text != "" {
 			if row, noticeErr := threadturn.Notice(context.WithoutCancel(ctx), r.Conversations, in.Prepared.OrgID, in.ThreadID, marker, text); noticeErr == nil {
 				emitCommitted(emit, row)
@@ -305,7 +308,11 @@ func (r Runtime) runTurn(ctx context.Context, in RunTurnInput, events chan<- ses
 		return
 	}
 	emit(sessionlib.ErrorStreamEvent(err))
-	if text := threadturn.FailureNotice(err); text != "" {
+	text := threadturn.FailureNotice(err)
+	if errors.Is(err, output.ErrLLMProviderNotConfigured) {
+		text = threadturn.ProviderNotConfiguredNotice
+	}
+	if text != "" {
 		if row, noticeErr := threadturn.Notice(context.WithoutCancel(ctx), r.Conversations, in.Prepared.OrgID, in.ThreadID, marker, text); noticeErr == nil {
 			emitCommitted(emit, row)
 		}

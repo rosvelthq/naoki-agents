@@ -4,6 +4,7 @@ package llmmodelpolicy
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 )
 
@@ -29,9 +30,24 @@ func (p Purpose) IsValid() bool {
 const MaxDisplayName = 80
 
 var (
-	ErrInvalid         = errors.New("invalid model policy")
-	ErrModelNotEnabled = errors.New("model not enabled for this organization")
+	ErrInvalid                 = errors.New("invalid model policy")
+	ErrModelNotEnabled         = errors.New("model not enabled for this organization")
+	ErrDefaultModelUnavailable = errors.New("default model has no key on this workspace")
 )
+
+// DefaultModelUnavailableError reports a default that cannot route on this
+// workspace because its provider has no usable key.
+type DefaultModelUnavailableError struct {
+	Model string
+}
+
+func (e *DefaultModelUnavailableError) Error() string {
+	return fmt.Sprintf("%s has no key on this workspace. Add one in Settings → LLM keys or pick another default.", e.Model)
+}
+
+func (e *DefaultModelUnavailableError) Is(target error) bool {
+	return target == ErrDefaultModelUnavailable
+}
 
 // Model is one entry of the organization's catalog copy. ID is the platform
 // catalog id, provider/model (gemini/gemini-3.6-flash).
@@ -174,6 +190,23 @@ func (p Policy) Validate(catalog map[string]bool) error {
 		}
 		if !enabled[NormalizeID(model)] {
 			return errors.Join(ErrInvalid, errors.New("default "+string(purpose)+" must be an enabled model"))
+		}
+	}
+	return nil
+}
+
+// ValidateDefaultAvailability ensures saved defaults can route on this
+// workspace. Purpose order is stable so a request with several bad defaults
+// always reports the same first model.
+func (p Policy) ValidateDefaultAvailability(catalog Catalog) error {
+	available := make(map[string]bool, len(catalog.Models))
+	for _, model := range catalog.Models {
+		available[NormalizeID(model.ID)] = model.Available
+	}
+	for _, purpose := range Purposes {
+		model := p.Defaults[purpose]
+		if model != "" && !available[NormalizeID(model)] {
+			return &DefaultModelUnavailableError{Model: model}
 		}
 	}
 	return nil

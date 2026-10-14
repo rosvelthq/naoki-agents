@@ -450,7 +450,11 @@ func (r Runtime) RunSessionTurn(ctx context.Context, in TurnInput, leaseID strin
 		stopReason, head, err := r.runOneAgentTurn(ctx, in, &prepared, marker, emit)
 		if err != nil {
 			emit(ErrorStreamEvent(err))
-			if text := threadturn.FailureNotice(err); text != "" {
+			text := threadturn.FailureNotice(err)
+			if errors.Is(err, output.ErrLLMProviderNotConfigured) {
+				text = threadturn.ProviderNotConfiguredNotice
+			}
+			if text != "" {
 				if row, noticeErr := threadturn.Notice(context.WithoutCancel(ctx), r.Conversations, prepared.OrgID, prepared.ChatThreadID, marker, text); noticeErr == nil {
 					emitCommitted(emit, row)
 				}
@@ -778,6 +782,9 @@ func (r Runtime) runOneAgentTurn(
 	text := threadturn.FailureNotice(result.ProviderErr)
 	if errors.Is(result.ProviderErr, output.ErrLLMContextTooLong) {
 		text = threadturn.ContextTooLongNotice
+	}
+	if errors.Is(result.ProviderErr, output.ErrLLMProviderNotConfigured) {
+		text = threadturn.ProviderNotConfiguredNotice
 	}
 	if text != "" {
 		if row, noticeErr := threadturn.Notice(context.WithoutCancel(ctx), r.Conversations, prepared.OrgID, prepared.ChatThreadID, marker, text); noticeErr == nil {

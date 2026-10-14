@@ -432,6 +432,8 @@ paths:
         The platform catalog merged with the organization's copy. Until the
         organization saves a copy (`customized: false`) every model is enabled.
         Models the platform publishes after the copy was saved start disabled.
+        `available` reports whether the workspace has a platform or
+        organization key that can route each model.
       tags: [LLM Models]
       security: [{bearerAuth: []}]
       parameters:
@@ -450,7 +452,8 @@ paths:
       summary: Save the organization's model catalog copy
       description: >-
         Replaces the whole copy. Models left out are disabled. Each default
-        (chat, session, agentic) must be an enabled model. Turns that request a
+        (chat, session, agentic) must be an enabled model with an available
+        platform or organization key. Turns that request a
         disabled model answer 403; turns with no model use the default for
         their purpose.
       tags: [LLM Models]
@@ -8741,13 +8744,14 @@ components:
           items: {type: string, maxLength: 200}
     LLMModel:
       type: object
-      required: [id, display_name, enabled]
+      required: [id, display_name, enabled, available]
       properties:
         id: { type: string, example: gemini/gemini-3.6-flash, description: "provider/model; send it as the turn's model" }
         provider: { type: string, example: gemini }
         model: { type: string, example: gemini-3.6-flash }
         display_name: { type: string, maxLength: 80, description: Empty means show the model id. }
         enabled: { type: boolean }
+        available: { type: boolean, description: "Whether this workspace has a platform or organization key that can route the model." }
         supports_vision: { type: boolean }
     LLMModelDefaults:
       type: object

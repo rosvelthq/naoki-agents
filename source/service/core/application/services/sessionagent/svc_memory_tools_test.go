@@ -24,7 +24,7 @@ type stubSessionMemory struct {
 	threadID string
 }
 
-func (s *stubSessionMemory) Tools(scope interfaces.SessionMemoryScope, _, threadID string) []agentloopsvc.Tool {
+func (s *stubSessionMemory) Tools(scope interfaces.SessionMemoryScope, _, threadID string, _ interfaces.MemoryUseCollector) []agentloopsvc.Tool {
 	s.scope, s.threadID = scope, threadID
 	return []agentloopsvc.Tool{namedTool{name: "memory_search"}, namedTool{name: "memory_read"}, namedTool{name: "naoki_propose_directive"}}
 }

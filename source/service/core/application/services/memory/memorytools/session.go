@@ -42,6 +42,7 @@ type Search struct {
 type Read struct {
 	svc     interfaces.SessionMemoryService
 	session Session
+	used    func(string)
 }
 
 // ProposeDirective is naoki_propose_directive.
@@ -61,7 +62,13 @@ func NewSearch(svc interfaces.SessionMemoryService, session Session) *Search {
 }
 
 func NewRead(svc interfaces.SessionMemoryService, session Session) *Read {
-	return &Read{svc: svc, session: session}
+	return NewReadWithUse(svc, session, nil)
+}
+
+// NewReadWithUse records a note only after its full body was returned to the
+// model. Search results are deliberately not recorded.
+func NewReadWithUse(svc interfaces.SessionMemoryService, session Session, used func(string)) *Read {
+	return &Read{svc: svc, session: session, used: used}
 }
 
 func NewProposeDirective(svc interfaces.SessionMemoryService, session Session) *ProposeDirective {
@@ -143,6 +150,9 @@ func (t *Read) Execute(ctx context.Context, call output.LLMToolCall) (agentloops
 		return text("no such note"), nil
 	case err != nil:
 		return text("memory is unavailable right now; continue from the repository's own evidence"), nil
+	}
+	if t.used != nil {
+		t.used(note.ID)
 	}
 	label := string(note.Kind)
 	if note.Origin == memory.OriginRepoDoc {

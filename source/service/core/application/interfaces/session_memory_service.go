@@ -34,13 +34,20 @@ type DirectiveProposalRequest struct {
 	Why       string
 }
 
+// MemoryUseCollector gathers delivered org-note ids for a turn. Implementations
+// must be safe for concurrent tool calls.
+type MemoryUseCollector interface {
+	Use(id string)
+	IDs() []string
+}
+
 // SessionMemoryService is the session agent's memory: a prompt section, read
-// tools bound to the session's scope, and directive proposals. Reads never
-// write (no usage counters for sessions yet).
+// tools bound to the session's scope, directive proposals, and one batched
+// usage-counter write after the turn.
 type SessionMemoryService interface {
 	// Section renders the session system prompt's memory section, or "" when
 	// there is nothing to show.
-	Section(ctx context.Context, scope SessionMemoryScope) (string, error)
+	Section(ctx context.Context, scope SessionMemoryScope, uses MemoryUseCollector) (string, error)
 	Search(ctx context.Context, scope SessionMemoryScope, query string) ([]memory.NoteRef, error)
 	// Read returns memory.ErrNoteNotFound for a note outside scope, whatever
 	// the reason (another org, another project, archived).
@@ -51,5 +58,7 @@ type SessionMemoryService interface {
 	ProposeDirective(ctx context.Context, req DirectiveProposalRequest) (string, error)
 	// Tools returns memory_search, memory_read and naoki_propose_directive
 	// bound to scope.
-	Tools(scope SessionMemoryScope, accountID, threadID string) []agentloopsvc.Tool
+	Tools(scope SessionMemoryScope, accountID, threadID string, uses MemoryUseCollector) []agentloopsvc.Tool
+	NewUseCollector() MemoryUseCollector
+	RecordUse(ctx context.Context, organizationID string, ids []string) error
 }

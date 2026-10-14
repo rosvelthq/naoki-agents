@@ -72,6 +72,7 @@ type PreparedRun struct {
 	ChatThreadID string
 	TurnCount    int
 	AccountID    string
+	MemoryUse    interfaces.MemoryUseCollector
 	// PreclaimedInbound was claimed+published before PrepareRun so history/UI
 	// order stays enqueue-before-new-send. RunSessionTurn only emits SSE for these.
 	PreclaimedInbound []ticket.SessionInbound
@@ -182,7 +183,11 @@ func (r Runtime) PrepareHistory(ctx context.Context, accountID, model string, tk
 	if err != nil {
 		return PreparedRun{}, err
 	}
-	systemPrompt := threadprompt.Apply(r.SystemPrompt(ctx, accountID, tk.OrganizationID, projectID, tk.ID), promptState)
+	var uses interfaces.MemoryUseCollector
+	if r.SessionMemory != nil {
+		uses = r.SessionMemory.NewUseCollector()
+	}
+	systemPrompt := threadprompt.Apply(r.systemPrompt(ctx, accountID, tk.OrganizationID, projectID, tk.ID, uses), promptState)
 	// Where the session stands survives what the window lost: compaction,
 	// truncation, an undo.
 	systemPrompt += r.SessionStateBlock(ctx, tk.OrganizationID, *state.ChatThreadID)
@@ -197,10 +202,15 @@ func (r Runtime) PrepareHistory(ctx context.Context, accountID, model string, tk
 		ChatThreadID: *state.ChatThreadID,
 		TurnCount:    state.TurnCount,
 		AccountID:    accountID,
+		MemoryUse:    uses,
 	}, nil
 }
 
 func (r Runtime) SystemPrompt(ctx context.Context, accountID, orgID, projectID, ticketID string) string {
+	return r.systemPrompt(ctx, accountID, orgID, projectID, ticketID, nil)
+}
+
+func (r Runtime) systemPrompt(ctx context.Context, accountID, orgID, projectID, ticketID string, uses interfaces.MemoryUseCollector) string {
 	var lines []string
 	var repos []interfaces.SessionMemoryRepository
 	reposKnown := projectID != ""
@@ -226,7 +236,7 @@ func (r Runtime) SystemPrompt(ctx context.Context, accountID, orgID, projectID, 
 	prompt := BuildSystemPrompt(lines, r.EnvironmentPromptBlock(ctx, ticketID))
 	extra := r.communicationPrompt(ctx, accountID)
 	if reposKnown {
-		extra += r.memoryPrompt(ctx, interfaces.SessionMemoryScope{OrganizationID: orgID, ProjectID: projectID, Repositories: repos})
+		extra += r.memoryPrompt(ctx, interfaces.SessionMemoryScope{OrganizationID: orgID, ProjectID: projectID, Repositories: repos}, uses)
 	}
 	if extra == "" {
 		return prompt
@@ -257,11 +267,11 @@ func (r Runtime) communicationPrompt(ctx context.Context, accountID string) stri
 // repositories and an index of the notes that apply, then the rule to read
 // the repository profile before exploring. Skipped (and logged) when memory
 // is unavailable, and absent when memory has nothing for the project.
-func (r Runtime) memoryPrompt(ctx context.Context, scope interfaces.SessionMemoryScope) string {
+func (r Runtime) memoryPrompt(ctx context.Context, scope interfaces.SessionMemoryScope, uses interfaces.MemoryUseCollector) string {
 	if r.SessionMemory == nil {
 		return ""
 	}
-	block, err := r.SessionMemory.Section(ctx, scope)
+	block, err := r.SessionMemory.Section(ctx, scope, uses)
 	if err != nil {
 		r.logMemoryError("session: project memory unavailable", err)
 		return ""
@@ -636,6 +646,7 @@ func (r Runtime) runOneAgentTurn(
 		Model:     prepared.Model,
 		History:   prepared.History,
 		LLM:       r.LLM,
+		MemoryUse: prepared.MemoryUse,
 		Events: interfaces.SessionAgentTurnEvents{
 			PullInboundMessages: func(c context.Context) ([]output.LLMMessage, error) {
 				rows, claimErr := r.SessionState.ClaimInboundPending(c, in.TicketID, ticket.SessionInboundNextIteration)

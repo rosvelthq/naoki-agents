@@ -16,6 +16,7 @@ import (
 	"naokiagents/service/core/application/library/memory/prompt"
 	"naokiagents/service/core/application/library/memory/repoprofile"
 	"naokiagents/service/core/application/library/memory/stacktags"
+	"naokiagents/service/core/application/services/memory/memoryuse"
 	"naokiagents/service/core/domain/memory"
 	"naokiagents/service/core/ports/output"
 )
@@ -451,21 +452,15 @@ func (s *Service) RecordUse(ctx context.Context, scope interfaces.NaokifileMemor
 	if err := checkScope(scope); err != nil {
 		return err
 	}
-	seen := make(map[string]struct{}, len(ids))
-	deltas := make([]memory.CounterDelta, 0, len(ids))
-	for _, id := range ids {
-		if _, ok := seen[id]; ok || !uuidShape.MatchString(strings.TrimSpace(id)) {
-			continue
-		}
-		seen[id] = struct{}{}
-		d := memory.CounterDelta{NoteID: id, Uses: 1, UsedAt: s.now()}
+	deltas := memoryuse.Deltas(ids, s.now())
+	for i := range deltas {
+		d := &deltas[i]
 		switch outcome {
 		case interfaces.NaokifileRunSucceeded:
 			d.Helpful = 1
 		case interfaces.NaokifileRunFailed:
 			d.Harmful = 1
 		}
-		deltas = append(deltas, d)
 	}
 	if err := s.org.ApplyCounters(ctx, scope.OrganizationID, deltas); err != nil {
 		return fmt.Errorf("record note use: %w", err)

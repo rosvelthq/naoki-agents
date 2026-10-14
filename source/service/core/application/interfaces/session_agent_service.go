@@ -24,6 +24,9 @@ type SessionAgentTurnRequest struct {
 	History  []output.LLMMessage
 	LLM      output.LLMClient
 	Events   SessionAgentTurnEvents
+	// MemoryUse carries prompt-body and successful memory_read deliveries to
+	// the turn boundary, where they are persisted in one batch.
+	MemoryUse MemoryUseCollector
 }
 
 // MessageAppendMeta carries encode enrichment from the agent tool registry

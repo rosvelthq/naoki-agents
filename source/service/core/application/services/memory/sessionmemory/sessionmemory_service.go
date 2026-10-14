@@ -11,12 +11,14 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/application/library/memory/repoprofile"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	"naokiagents/service/core/application/services/memory/memorytools"
+	"naokiagents/service/core/application/services/memory/memoryuse"
 	"naokiagents/service/core/domain/memory"
 	"naokiagents/service/core/ports/output"
 )
@@ -41,6 +43,7 @@ const (
 
 type Service struct {
 	repo output.OrgNoteManagementRepository
+	now  func() time.Time
 }
 
 var _ interfaces.SessionMemoryService = (*Service)(nil)
@@ -49,10 +52,10 @@ func NewService(repo output.OrgNoteManagementRepository) *Service {
 	if repo == nil {
 		panic("sessionmemory: org note repository is required")
 	}
-	return &Service{repo: repo}
+	return &Service{repo: repo, now: time.Now}
 }
 
-func (s *Service) Section(ctx context.Context, scope interfaces.SessionMemoryScope) (string, error) {
+func (s *Service) Section(ctx context.Context, scope interfaces.SessionMemoryScope, uses interfaces.MemoryUseCollector) (string, error) {
 	if err := validScope(scope); err != nil {
 		return "", err
 	}
@@ -64,7 +67,7 @@ func (s *Service) Section(ctx context.Context, scope interfaces.SessionMemorySco
 	if err != nil {
 		return "", err
 	}
-	repositories := renderRepositories(scope.Repositories, notes)
+	repositories := renderRepositories(scope.Repositories, notes, uses)
 	shown := make(map[string]bool, len(notes))
 	for _, n := range notes {
 		shown[n.ID] = true
@@ -132,7 +135,7 @@ func isProfile(r memory.NoteRef) bool {
 // renderRepositories writes each repository's notes in the order the project
 // lists them, splitting repositoriesBudget evenly among the repositories that
 // have notes and cutting bodies to fit.
-func renderRepositories(repos []interfaces.SessionMemoryRepository, notes []memory.OrgNote) string {
+func renderRepositories(repos []interfaces.SessionMemoryRepository, notes []memory.OrgNote, uses interfaces.MemoryUseCollector) string {
 	byRepo := make(map[string][]memory.OrgNote, len(repos))
 	for _, n := range notes {
 		byRepo[n.RepositoryID] = append(byRepo[n.RepositoryID], n)
@@ -163,7 +166,12 @@ func renderRepositories(repos []interfaces.SessionMemoryRepository, notes []memo
 				block.WriteString("(more notes: use memory_search)\n")
 				break
 			}
-			block.WriteString(open + cut(neutralize(n.Body), room) + closing)
+			body := neutralize(n.Body)
+			block.WriteString(open + cut(body, room) + closing)
+			// A clipped body is useful context but is not a full note delivery.
+			if uses != nil && len(body) <= room {
+				uses.Use(n.ID)
+			}
 		}
 		b.WriteString(block.String())
 	}
@@ -269,16 +277,26 @@ func (s *Service) ProposeDirective(ctx context.Context, req interfaces.Directive
 	return s.repo.Create(ctx, req.Scope.OrganizationID, n)
 }
 
-func (s *Service) Tools(scope interfaces.SessionMemoryScope, accountID, threadID string) []agentloopsvc.Tool {
+func (s *Service) Tools(scope interfaces.SessionMemoryScope, accountID, threadID string, uses interfaces.MemoryUseCollector) []agentloopsvc.Tool {
 	if validScope(scope) != nil {
 		return nil
 	}
 	session := memorytools.Session{Scope: scope, AccountID: accountID, ThreadID: threadID}
 	return []agentloopsvc.Tool{
 		memorytools.NewSearch(s, session),
-		memorytools.NewRead(s, session),
+		memorytools.NewReadWithUse(s, session, func(id string) {
+			if uses != nil {
+				uses.Use(id)
+			}
+		}),
 		memorytools.NewProposeDirective(s, session),
 	}
+}
+
+func (*Service) NewUseCollector() interfaces.MemoryUseCollector { return memoryuse.NewCollector() }
+
+func (s *Service) RecordUse(ctx context.Context, organizationID string, ids []string) error {
+	return memoryuse.Record(ctx, s.repo, organizationID, ids, s.now())
 }
 
 // scrubbed masks secrets in text and refuses it when one survives the mask.

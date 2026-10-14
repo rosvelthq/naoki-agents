@@ -58,7 +58,7 @@ func TestSectionShowsMapsAndRepoDocsOfLinkedRepositories(t *testing.T) {
 	otherOrgMap.Kind, otherOrgMap.RepositoryID, otherOrgMap.Body = memory.NoteMap, repoA, "OTHER-ORG-MAP"
 	repo.Put(otherOrgMap)
 
-	got, err := sessionmemory.NewService(repo).Section(context.Background(), scope())
+	got, err := sessionmemory.NewService(repo).Section(context.Background(), scope(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,8 +78,27 @@ func TestSectionShowsMapsAndRepoDocsOfLinkedRepositories(t *testing.T) {
 	}
 }
 
+func TestSectionTracksOnlyFullPromptBodies(t *testing.T) {
+	repo := memorytest.NewOrgNotes()
+	mapID := repo.Put(memory.OrgNote{
+		OrganizationID: org, RepositoryID: repoA, Kind: memory.NoteMap, Status: memory.NoteActive,
+		Origin: memory.OriginAgent, Title: "Map", Body: "cmd/ holds the server", ContentHash: "map",
+	})
+	indexID := repo.Put(active(org, "Index only lesson"))
+	svc := sessionmemory.NewService(repo)
+	uses := svc.NewUseCollector()
+
+	if _, err := svc.Section(context.Background(), scope(), uses); err != nil {
+		t.Fatal(err)
+	}
+	ids := uses.IDs()
+	if len(ids) != 1 || ids[0] != mapID {
+		t.Fatalf("prompt uses = %v, want only %s (not index %s)", ids, mapID, indexID)
+	}
+}
+
 func TestSectionIsEmptyWithoutNotes(t *testing.T) {
-	got, err := sessionmemory.NewService(memorytest.NewOrgNotes()).Section(context.Background(), scope())
+	got, err := sessionmemory.NewService(memorytest.NewOrgNotes()).Section(context.Background(), scope(), nil)
 	if err != nil || got != "" {
 		t.Fatalf("section = %q, %v", got, err)
 	}
@@ -103,7 +122,7 @@ func TestSectionIndexIsScopedAndCapped(t *testing.T) {
 	foreignRepo.RepositoryID = foreign
 	repo.Put(foreignRepo)
 
-	got, err := sessionmemory.NewService(repo).Section(context.Background(), scope())
+	got, err := sessionmemory.NewService(repo).Section(context.Background(), scope(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +152,7 @@ func TestSectionStaysUnderTheCap(t *testing.T) {
 	for i := 0; i < 25; i++ {
 		repo.Put(active(org, fmt.Sprintf("Lesson with a long title to fill the index %02d %s", i, strings.Repeat("t", 90))))
 	}
-	got, err := sessionmemory.NewService(repo).Section(context.Background(), scope())
+	got, err := sessionmemory.NewService(repo).Section(context.Background(), scope(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -299,11 +318,11 @@ func TestProposeDirectiveMasksSecrets(t *testing.T) {
 
 func TestToolsNeedAScope(t *testing.T) {
 	svc := sessionmemory.NewService(memorytest.NewOrgNotes())
-	if tools := svc.Tools(interfaces.SessionMemoryScope{OrganizationID: org}, account, thread); len(tools) != 0 {
+	if tools := svc.Tools(interfaces.SessionMemoryScope{OrganizationID: org}, account, thread, nil); len(tools) != 0 {
 		t.Fatalf("tools without a project: %d", len(tools))
 	}
 	var names []string
-	for _, tool := range svc.Tools(scope(), account, thread) {
+	for _, tool := range svc.Tools(scope(), account, thread, nil) {
 		names = append(names, tool.Schema().Name)
 	}
 	if strings.Join(names, ",") != "memory_search,memory_read,naoki_propose_directive" {
@@ -326,7 +345,7 @@ func TestSectionListsTheRepositoryProfileFirstWithItsRepository(t *testing.T) {
 		repo.Put(active(org, fmt.Sprintf("Lesson %02d", i)))
 	}
 
-	got, err := sessionmemory.NewService(repo).Section(context.Background(), scope())
+	got, err := sessionmemory.NewService(repo).Section(context.Background(), scope(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

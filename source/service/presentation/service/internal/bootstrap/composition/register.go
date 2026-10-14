@@ -1563,6 +1563,7 @@ func registerSessionUseCases(app *App, deps RegisterDeps) {
 			PersistAgent:      persistAgent,
 			UserMemory:        di.MustGet[interfaces.UserMemoryService](r),
 			SessionMemory:     di.MustGet[interfaces.SessionMemoryService](r),
+			Logger:            deps.Logger,
 			// One cheap one-shot call after every turn, off the turn's path.
 			StateKeeper: statekeeper.NewService(statekeeper.Deps{
 				LLM:     deps.LLMRegistry.StrictRoutingClient(),

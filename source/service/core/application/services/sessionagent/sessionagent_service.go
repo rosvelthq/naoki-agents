@@ -15,6 +15,7 @@ import (
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	domainenvironment "naokiagents/service/core/domain/environment"
 	"naokiagents/service/core/domain/llmusage"
+	domainlog "naokiagents/service/core/domain/log"
 	"naokiagents/service/core/ports/output"
 )
 
@@ -48,6 +49,7 @@ type service struct {
 	userMemory        interfaces.UserMemoryService
 	sessionMemory     interfaces.SessionMemoryService
 	stateKeeper       interfaces.SessionStateKeeperService
+	logger            output.Logger
 }
 
 // Deps wires session agent tool and loop dependencies.
@@ -93,6 +95,7 @@ type Deps struct {
 	// StateKeeper folds every finished turn into the session's state (title,
 	// summary, pending…) outside the turn. Nil keeps no state.
 	StateKeeper interfaces.SessionStateKeeperService
+	Logger      output.Logger
 }
 
 func NewService(d Deps) interfaces.SessionAgentService {
@@ -138,6 +141,7 @@ func NewService(d Deps) interfaces.SessionAgentService {
 		userMemory:        d.UserMemory,
 		sessionMemory:     d.SessionMemory,
 		stateKeeper:       d.StateKeeper,
+		logger:            d.Logger,
 	}
 }
 
@@ -154,17 +158,24 @@ func (s *service) RunTurn(ctx context.Context, req interfaces.SessionAgentTurnRe
 		OrgID:     req.OrgID,
 		Events:    req.Events,
 		ThreadID:  req.ThreadID,
+		MemoryUse: req.MemoryUse,
 	})
 	if err != nil {
 		return interfaces.SessionAgentTurnResult{}, err
 	}
-
 	llm := req.LLM
 	if llm == nil {
 		llm = s.llm
 	}
 	if llm == nil {
 		return interfaces.SessionAgentTurnResult{}, fmt.Errorf("sessionagent: llm client is required")
+	}
+	if s.sessionMemory != nil && req.MemoryUse != nil {
+		defer func() {
+			if err := s.sessionMemory.RecordUse(context.WithoutCancel(ctx), req.OrgID, req.MemoryUse.IDs()); err != nil && s.logger != nil {
+				s.logger.Log(domainlog.NewWarn("session: memory: usage counters not saved", domainlog.Fields("error", err.Error())))
+			}
+		}()
 	}
 
 	events := &agentloopsvc.RunEvents{

@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -390,7 +391,11 @@ func (u *UseCase) streamAgentRunAttached(ctx context.Context, cmd Command, lease
 			return
 		}
 		cleanStop = result.StopReason == agentloop.StopDone || result.StopReason == agentloop.StopAwaitingUser
-		if text := threadturn.FailureNotice(result.ProviderErr); text != "" {
+		text := threadturn.FailureNotice(result.ProviderErr)
+		if errors.Is(result.ProviderErr, output.ErrLLMContextTooLong) {
+			text = threadturn.ContextTooLongNotice
+		}
+		if text != "" {
 			u.noticeTurn(context.WithoutCancel(runCtx), prepared, cmd.ConversationID, text, emit)
 		}
 		_ = emit(sendlib.StreamEvent{

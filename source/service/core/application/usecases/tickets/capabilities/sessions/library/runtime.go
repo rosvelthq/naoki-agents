@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -762,7 +763,11 @@ func (r Runtime) runOneAgentTurn(
 			err = sealErr
 		}
 	}
-	if text := threadturn.FailureNotice(result.ProviderErr); text != "" {
+	text := threadturn.FailureNotice(result.ProviderErr)
+	if errors.Is(result.ProviderErr, output.ErrLLMContextTooLong) {
+		text = threadturn.ContextTooLongNotice
+	}
+	if text != "" {
 		if row, noticeErr := threadturn.Notice(context.WithoutCancel(ctx), r.Conversations, prepared.OrgID, prepared.ChatThreadID, marker, text); noticeErr == nil {
 			emitCommitted(emit, row)
 		}

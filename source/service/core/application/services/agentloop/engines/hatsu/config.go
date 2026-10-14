@@ -16,9 +16,9 @@ type Config struct {
 	StallThreshold      int
 	NoProgressThreshold int
 
-	CompactionThresholdBytes int
-	KeepRecentToolResults    int
-	ReusablePrefix           bool
+	CompactionThresholdTokens int
+	KeepRecentToolResults     int
+	ReusablePrefix            bool
 
 	// InterruptPollEvery is how often a running LLM call checks for an
 	// interrupt requested on another replica.
@@ -27,16 +27,16 @@ type Config struct {
 
 func DefaultConfig() Config {
 	return Config{
-		Temperature:              0.3,
-		MaxIterations:            200,
-		MaxWallClock:             30 * time.Minute,
-		MaxToolFailures:          3,
-		StallThreshold:           3,
-		NoProgressThreshold:      5,
-		CompactionThresholdBytes: 0,
-		KeepRecentToolResults:    8,
-		ReusablePrefix:           false,
-		InterruptPollEvery:       2 * time.Second,
+		Temperature:               0.3,
+		MaxIterations:             200,
+		MaxWallClock:              30 * time.Minute,
+		MaxToolFailures:           3,
+		StallThreshold:            3,
+		NoProgressThreshold:       5,
+		CompactionThresholdTokens: 100_000,
+		KeepRecentToolResults:     8,
+		ReusablePrefix:            false,
+		InterruptPollEvery:        2 * time.Second,
 	}
 }
 
@@ -63,8 +63,8 @@ func (c Config) withDefaults() Config {
 	if c.NoProgressThreshold == 0 {
 		c.NoProgressThreshold = d.NoProgressThreshold
 	}
-	if c.CompactionThresholdBytes == 0 {
-		c.CompactionThresholdBytes = d.CompactionThresholdBytes
+	if c.CompactionThresholdTokens == 0 {
+		c.CompactionThresholdTokens = d.CompactionThresholdTokens
 	}
 	if c.KeepRecentToolResults == 0 {
 		c.KeepRecentToolResults = d.KeepRecentToolResults

@@ -19,4 +19,7 @@ func TestFailureNotice(t *testing.T) {
 	if FailureNotice(errors.New("upstream 500")) != "" || FailureNotice(nil) != "" {
 		t.Fatal("only failures the user can fix get a notice")
 	}
+	if !strings.Contains(ContextTooLongNotice, "too long for the model's context window") {
+		t.Fatalf("context notice = %q", ContextTooLongNotice)
+	}
 }

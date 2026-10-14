@@ -2,9 +2,9 @@ package hatsu
 
 import "testing"
 
-func TestDefaultConfig_CompactionDisabledByDefault(t *testing.T) {
-	if got := DefaultConfig().CompactionThresholdBytes; got != 0 {
-		t.Fatalf("CompactionThresholdBytes = %d, want 0", got)
+func TestDefaultConfig_CompactionUsesTokens(t *testing.T) {
+	if got := DefaultConfig().CompactionThresholdTokens; got != 100_000 {
+		t.Fatalf("CompactionThresholdTokens = %d, want 100000", got)
 	}
 }
 

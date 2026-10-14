@@ -97,6 +97,12 @@ type loopState struct {
 	// latestUpdatePlanCallID pins the most recent update_plan tool result so
 	// compaction never elides the agent's active checklist.
 	latestUpdatePlanCallID string
+
+	// A provider's prompt usage is more accurate than a byte estimate. The byte
+	// count lets us account for the messages appended after that response.
+	lastContextTokens     int
+	lastConversationBytes int
+	hasContextUsage       bool
 }
 
 func (s *loopState) injectInbound(ctx context.Context) error {

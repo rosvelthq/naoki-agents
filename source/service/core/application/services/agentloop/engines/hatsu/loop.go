@@ -37,12 +37,16 @@ func (s *loopState) runLoop(ctx context.Context) (agentloop.RunResult, error) {
 		s.compactIfNeeded()
 		s.iterate()
 
-		resp, err := s.callLLMWatchingInterrupts(ctx)
+		resp, err := s.callLLMWithContextRecovery(ctx)
 		if err != nil {
 			s.emitTurn(ctx, nil, err)
 			s.logger.Log(domainlog.NewError("agentloop: llm call failed",
 				domainlog.Fields("iteration", s.iterations, "tokens", s.totalTokens, "err", err.Error())))
-			s.lastContent = fmt.Sprintf("llm call failed at iteration %d: %v", s.iterations, err)
+			if errors.Is(err, output.ErrLLMContextTooLong) {
+				s.lastContent = "The conversation is too long for this model's context window."
+			} else {
+				s.lastContent = fmt.Sprintf("llm call failed at iteration %d: %v", s.iterations, err)
+			}
 			// An interrupt that cancelled the call surfaces as a provider error;
 			// report it as what it was.
 			if s.shouldStop(ctx) {
@@ -58,6 +62,7 @@ func (s *loopState) runLoop(ctx context.Context) (agentloop.RunResult, error) {
 			return res, nil
 		}
 		s.totalTokens += resp.Usage.TotalTokens
+		s.recordContextUsage(resp.Usage)
 
 		if len(resp.ToolCalls) == 0 {
 			msg := output.LLMMessage{
@@ -152,6 +157,30 @@ func (s *loopState) runLoop(ctx context.Context) (agentloop.RunResult, error) {
 			}
 		}
 	}
+}
+
+// callLLMWithContextRecovery retries only context-limit failures after making
+// progressively more room. It remains in the same loop iteration: no tool
+// failure or stall state is recorded for a rejected request.
+func (s *loopState) callLLMWithContextRecovery(ctx context.Context) (output.LLMSendResponse, error) {
+	resp, err := s.callLLMWatchingInterrupts(ctx)
+	if !errors.Is(err, output.ErrLLMContextTooLong) {
+		return resp, err
+	}
+
+	for _, keep := range []int{2, 0} {
+		freed := s.elideToolResults(keep)
+		if freed <= 0 {
+			break
+		}
+		s.logger.Log(domainlog.NewWarn("agentloop: retrying llm call after context compaction",
+			domainlog.Fields("iteration", s.iterations, "keep_recent_tool_results", keep, "bytes_freed", freed)))
+		resp, err = s.callLLMWatchingInterrupts(ctx)
+		if !errors.Is(err, output.ErrLLMContextTooLong) {
+			return resp, err
+		}
+	}
+	return resp, err
 }
 
 func (s *loopState) result(reason agentloop.StopReason) agentloop.RunResult {

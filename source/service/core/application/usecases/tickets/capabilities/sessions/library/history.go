@@ -8,6 +8,12 @@ import (
 	"naokiagents/service/core/ports/output"
 )
 
+const (
+	imageTokenEstimate = 1_500
+	elidedToolNotice   = "[earlier tool output elided to conserve context]"
+	keepRecentTools    = 8
+)
+
 func ResolveModel(requested, defaultModel string) (string, error) {
 	model := strings.TrimSpace(requested)
 	if model == "" {
@@ -25,7 +31,7 @@ func estimateTokens(msg output.LLMMessage) int {
 		switch part.Type {
 		case "image":
 			// Truncation heuristic only — billing uses provider-reported usage tokens.
-			n += (len(part.ImageB64) + len(part.ImageURL) + len(part.MediaType)) / 4
+			n += imageTokenEstimate
 		default:
 			n += len(part.Text) / 4
 		}
@@ -48,12 +54,14 @@ func toolResultCallID(role output.LLMMessageRole) (string, bool) {
 	return s[len(prefix):], true
 }
 
-// TruncateByTokens drops the oldest tool-aware groups until the estimate fits.
-// It never splits an assistant tool_calls message from its tool results.
+// TruncateByTokens elides old tool outputs before dropping the oldest
+// tool-aware groups. It never splits an assistant tool_calls message from its
+// tool results.
 func TruncateByTokens(msgs []output.LLMMessage, maxTokens int) []output.LLMMessage {
 	if maxTokens <= 0 || len(msgs) == 0 {
 		return msgs
 	}
+	msgs = elideToolResultsToFit(msgs, maxTokens)
 	groups := groupToolAware(msgs)
 	total := 0
 	start := len(groups)
@@ -77,6 +85,37 @@ func TruncateByTokens(msgs []output.LLMMessage, maxTokens int) []output.LLMMessa
 		out = append(out, g...)
 	}
 	return out
+}
+
+func elideToolResultsToFit(msgs []output.LLMMessage, maxTokens int) []output.LLMMessage {
+	if messageTokens(msgs) <= maxTokens {
+		return msgs
+	}
+	out := append([]output.LLMMessage(nil), msgs...)
+	var toolIdx []int
+	for i, m := range out {
+		if strings.HasPrefix(string(m.Role), "tool:") {
+			toolIdx = append(toolIdx, i)
+		}
+	}
+	for _, i := range toolIdx[:max(0, len(toolIdx)-keepRecentTools)] {
+		if len(out[i].Content) <= len(elidedToolNotice)+40 {
+			continue
+		}
+		out[i].Content = fmt.Sprintf("%s (was %d bytes)", elidedToolNotice, len(out[i].Content))
+		if messageTokens(out) <= maxTokens {
+			return out
+		}
+	}
+	return out
+}
+
+func messageTokens(msgs []output.LLMMessage) int {
+	total := 0
+	for _, m := range msgs {
+		total += estimateTokens(m)
+	}
+	return total
 }
 
 func groupToolAware(msgs []output.LLMMessage) [][]output.LLMMessage {

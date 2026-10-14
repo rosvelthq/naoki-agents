@@ -308,13 +308,11 @@ func registerWorkerTicketPipelineUseCases(app *App, deps WorkerRegisterDeps) {
 			return nil, err
 		}
 		loop := newTrackedAgentLoop(agentloophatsu.Config{
-			Model:                    execModel,
-			MaxTokens:                deps.Jobs.Execution.MaxTokens,
-			MaxIterations:            deps.Jobs.Execution.MaxIterations,
-			MaxWallClock:             wallClock,
-			ReusablePrefix:           true,
-			CompactionThresholdBytes: 200_000,
-			KeepRecentToolResults:    8,
+			Model:          execModel,
+			MaxTokens:      deps.Jobs.Execution.MaxTokens,
+			MaxIterations:  deps.Jobs.Execution.MaxIterations,
+			MaxWallClock:   wallClock,
+			ReusablePrefix: true,
 		}, deps.Logger, di.MustGet[output.LLMUsageRepository](r), deps.PricingCatalog, di.MustGet[interfaces.MonthlyLLMLimitService](r))
 		return processexecution.NewUseCase(
 			deps.Ecosystem,

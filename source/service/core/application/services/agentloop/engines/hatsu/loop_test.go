@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -21,11 +22,14 @@ type fakeAgent struct {
 	errs      []error
 	calls     int
 	lastOpts  output.LLMSendOptions
+	limits    output.ModelLimits
+	requests  [][]output.LLMMessage
 }
 
-func (f *fakeAgent) SendMessage(_ context.Context, _ []output.LLMMessage,
+func (f *fakeAgent) SendMessage(_ context.Context, messages []output.LLMMessage,
 	_ []output.ToolSchema, opts output.LLMSendOptions,
 ) (output.LLMSendResponse, error) {
+	f.requests = append(f.requests, append([]output.LLMMessage(nil), messages...))
 	f.lastOpts = opts
 	idx := f.calls
 	f.calls++
@@ -41,7 +45,7 @@ func (f *fakeAgent) SendMessage(_ context.Context, _ []output.LLMMessage,
 	return output.LLMSendResponse{Content: "fallback", FinishReason: output.FinishStop}, nil
 }
 
-func (f *fakeAgent) ModelLimits(string) output.ModelLimits { return output.ModelLimits{} }
+func (f *fakeAgent) ModelLimits(string) output.ModelLimits { return f.limits }
 
 func (f *fakeAgent) Complete(context.Context, []output.LLMMessage, output.LLMCompleteOptions) (output.LLMCompleteResult, error) {
 	return output.LLMCompleteResult{}, nil
@@ -268,6 +272,58 @@ func TestRun_TransientAdapterExhaustionDoesNotRetryAtLoopLevel(t *testing.T) {
 	}
 	if agent.calls != 1 {
 		t.Fatalf("SendMessage calls = %d, want 1", agent.calls)
+	}
+}
+
+func TestRun_ContextOverflowElidesAndRetries(t *testing.T) {
+	agent := &fakeAgent{
+		errs:      []error{output.ErrLLMContextTooLong, nil},
+		responses: []output.LLMSendResponse{{Content: "done", FinishReason: output.FinishStop}},
+	}
+	in := newRunInput(agent)
+	in.Conversation = append(in.Conversation,
+		bigToolResult("old", 5_000), bigToolResult("recent-1", 5_000), bigToolResult("recent-2", 5_000))
+	res, err := New(Config{MaxIterations: 1, CompactionThresholdTokens: 1_000_000}, nil).Run(context.Background(), in)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if res.StopReason != agentloop.StopDone || agent.calls != 2 {
+		t.Fatalf("stop/calls = %q/%d, want DONE/2", res.StopReason, agent.calls)
+	}
+	if !strings.HasPrefix(agent.requests[1][1].Content, elidedNotice) {
+		t.Fatalf("old tool result was not elided before retry: %q", agent.requests[1][1].Content)
+	}
+}
+
+func TestRun_ContextOverflowExhaustedStopsWithProviderError(t *testing.T) {
+	agent := &fakeAgent{errs: []error{output.ErrLLMContextTooLong, output.ErrLLMContextTooLong, output.ErrLLMContextTooLong}}
+	in := newRunInput(agent)
+	for i := 0; i < 4; i++ {
+		in.Conversation = append(in.Conversation, bigToolResult(fmt.Sprintf("tool-%d", i), 5_000))
+	}
+	res, err := New(Config{MaxIterations: 1, CompactionThresholdTokens: 1_000_000}, nil).Run(context.Background(), in)
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if res.StopReason != agentloop.StopProviderError || !errors.Is(res.ProviderErr, output.ErrLLMContextTooLong) {
+		t.Fatalf("stop/error = %q/%v, want PROVIDER_ERROR/context too long", res.StopReason, res.ProviderErr)
+	}
+	if !strings.Contains(res.FinalMessage, "too long for this model's context window") {
+		t.Fatalf("FinalMessage = %q, want clear context-limit error", res.FinalMessage)
+	}
+	if agent.calls != 3 {
+		t.Fatalf("SendMessage calls = %d, want 3", agent.calls)
+	}
+}
+
+func TestRun_ContextOverflowDoesNotRetryWithoutFreedBytes(t *testing.T) {
+	agent := &fakeAgent{errs: []error{output.ErrLLMContextTooLong}}
+	res, err := New(Config{MaxIterations: 1, CompactionThresholdTokens: 1_000_000}, nil).Run(context.Background(), newRunInput(agent))
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	if res.StopReason != agentloop.StopProviderError || agent.calls != 1 {
+		t.Fatalf("stop/calls = %q/%d, want PROVIDER_ERROR/1", res.StopReason, agent.calls)
 	}
 }
 

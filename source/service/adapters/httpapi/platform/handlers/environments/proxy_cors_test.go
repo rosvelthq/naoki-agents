@@ -244,3 +244,41 @@ func (f *fakeEnvProvider) DialAddress(_ context.Context, ref ecosystem.UnitRef, 
 	}
 	return f.addr, nil
 }
+
+// A forged sibling Origin must not open a WebSocket without the session cookie:
+// terminal (ttyd) and desktop (noVNC) previews are interactive only over WebSocket.
+func TestProxy_siblingOriginWebSocketRequiresSessionCookie(t *testing.T) {
+	siblingRoute := "01932f4a-bbbb-4bbb-8ccc-2b3c4d5e6f7a"
+	row := &environment.Environment{ID: testEnvironmentID, OrganizationID: "org-1", ProjectID: "prj-1", Status: environment.StatusRunning}
+	env := &fakeEnvProvider{addr: "127.0.0.1:1"}
+	p, err := NewProxy(
+		ProxyConfig{EnvironmentDomain: "localhost"},
+		newRBACTestContainer(nil),
+		fakeRouting{row: row, endpoints: []environment.Endpoint{
+			{ID: testRouteID, EnvironmentID: testEnvironmentID, ContainerName: "terminal", HostPort: 8080, ContainerPort: 7681, ContainerRef: "c1"},
+			{ID: siblingRoute, EnvironmentID: testEnvironmentID, ContainerName: "web", HostPort: 8081, ContainerPort: 8080},
+		}},
+		env,
+		fakeAuth{},
+		"test-session-secret",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "https://"+testRouteID+".naoki.localhost:8080/ws", nil)
+	req.Host = testRouteID + ".naoki.localhost:8080"
+	req.Header.Set("Origin", "https://"+siblingRoute+".naoki.localhost:8080")
+	req.Header.Set("Connection", "Upgrade")
+	req.Header.Set("Upgrade", "websocket")
+	p.Wrap(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		t.Fatal("next should not run")
+	})).ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("WebSocket with a sibling Origin and no cookie: code = %d, want 401", rec.Code)
+	}
+	if env.called {
+		t.Fatal("upstream must not be reached without a session")
+	}
+}

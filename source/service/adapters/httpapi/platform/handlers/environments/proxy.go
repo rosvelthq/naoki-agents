@@ -168,7 +168,13 @@ func (p *Proxy) Wrap(next http.Handler) http.Handler {
 		// (fetch credentials default is same-origin). Origin is browser-set; do not
 		// special-case paths. Navigation (no Origin) still requires the cookie.
 		// Do NOT write CORS on w here — ReverseProxy + ModifyResponse owns ACAO.
-		if p.isCrossHostSiblingOrigin(r.Context(), r.Header.Get("Origin"), row.ID, hostRoute.RouteID) {
+		//
+		// WebSocket upgrades never take this path: Origin is trivially forged outside
+		// a browser, and a terminal (ttyd) or desktop (noVNC) preview is interactive
+		// only over WebSocket, so the session cookie is always required there. A
+		// browser's sibling WebSocket carries the destination host's own cookie,
+		// which the multi-host bootstrap sets on every endpoint host.
+		if !isWebSocketUpgrade(r) && p.isCrossHostSiblingOrigin(r.Context(), r.Header.Get("Origin"), row.ID, hostRoute.RouteID) {
 			p.servePublic(w, r, row, endpoint)
 			return
 		}

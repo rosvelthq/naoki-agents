@@ -16,6 +16,7 @@ import (
 	"naokiagents/service/adapters/httpapi/platform/internal/testorgscope"
 	getconversation "naokiagents/service/core/application/usecases/chat/resources/conversations/get"
 	rewindsession "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/rewind"
+	versionmarks "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/versionmarks"
 	"naokiagents/service/core/domain/auth"
 	domchat "naokiagents/service/core/domain/chat"
 	domainlog "naokiagents/service/core/domain/log"
@@ -43,6 +44,7 @@ type fakeConversations struct {
 	rows     []conversations.Message
 	lastTail conversations.Tail
 	lastList conversations.List
+	marks    map[string]conversations.VersionMark
 }
 
 func (f *fakeConversations) GetThread(_ context.Context, q conversations.GetThread) (conversations.Thread, error) {
@@ -107,6 +109,27 @@ func (f *fakeConversations) Append(_ context.Context, cmd conversations.Append) 
 		}))
 	}
 	return rows, nil
+}
+
+func (f *fakeConversations) ListVersionMarks(_ context.Context, _ conversations.ListVersionMarks) ([]conversations.VersionMark, error) {
+	var out []conversations.VersionMark
+	for _, mark := range f.marks {
+		out = append(out, mark)
+	}
+	return out, nil
+}
+
+func (f *fakeConversations) SetVersionMark(_ context.Context, cmd conversations.SetVersionMark) (*conversations.VersionMark, error) {
+	if f.marks == nil {
+		f.marks = map[string]conversations.VersionMark{}
+	}
+	if cmd.Name == nil && !cmd.Favorite {
+		delete(f.marks, cmd.TurnID)
+		return nil, nil
+	}
+	mark := conversations.VersionMark{TurnID: cmd.TurnID, Name: cmd.Name, Favorite: cmd.Favorite, UpdatedAt: time.Date(2026, 10, 14, 12, 0, 0, 0, time.UTC)}
+	f.marks[cmd.TurnID] = mark
+	return &mark, nil
 }
 
 // add appends a published row at the next position.
@@ -226,14 +249,15 @@ func (f *fakeAccounts) GetEmailsByAccountIDs(_ context.Context, ids []string) (m
 
 type env struct {
 	// rewind, when set, is the session rewind use case the scope serves.
-	rewind      *rewindsession.UseCase
-	accounts    *fakeAccounts
-	attachments interfaces.MessageAttachmentsService
-	conv        *fakeConversations
-	enforcer    *fakeEnforcer
-	tickets     *fakeTickets
-	logger      *fakeLogger
-	handler     *Handler
+	rewind       *rewindsession.UseCase
+	versionMarks *versionmarks.UseCase
+	accounts     *fakeAccounts
+	attachments  interfaces.MessageAttachmentsService
+	conv         *fakeConversations
+	enforcer     *fakeEnforcer
+	tickets      *fakeTickets
+	logger       *fakeLogger
+	handler      *Handler
 }
 
 func newEnv(typ conversations.ThreadType) *env {
@@ -275,6 +299,9 @@ func (e *env) requestWith(method, target, body string) *http.Request {
 	})
 	if e.rewind != nil {
 		_ = di.AddScoped(b, func(di.Resolver) (*rewindsession.UseCase, error) { return e.rewind, nil })
+	}
+	if e.versionMarks != nil {
+		_ = di.AddScoped(b, func(di.Resolver) (*versionmarks.UseCase, error) { return e.versionMarks, nil })
 	}
 	if e.attachments != nil {
 		_ = di.AddScoped(b, func(di.Resolver) (interfaces.MessageAttachmentsService, error) { return e.attachments, nil })

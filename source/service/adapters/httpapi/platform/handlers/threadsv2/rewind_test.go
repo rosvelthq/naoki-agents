@@ -14,6 +14,7 @@ import (
 	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/application/usecases/testutil"
 	rewindsession "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/rewind"
+	versionmarks "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/versionmarks"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/services/conversations"
 )
@@ -64,6 +65,7 @@ func (e *env) session(busy bool, restorer interfaces.SessionCodeRestoreService) 
 		},
 	}
 	e.rewind = rewindsession.NewUseCase(tickets, &testutil.MockTicketMemberRepository{}, state, e.conv, restorer, rewindsession.Options{})
+	e.versionMarks = versionmarks.NewUseCase(e.rewind, e.conv)
 	return e
 }
 

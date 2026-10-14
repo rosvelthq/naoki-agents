@@ -68,6 +68,13 @@ type Conversations interface {
 	// TouchLease restarts the clock of a lease its holder still owns: the
 	// heartbeat of long turns. ErrLeaseLost when the lease is gone or taken.
 	TouchLease(ctx context.Context, cmd TouchLease) error
+
+	// ListVersionMarks returns marks for finished turns visible in a thread's
+	// fork lineage. Marks are keyed by turn because a child sees parent turns.
+	ListVersionMarks(ctx context.Context, q ListVersionMarks) ([]VersionMark, error)
+	// SetVersionMark replaces one mark. A nil result means the empty mark was
+	// deleted (name nil and favorite false).
+	SetVersionMark(ctx context.Context, cmd SetVersionMark) (*VersionMark, error)
 }
 
 // ThreadType is the kind of conversation. ASSISTANT is the assistant chat,
@@ -330,6 +337,28 @@ type ReleaseLease struct {
 	ThreadID       string
 	Kind           LeaseKind
 	LeaseID        string
+}
+
+// VersionMark is the optional label and favorite state for one finished turn.
+type VersionMark struct {
+	TurnID    string
+	Name      *string
+	Favorite  bool
+	UpdatedAt time.Time
+}
+
+type ListVersionMarks struct {
+	OrganizationID string
+	ThreadID       string
+}
+
+type SetVersionMark struct {
+	OrganizationID string
+	TurnID         string
+	TicketID       string
+	Name           *string
+	Favorite       bool
+	UpdatedBy      string
 }
 
 // invalid wraps ErrInvalid with the field that failed.

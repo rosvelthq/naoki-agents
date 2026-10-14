@@ -302,3 +302,11 @@ func (f *fakeConversations) TouchLease(ctx context.Context, cmd conversations.To
 func (*fakeConversations) ReleaseLease(context.Context, conversations.ReleaseLease) error {
 	return nil
 }
+
+func (*fakeConversations) ListVersionMarks(context.Context, conversations.ListVersionMarks) ([]conversations.VersionMark, error) {
+	return nil, nil
+}
+
+func (*fakeConversations) SetVersionMark(context.Context, conversations.SetVersionMark) (*conversations.VersionMark, error) {
+	return nil, nil
+}

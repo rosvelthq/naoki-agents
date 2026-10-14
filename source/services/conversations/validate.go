@@ -22,9 +22,10 @@ func (c CreateThread) Validate() error {
 	return nil
 }
 
-func (q GetThread) Validate() error   { return requireThread(q.OrganizationID, q.ThreadID) }
-func (q ListThreads) Validate() error { return requireOrg(q.OrganizationID) }
-func (q Queued) Validate() error      { return requireThread(q.OrganizationID, q.ThreadID) }
+func (q GetThread) Validate() error        { return requireThread(q.OrganizationID, q.ThreadID) }
+func (q ListVersionMarks) Validate() error { return requireThread(q.OrganizationID, q.ThreadID) }
+func (q ListThreads) Validate() error      { return requireOrg(q.OrganizationID) }
+func (q Queued) Validate() error           { return requireThread(q.OrganizationID, q.ThreadID) }
 
 func (q LatestEvents) Validate() error {
 	if err := requireOrg(q.OrganizationID); err != nil {
@@ -206,6 +207,22 @@ func (c ReleaseLease) Validate() error {
 		return invalid("Kind", fmt.Sprintf("%q is not a lease kind", c.Kind))
 	}
 	return requireID("LeaseID", c.LeaseID)
+}
+
+func (c SetVersionMark) Validate() error {
+	if err := requireOrg(c.OrganizationID); err != nil {
+		return err
+	}
+	if c.TurnID == "" {
+		return invalid("TurnID", "is required")
+	}
+	if c.TicketID == "" {
+		return invalid("TicketID", "is required")
+	}
+	if c.UpdatedBy == "" {
+		return invalid("UpdatedBy", "is required")
+	}
+	return nil
 }
 
 // Validate checks that a new row is coherent: its author matches its type and

@@ -143,6 +143,7 @@ import (
 	rewindsession "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/rewind"
 	sendsessionmessage "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/send"
 	transitionsession "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/transition"
+	versionmarks "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/versionmarks"
 	listactionbindings "naokiagents/service/core/application/usecases/tickets/resources/actionbindings/list"
 	upsertactionbindings "naokiagents/service/core/application/usecases/tickets/resources/actionbindings/upsert"
 	listactionruns "naokiagents/service/core/application/usecases/tickets/resources/actionruns/list"
@@ -1728,6 +1729,9 @@ func registerSessionUseCases(app *App, deps RegisterDeps) {
 			di.MustGet[interfaces.SessionCodeRestoreService](r),
 			rewindsession.Options{LeaseTimeout: lease, MaxMessages: deps.Sessions.MaxHistoryMessages},
 		), nil
+	})
+	AddScoped(app, func(r di.Resolver) (*versionmarks.UseCase, error) {
+		return versionmarks.NewUseCase(di.MustGet[*rewindsession.UseCase](r), deps.Conversations), nil
 	})
 	AddScoped(app, func(r di.Resolver) (*enqueuesession.UseCase, error) {
 		return enqueuesession.NewUseCase(

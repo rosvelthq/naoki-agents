@@ -311,6 +311,47 @@ func TestIntegrationAppendIsIdempotentAndPayloadReplacementKeepsPosition(t *test
 	}
 }
 
+func TestIntegrationVersionMarksFollowForkLineage(t *testing.T) {
+	svc, db, org, account, _ := integrationService(t)
+	parent, err := svc.CreateThread(context.Background(), CreateThread{OrganizationID: org, Type: ThreadChat, Members: []string{account}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	turns, err := svc.Append(context.Background(), Append{OrganizationID: org, ThreadID: parent.ID, Messages: []NewMessage{userMessage(t, account)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn := turns[0]
+	ended, err := NewPayload(EventView{Kind: EventTurnEnded, Status: TurnCompleted}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Append(context.Background(), Append{OrganizationID: org, ThreadID: parent.ID, Messages: []NewMessage{{Type: TypeEvent, TurnID: &turn.ID, Payload: ended}}}); err != nil {
+		t.Fatal(err)
+	}
+	name := "before restore"
+	mark, err := svc.SetVersionMark(context.Background(), SetVersionMark{OrganizationID: org, TurnID: turn.ID, TicketID: dbUUID(t, db), Name: &name, Favorite: true, UpdatedBy: account})
+	if err != nil || mark == nil || mark.Name == nil || *mark.Name != name || !mark.Favorite {
+		t.Fatalf("set mark = %#v, %v", mark, err)
+	}
+	child, err := svc.ForkThread(context.Background(), ForkThread{OrganizationID: org, ThreadID: parent.ID, AtPosition: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	marks, err := svc.ListVersionMarks(context.Background(), ListVersionMarks{OrganizationID: org, ThreadID: child.ID})
+	if err != nil || len(marks) != 1 || marks[0].TurnID != turn.ID {
+		t.Fatalf("child marks = %#v, %v", marks, err)
+	}
+	deleted, err := svc.SetVersionMark(context.Background(), SetVersionMark{OrganizationID: org, TurnID: turn.ID, TicketID: dbUUID(t, db), UpdatedBy: account})
+	if err != nil || deleted != nil {
+		t.Fatalf("delete mark = %#v, %v", deleted, err)
+	}
+	marks, err = svc.ListVersionMarks(context.Background(), ListVersionMarks{OrganizationID: org, ThreadID: child.ID})
+	if err != nil || len(marks) != 0 {
+		t.Fatalf("marks after delete = %#v, %v", marks, err)
+	}
+}
+
 func TestIntegrationSendLeaseAlsoSerializesChatThreads(t *testing.T) {
 	svc, db, org, account, _ := integrationService(t)
 	chat, err := svc.CreateThread(context.Background(), CreateThread{OrganizationID: org, Type: ThreadChat, Members: []string{account}})

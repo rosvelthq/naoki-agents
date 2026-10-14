@@ -15,25 +15,27 @@ import (
 	"naokiagents/services/conversations/internal/threads"
 	threadscreate "naokiagents/services/conversations/internal/threads/create"
 	threadsfork "naokiagents/services/conversations/internal/threads/fork"
+	"naokiagents/services/conversations/internal/versionmarks"
 )
 
 func New(db *sql.DB) conversations.Conversations {
 	return &service{
-		threads: threads.New(db), messages: messages.New(db), create: threadscreate.New(threadscreate.NewPostgres(db)), fork: threadsfork.New(threadsfork.NewPostgres(db)), append: messagesappend.New(messagesappend.NewPostgres(db)), publish: messagespublish.New(messagespublish.NewPostgres(db)), tail: messagestail.New(messagestail.NewPostgres(db)), edit: edit.New(edit.NewPostgres(db)), redact: messagesredact.New(messagesredact.NewPostgres(db)), lease: lease.New(lease.NewPostgres(db)),
+		threads: threads.New(db), messages: messages.New(db), create: threadscreate.New(threadscreate.NewPostgres(db)), fork: threadsfork.New(threadsfork.NewPostgres(db)), append: messagesappend.New(messagesappend.NewPostgres(db)), publish: messagespublish.New(messagespublish.NewPostgres(db)), tail: messagestail.New(messagestail.NewPostgres(db)), edit: edit.New(edit.NewPostgres(db)), redact: messagesredact.New(messagesredact.NewPostgres(db)), lease: lease.New(lease.NewPostgres(db)), versionMarks: versionmarks.New(db),
 	}
 }
 
 type service struct {
-	threads  *threads.Queries
-	messages *messages.Queries
-	create   *threadscreate.UseCase
-	fork     *threadsfork.UseCase
-	append   *messagesappend.UseCase
-	publish  *messagespublish.UseCase
-	tail     *messagestail.UseCase
-	edit     *edit.UseCase
-	redact   *messagesredact.UseCase
-	lease    *lease.UseCase
+	threads      *threads.Queries
+	messages     *messages.Queries
+	create       *threadscreate.UseCase
+	fork         *threadsfork.UseCase
+	append       *messagesappend.UseCase
+	publish      *messagespublish.UseCase
+	tail         *messagestail.UseCase
+	edit         *edit.UseCase
+	redact       *messagesredact.UseCase
+	lease        *lease.UseCase
+	versionMarks *versionmarks.Queries
 }
 
 func (s *service) CreateThread(ctx context.Context, c conversations.CreateThread) (conversations.Thread, error) {
@@ -158,4 +160,16 @@ func (s *service) ReleaseLease(ctx context.Context, c conversations.ReleaseLease
 		return err
 	}
 	return s.lease.Release(ctx, c)
+}
+func (s *service) ListVersionMarks(ctx context.Context, q conversations.ListVersionMarks) ([]conversations.VersionMark, error) {
+	if err := q.Validate(); err != nil {
+		return nil, err
+	}
+	return s.versionMarks.List(ctx, q)
+}
+func (s *service) SetVersionMark(ctx context.Context, c conversations.SetVersionMark) (*conversations.VersionMark, error) {
+	if err := c.Validate(); err != nil {
+		return nil, err
+	}
+	return s.versionMarks.Set(ctx, c)
 }

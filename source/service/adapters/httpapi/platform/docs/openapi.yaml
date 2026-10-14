@@ -4750,6 +4750,80 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /v2/threads/{threadId}/version-marks:
+    get:
+      operationId: listSessionThreadVersionMarks
+      summary: List names and favorites for versions in a session lineage
+      tags: [Interactive Sessions]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/ThreadId"
+      responses:
+        "200":
+          description: Marks that exist for completed turns in the thread lineage.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VersionMarksResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: Thread not found or not a session chat thread.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /v2/threads/{threadId}/version-marks/{turnId}:
+    put:
+      operationId: setSessionThreadVersionMark
+      summary: Fully replace a session version name and favorite state
+      tags: [Interactive Sessions]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/ThreadId"
+        - name: turnId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetVersionMarkRequest"
+      responses:
+        "200":
+          description: The stored mark, or the unmarked state after deletion.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VersionMark"
+        "400":
+          description: Request body is invalid or the name exceeds 80 characters.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          description: Thread or completed turn not found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
   # ── Assistant Chat (threads SoT; legacy /v1/chat/conversations aliases) ──
   /v1/assistant/threads:
     post:
@@ -7984,6 +8058,43 @@ components:
         turnId:
           type: string
           format: uuid
+
+    SetVersionMarkRequest:
+      type: object
+      required: [name, favorite]
+      additionalProperties: false
+      properties:
+        name:
+          type: [string, "null"]
+          maxLength: 80
+        favorite:
+          type: boolean
+
+    VersionMark:
+      type: object
+      required: [turnId, name, favorite, updatedAt]
+      additionalProperties: false
+      properties:
+        turnId:
+          type: string
+          format: uuid
+        name:
+          type: [string, "null"]
+        favorite:
+          type: boolean
+        updatedAt:
+          type: [string, "null"]
+          format: date-time
+
+    VersionMarksResponse:
+      type: object
+      required: [marks]
+      additionalProperties: false
+      properties:
+        marks:
+          type: array
+          items:
+            $ref: "#/components/schemas/VersionMark"
 
     SessionThreadRestoreResponse:
       type: object

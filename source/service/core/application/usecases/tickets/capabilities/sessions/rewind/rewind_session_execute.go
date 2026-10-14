@@ -245,6 +245,18 @@ func (u *UseCase) findTurn(ctx context.Context, org, chat, turnID string) (targe
 	return target{position: *m.Position}, nil
 }
 
+// ValidateFinishedTurn verifies that turnID is a completed turn in chat's
+// current lineage. Version marks use the same validation as restore, without
+// forking or changing the session state.
+func (u *UseCase) ValidateFinishedTurn(ctx context.Context, org, chat, turnID string) error {
+	turn, err := u.findTurn(ctx, org, chat, turnID)
+	if err != nil {
+		return err
+	}
+	_, err = u.finishedTurn(ctx, org, chat, turnID, turn.position)
+	return err
+}
+
 // finishedTurn finds the requested turn's turn_ended in the current lineage.
 // It scans forward without a total-row cap so every retained version remains
 // restorable, including a turn followed only by tool results or no next row.

@@ -3,6 +3,7 @@ package docker
 import (
 	"context"
 
+	"naokiagents/services/ecosystem"
 	"naokiagents/services/ecosystem/internal/pod"
 )
 
@@ -49,6 +50,10 @@ func (p *Provider) Remove(ctx context.Context, id string) error {
 
 func (p *Provider) Exec(ctx context.Context, containerID string, command []string, workdir string) (pod.ExecResult, error) {
 	return p.rt.Exec(ctx, containerID, command, workdir)
+}
+
+func (p *Provider) Terminal(ctx context.Context, containerID string, opts ecosystem.TerminalOptions) (ecosystem.TerminalSession, error) {
+	return p.rt.Terminal(ctx, containerID, opts)
 }
 
 func (p *Provider) CopyPath(ctx context.Context, srcContainerID, dstContainerID, path string) error {

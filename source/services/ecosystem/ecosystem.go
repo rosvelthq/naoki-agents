@@ -17,6 +17,7 @@ package ecosystem
 
 import (
 	"context"
+	"io"
 	"time"
 )
 
@@ -80,6 +81,28 @@ type Ecosystem interface {
 // Declared as CapTools.
 type RunsTools interface {
 	RunTool(ctx context.Context, ref UnitRef, name string, args []byte) (ToolResult, error)
+}
+
+// OpensTerminals is the optional interactive-terminal capability. A session is
+// a byte stream attached to the unit's native shell and may be resized while it
+// is running. Declared as CapTerminal.
+type OpensTerminals interface {
+	Terminal(ctx context.Context, ref UnitRef, opts TerminalOptions) (TerminalSession, error)
+}
+
+// TerminalOptions describes the initial pseudo-terminal. Zero dimensions let
+// the implementation use its defaults. WorkDir empty means the unit workspace.
+type TerminalOptions struct {
+	Columns uint16
+	Rows    uint16
+	WorkDir string
+}
+
+// TerminalSession is one attached native shell. Close must terminate the
+// session and its descendants, not merely detach the caller.
+type TerminalSession interface {
+	io.ReadWriteCloser
+	Resize(ctx context.Context, columns, rows uint16) error
 }
 
 // Reconciles answers whether an ecosystem still exists, for a caller that holds

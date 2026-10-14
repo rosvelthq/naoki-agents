@@ -17,12 +17,13 @@ type Adapter struct {
 }
 
 var (
-	_ ecosystem.Ecosystem   = (*Adapter)(nil)
-	_ ecosystem.RunsTools   = (*Adapter)(nil)
-	_ ecosystem.CopiesPaths = (*Adapter)(nil)
-	_ ecosystem.Maintains   = (*Adapter)(nil)
-	_ ecosystem.Reaches     = (*Adapter)(nil)
-	_ ecosystem.Reconciles  = (*Adapter)(nil)
+	_ ecosystem.Ecosystem      = (*Adapter)(nil)
+	_ ecosystem.RunsTools      = (*Adapter)(nil)
+	_ ecosystem.OpensTerminals = (*Adapter)(nil)
+	_ ecosystem.CopiesPaths    = (*Adapter)(nil)
+	_ ecosystem.Maintains      = (*Adapter)(nil)
+	_ ecosystem.Reaches        = (*Adapter)(nil)
+	_ ecosystem.Reconciles     = (*Adapter)(nil)
 )
 
 // New dials Docker and returns an ecosystem adapter.
@@ -59,6 +60,10 @@ func (a *Adapter) Inspect(ctx context.Context, ref ecosystem.EcosystemRef) (ecos
 
 func (a *Adapter) Exec(ctx context.Context, ref ecosystem.UnitRef, cmd ecosystem.Command) (ecosystem.ExecResult, error) {
 	return a.bridge.Exec(ctx, ref, cmd)
+}
+
+func (a *Adapter) Terminal(ctx context.Context, ref ecosystem.UnitRef, opts ecosystem.TerminalOptions) (ecosystem.TerminalSession, error) {
+	return a.bridge.Terminal(ctx, ref, opts)
 }
 
 func (a *Adapter) Destroy(ctx context.Context, ref ecosystem.EcosystemRef) error {

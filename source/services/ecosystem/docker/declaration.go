@@ -39,6 +39,7 @@ var declaration = ecosystem.Declaration{
 		ecosystem.CapFractionalCPU,
 		ecosystem.CapMaintenance,
 		ecosystem.CapCopyPath,
+		ecosystem.CapTerminal,
 		// Measured: ContainerReachableAddr inspects the container and prefers the
 		// published binding (127.0.0.1:hostPort, since the daemon binds 0.0.0.0),
 		// falling back to the container's IP on the ecosystem's own network. Both

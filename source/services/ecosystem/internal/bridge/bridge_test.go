@@ -389,6 +389,9 @@ func TestOptionalInterfacesGateAndDelegate(t *testing.T) {
 	if _, err := unsupported.RunTool(context.Background(), "x", "tool", nil); !ecosystem.IsCode(err, ecosystem.CodeUnsupported) {
 		t.Fatalf("RunTool() error = %v, want UNSUPPORTED", err)
 	}
+	if _, err := unsupported.Terminal(context.Background(), "x", ecosystem.TerminalOptions{}); !ecosystem.IsCode(err, ecosystem.CodeUnsupported) {
+		t.Fatalf("Terminal() error = %v, want UNSUPPORTED", err)
+	}
 	if err := unsupported.CopyPath(context.Background(), "x", "y", "/tmp/x"); !ecosystem.IsCode(err, ecosystem.CodeUnsupported) {
 		t.Fatalf("CopyPath() error = %v, want UNSUPPORTED", err)
 	}
@@ -519,6 +522,7 @@ func allCapabilities() []ecosystem.Capability {
 		ecosystem.CapIncarnationRefs,
 		ecosystem.CapMaintenance,
 		ecosystem.CapTools,
+		ecosystem.CapTerminal,
 		ecosystem.CapCopyPath,
 		ecosystem.CapDialAddress,
 		ecosystem.CapExistenceCheck,

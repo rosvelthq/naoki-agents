@@ -22,6 +22,7 @@ func main() {
 		_, _ = w.Write([]byte("ok"))
 	})
 	http.HandleFunc("/exec", handleExec)
+	http.HandleFunc("/pty", handlePTY)
 	// Allowlisted in-guest tools (snake_case). Shell stays on /exec — not /tools/run.
 	http.HandleFunc("/tools/", handleTool)
 

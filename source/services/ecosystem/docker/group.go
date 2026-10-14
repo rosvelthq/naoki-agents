@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"naokiagents/services/ecosystem"
 	"naokiagents/services/ecosystem/internal/pod"
 )
 
@@ -206,6 +207,15 @@ func (e *dockerPod) Exec(ctx context.Context, command []string, workdir string) 
 		return pod.ExecResult{}, pod.ErrPodNotFound
 	}
 	return e.rt.Exec(ctx, e.id, command, workdir)
+}
+
+func (e *dockerPod) Terminal(ctx context.Context, opts ecosystem.TerminalOptions) (ecosystem.TerminalSession, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if !e.active {
+		return nil, pod.ErrPodNotFound
+	}
+	return e.rt.Terminal(ctx, e.id, opts)
 }
 
 func (e *dockerPod) Status() pod.Status {

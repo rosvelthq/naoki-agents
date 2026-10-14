@@ -466,6 +466,7 @@ func RegisterRoutes(mux *http.ServeMux, container *di.Container, orgs output.Org
 		orgProtected.HandleFunc("GET /v1/environments/{environmentId}", environmentsH.GetEnvironment)
 		orgProtected.HandleFunc("POST /v1/environments/{environmentId}/reboot", environmentsH.RebootEnvironment)
 		orgProtected.HandleFunc("DELETE /v1/environments/{environmentId}", environmentsH.DestroyEnvironment)
+		orgProtected.HandleFunc("POST /v1/environments/{environmentId}/terminal-tickets", environmentsH.IssueTerminalTicket)
 	}
 
 	if orgStorageH != nil {

@@ -517,7 +517,7 @@ func allCapabilitiesExcept(skip ecosystem.Capability) []ecosystem.Capability {
 		ecosystem.CapAliases, ecosystem.CapHostMounts, ecosystem.CapPublishedPorts,
 		ecosystem.CapFixedPublishedPorts, ecosystem.CapLabels, ecosystem.CapDiskLimit,
 		ecosystem.CapFractionalCPU, ecosystem.CapIncarnationRefs, ecosystem.CapMaintenance,
-		ecosystem.CapTools, ecosystem.CapCopyPath, ecosystem.CapBootCommand,
+		ecosystem.CapTools, ecosystem.CapTerminal, ecosystem.CapCopyPath, ecosystem.CapBootCommand,
 	}
 	out := make([]ecosystem.Capability, 0, len(all))
 	for _, c := range all {

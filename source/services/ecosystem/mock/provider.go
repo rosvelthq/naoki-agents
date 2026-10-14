@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 
+	ecosystemcontract "naokiagents/services/ecosystem"
 	"naokiagents/services/ecosystem/internal/pod"
 )
 
@@ -43,6 +44,10 @@ func (p *Provider) Remove(ctx context.Context, id string) error {
 
 func (p *Provider) Exec(ctx context.Context, runtimeID string, command []string, workdir string) (pod.ExecResult, error) {
 	return p.rt.Exec(ctx, runtimeID, command, workdir)
+}
+
+func (p *Provider) Terminal(ctx context.Context, runtimeID string, opts ecosystemcontract.TerminalOptions) (ecosystemcontract.TerminalSession, error) {
+	return p.rt.Terminal(ctx, runtimeID, opts)
 }
 
 func (p *Provider) CopyPath(context.Context, string, string, string) error { return nil }
@@ -215,6 +220,12 @@ func (e *mockPod) Exec(ctx context.Context, cmd []string, wd string) (pod.ExecRe
 		return pod.ExecResult{}, pod.ErrPodNotFound
 	}
 	return e.rt.Exec(ctx, e.id, cmd, wd)
+}
+func (e *mockPod) Terminal(ctx context.Context, opts ecosystemcontract.TerminalOptions) (ecosystemcontract.TerminalSession, error) {
+	if !e.active {
+		return nil, pod.ErrPodNotFound
+	}
+	return e.rt.Terminal(ctx, e.id, opts)
 }
 func (e *mockPod) Disconnect() error {
 	if !e.active {

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net"
 	"os"
 	"path"
 	"path/filepath"
@@ -177,6 +178,32 @@ func (r *Runtime) Exec(ctx context.Context, id string, command []string, workdir
 	}
 	return pod.ExecResult{}, nil
 }
+
+func (r *Runtime) Terminal(ctx context.Context, id string, _ ecosystemcontract.TerminalOptions) (ecosystemcontract.TerminalSession, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	r.mu.Lock()
+	state, ok := r.containers[id]
+	running := ok && state.running
+	r.mu.Unlock()
+	if !ok {
+		return nil, fmt.Errorf("%w", pod.ErrPodNotFound)
+	}
+	if !running {
+		return nil, errors.New("container must be started before terminal")
+	}
+	client, server := net.Pipe()
+	go func() {
+		defer server.Close()
+		_, _ = io.Copy(server, server)
+	}()
+	return &echoTerminal{Conn: client}, nil
+}
+
+type echoTerminal struct{ net.Conn }
+
+func (*echoTerminal) Resize(context.Context, uint16, uint16) error { return nil }
 
 func (r *Runtime) Stop(ctx context.Context, id string, timeout time.Duration) error {
 	if err := r.fail("Stop"); err != nil {

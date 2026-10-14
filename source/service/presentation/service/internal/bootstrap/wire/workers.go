@@ -262,7 +262,7 @@ func WireWorkers(cfg config.Config, d *dependencies.Dependencies, s *state, work
 		if err != nil {
 			return fmt.Errorf("environment proxy: %w", err)
 		}
-		d.Infra.EnvironmentProxy = proxy
+		d.Infra.EnvironmentProxy = proxy.WithTerminalAuditLogger(d.Infra.Logger)
 	}
 
 	pool.Register(&scopedOutboundCheckWorker{app: d.App}, 1)

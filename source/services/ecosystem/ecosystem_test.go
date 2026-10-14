@@ -124,7 +124,7 @@ func TestCapabilities_AreDistinctStrings(t *testing.T) {
 	all := []Capability{
 		CapNoNet, CapTTL, CapBridgeNet, CapHostNet, CapAliases, CapHostMounts,
 		CapPublishedPorts, CapFixedPublishedPorts, CapLabels, CapDiskLimit,
-		CapTools, CapCopyPath, CapMaintenance,
+		CapTools, CapTerminal, CapCopyPath, CapMaintenance,
 	}
 	seen := map[Capability]bool{}
 	for _, c := range all {

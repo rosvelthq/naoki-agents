@@ -3927,6 +3927,60 @@ paths:
         "502":
           description: Environment not running or endpoints not ready.
 
+  /v1/environments/{environmentId}/terminal-tickets:
+    post:
+      operationId: issueEnvironmentTerminalTicket
+      summary: Issue a one-time environment terminal ticket
+      description: >
+        Requires `project:update` on the environment's project and a RUNNING
+        environment. The signed ticket is bound to the authenticated account,
+        environment, service, and routed container; it expires after about 60
+        seconds and can be consumed only once. Open the returned preview-host
+        WebSocket URL with the ticket, cols, and rows query parameters.
+      tags: [Environments]
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: "#/components/parameters/XOrganizationId"
+        - $ref: "#/components/parameters/EnvironmentId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [service]
+              properties:
+                service:
+                  type: string
+      responses:
+        "201":
+          description: One-time terminal ticket.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ticket, expires_in, url]
+                properties:
+                  ticket: { type: string }
+                  expires_in: { type: integer, description: Lifetime in seconds. }
+                  url:
+                    type: string
+                    format: uri
+                    description: Absolute ws/wss URL on the selected service preview host.
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: Environment is not running.
+        "501":
+          description: The configured ecosystem driver does not support terminals.
+
   # ── Thread attachments ─────────────────────────────────────────────
   /v1/threads/{threadId}/attachments:
     post:

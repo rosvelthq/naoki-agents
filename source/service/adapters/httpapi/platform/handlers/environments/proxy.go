@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
 	"naokiagents/service/adapters/httpapi/platform/internal/requestscope"
@@ -56,13 +57,16 @@ type ProxyConfig struct {
 
 // Proxy routes {routeID}.naoki.<domain> to containers on the environment network.
 type Proxy struct {
-	cfg           ProxyConfig
-	container     *di.Container
-	routing       output.EnvironmentRoutingReader
-	env           ecosystems
-	authProvider  output.AuthProvider
-	sessionTokens *envshared.SessionTokenSigner
-	agent         *previewagent.Agent
+	cfg             ProxyConfig
+	container       *di.Container
+	routing         output.EnvironmentRoutingReader
+	env             ecosystems
+	authProvider    output.AuthProvider
+	sessionTokens   *envshared.SessionTokenSigner
+	terminalTickets *terminalTicketStore
+	terminals       terminalEcosystems
+	logger          output.Logger
+	agent           *previewagent.Agent
 }
 
 func NewProxy(
@@ -77,19 +81,37 @@ func NewProxy(
 	if err != nil {
 		return nil, err
 	}
+	terminalTickets, err := newTerminalTicketStore(sessionSecret, time.Now)
+	if err != nil {
+		return nil, err
+	}
 	agent, err := previewagent.New(previewagent.MergeOrigins(cfg.AllowedSessionOrigins, cfg.PreviewToolsOrigins))
 	if err != nil {
 		return nil, err
 	}
-	return &Proxy{
-		cfg:           cfg,
-		container:     container,
-		routing:       routing,
-		env:           env,
-		authProvider:  authProvider,
-		sessionTokens: signer,
-		agent:         agent,
-	}, nil
+	p := &Proxy{
+		cfg:             cfg,
+		container:       container,
+		routing:         routing,
+		env:             env,
+		authProvider:    authProvider,
+		sessionTokens:   signer,
+		terminalTickets: terminalTickets,
+		logger:          output.Discard,
+		agent:           agent,
+	}
+	if terminals, ok := env.(terminalEcosystems); ok {
+		p.terminals = terminals
+	}
+	return p, nil
+}
+
+// WithTerminalAuditLogger wires the structured audit sink used when a preview-host terminal opens.
+func (p *Proxy) WithTerminalAuditLogger(logger output.Logger) *Proxy {
+	if logger != nil {
+		p.logger = logger
+	}
+	return p
 }
 
 func (p *Proxy) Wrap(next http.Handler) http.Handler {
@@ -118,6 +140,10 @@ func (p *Proxy) Wrap(next http.Handler) http.Handler {
 
 		if isWebSocketUpgrade(r) {
 			clearProxyDeadlines(w)
+		}
+		if r.URL.Path == terminalPath {
+			p.openTerminal(w, r, row, endpoint)
+			return
 		}
 		if r.URL.Path == envshared.SessionPath {
 			if r.Method == http.MethodOptions {

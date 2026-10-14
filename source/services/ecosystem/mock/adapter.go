@@ -31,12 +31,13 @@ type Adapter struct {
 }
 
 var (
-	_ ecosystemcontract.Ecosystem   = (*Adapter)(nil)
-	_ ecosystemcontract.RunsTools   = (*Adapter)(nil)
-	_ ecosystemcontract.CopiesPaths = (*Adapter)(nil)
-	_ ecosystemcontract.Maintains   = (*Adapter)(nil)
-	_ ecosystemcontract.Reaches     = (*Adapter)(nil)
-	_ ecosystemcontract.Reconciles  = (*Adapter)(nil)
+	_ ecosystemcontract.Ecosystem      = (*Adapter)(nil)
+	_ ecosystemcontract.RunsTools      = (*Adapter)(nil)
+	_ ecosystemcontract.OpensTerminals = (*Adapter)(nil)
+	_ ecosystemcontract.CopiesPaths    = (*Adapter)(nil)
+	_ ecosystemcontract.Maintains      = (*Adapter)(nil)
+	_ ecosystemcontract.Reaches        = (*Adapter)(nil)
+	_ ecosystemcontract.Reconciles     = (*Adapter)(nil)
 )
 
 // New returns an in-memory ecosystem adapter.
@@ -65,6 +66,10 @@ func (a *Adapter) Inspect(ctx context.Context, ref ecosystemcontract.EcosystemRe
 
 func (a *Adapter) Exec(ctx context.Context, ref ecosystemcontract.UnitRef, cmd ecosystemcontract.Command) (ecosystemcontract.ExecResult, error) {
 	return a.bridge.Exec(ctx, ref, cmd)
+}
+
+func (a *Adapter) Terminal(ctx context.Context, ref ecosystemcontract.UnitRef, opts ecosystemcontract.TerminalOptions) (ecosystemcontract.TerminalSession, error) {
+	return a.bridge.Terminal(ctx, ref, opts)
 }
 
 func (a *Adapter) Destroy(ctx context.Context, ref ecosystemcontract.EcosystemRef) error {

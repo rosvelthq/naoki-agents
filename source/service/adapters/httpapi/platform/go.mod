@@ -4,6 +4,7 @@ go 1.25.0
 
 require (
 	github.com/google/go-github/v68 v68.0.0
+	github.com/gorilla/websocket v1.5.3
 	github.com/stripe/stripe-go/v82 v82.5.1
 	naokiagents/service/core/application v0.0.0
 	naokiagents/service/core/application/services/currentorganization v0.0.0
@@ -12,6 +13,7 @@ require (
 	naokiagents/service/infrastructure/di v0.0.0
 	naokiagents/services/conversations v0.0.0
 	naokiagents/services/ecosystem v0.0.0
+	naokiagents/services/ecosystem/mock v0.0.0
 	naokiagents/services/previewagent v0.0.0
 )
 
@@ -34,6 +36,8 @@ replace (
 )
 
 replace naokiagents/services/ecosystem => ../../../../services/ecosystem
+
+replace naokiagents/services/ecosystem/mock => ../../../../services/ecosystem/mock
 
 replace naokiagents/services/conversations => ../../../../services/conversations
 

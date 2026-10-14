@@ -54,12 +54,13 @@ type registeredUnit struct {
 }
 
 var (
-	_ ecosystem.Ecosystem   = (*Bridge)(nil)
-	_ ecosystem.RunsTools   = (*Bridge)(nil)
-	_ ecosystem.CopiesPaths = (*Bridge)(nil)
-	_ ecosystem.Maintains   = (*Bridge)(nil)
-	_ ecosystem.Reaches     = (*Bridge)(nil)
-	_ ecosystem.Reconciles  = (*Bridge)(nil)
+	_ ecosystem.Ecosystem      = (*Bridge)(nil)
+	_ ecosystem.RunsTools      = (*Bridge)(nil)
+	_ ecosystem.OpensTerminals = (*Bridge)(nil)
+	_ ecosystem.CopiesPaths    = (*Bridge)(nil)
+	_ ecosystem.Maintains      = (*Bridge)(nil)
+	_ ecosystem.Reaches        = (*Bridge)(nil)
+	_ ecosystem.Reconciles     = (*Bridge)(nil)
 )
 
 // Option changes construction details without broadening the bridge's public
@@ -304,6 +305,40 @@ func (b *Bridge) Exec(ctx context.Context, ref ecosystem.UnitRef, cmd ecosystem.
 		return ecosystem.ExecResult{}, mapErr(op, execErr)
 	}
 	return result, nil
+}
+
+// Terminal opens a native interactive shell only when the driver declares and
+// implements the capability. Unknown-but-valid refs are delegated to the
+// operator for the same restart/release reason as Exec.
+func (b *Bridge) Terminal(ctx context.Context, ref ecosystem.UnitRef, opts ecosystem.TerminalOptions) (ecosystem.TerminalSession, error) {
+	const op = "Terminal"
+	if err := b.decl.Require(ecosystem.CapTerminal, op); err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(string(ref)) == "" {
+		return nil, ecosystem.Errorf(ecosystem.CodeInvalid, op, "unit ref is required")
+	}
+	unit, err := b.resolveUnit(op, ref)
+	if err == nil {
+		terminals := pod.TerminalsOf(unit.pod)
+		if terminals == nil {
+			return nil, ecosystem.Errorf(ecosystem.CodeUnsupported, op, "unit %q does not provide terminals", ref)
+		}
+		session, terminalErr := terminals.Terminal(ctx, opts)
+		if terminalErr != nil {
+			return nil, mapErr(op, terminalErr)
+		}
+		return session, nil
+	}
+	operator, ok := b.driver.(pod.TerminalOperator)
+	if !ok {
+		return nil, ecosystem.Errorf(ecosystem.CodeUnsupported, op, "driver %q does not provide terminals", b.decl.Driver)
+	}
+	session, terminalErr := operator.Terminal(ctx, string(ref), opts)
+	if terminalErr != nil {
+		return nil, mapErr(op, terminalErr)
+	}
+	return session, nil
 }
 
 // Destroy forgets refs before teardown so a failed disconnect cannot leave a

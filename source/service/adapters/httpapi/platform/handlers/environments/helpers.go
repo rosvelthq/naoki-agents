@@ -76,3 +76,11 @@ func (h *Handler) forbid(w http.ResponseWriter, r *http.Request, projectID, reso
 	}
 	return false
 }
+
+func (h *Handler) projectPermission(r *http.Request, accountID, projectID, resource, action string) error {
+	scope, err := requestscope.Get(r.Context())
+	if err != nil {
+		return err
+	}
+	return di.MustGet[output.PermissionEnforcer](scope).CanInProject(r.Context(), accountID, projectID, resource, action)
+}

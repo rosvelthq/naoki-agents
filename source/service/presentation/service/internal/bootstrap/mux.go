@@ -42,6 +42,9 @@ func ConfigureHTTPMux(mux *http.ServeMux, d *dependencies.Dependencies) {
 			d.Infra.AuthProvider,
 			d.App.Container(),
 			d.Infra.EnvironmentRoutingReader,
+			d.Infra.Ecosystem,
+			d.Infra.Logger,
+			d.Config.Secrets.EnvironmentSessionSecret,
 		)
 	}
 

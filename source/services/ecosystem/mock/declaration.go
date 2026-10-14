@@ -42,5 +42,6 @@ var declaration = ecosystemcontract.Declaration{
 		ecosystemcontract.CapFractionalCPU,
 		ecosystemcontract.CapDiskLimit,
 		ecosystemcontract.CapMaintenance,
+		ecosystemcontract.CapTerminal,
 	},
 }

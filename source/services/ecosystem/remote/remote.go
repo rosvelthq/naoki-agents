@@ -175,10 +175,11 @@ func (r *Driver) pullRef(ref string) string {
 }
 
 var (
-	_ ecosystem.Ecosystem  = (*Driver)(nil)
-	_ ecosystem.RunsTools  = (*Driver)(nil)
-	_ ecosystem.Reaches    = (*Driver)(nil)
-	_ ecosystem.Reconciles = (*Driver)(nil)
+	_ ecosystem.Ecosystem      = (*Driver)(nil)
+	_ ecosystem.RunsTools      = (*Driver)(nil)
+	_ ecosystem.OpensTerminals = (*Driver)(nil)
+	_ ecosystem.Reaches        = (*Driver)(nil)
+	_ ecosystem.Reconciles     = (*Driver)(nil)
 )
 
 // remoteDeclaration is what this protocol can actually honour. Every absence
@@ -201,11 +202,12 @@ var (
 // The host hands this driver out as the whole service, so every optional
 // interface must be present even where the capability is not declared.
 var (
-	_ ecosystem.Ecosystem  = (*Driver)(nil)
-	_ ecosystem.RunsTools  = (*Driver)(nil)
-	_ ecosystem.Reaches    = (*Driver)(nil)
-	_ ecosystem.Reconciles = (*Driver)(nil)
-	_ ecosystem.Maintains  = (*Driver)(nil)
+	_ ecosystem.Ecosystem      = (*Driver)(nil)
+	_ ecosystem.RunsTools      = (*Driver)(nil)
+	_ ecosystem.OpensTerminals = (*Driver)(nil)
+	_ ecosystem.Reaches        = (*Driver)(nil)
+	_ ecosystem.Reconciles     = (*Driver)(nil)
+	_ ecosystem.Maintains      = (*Driver)(nil)
 )
 
 var remoteDeclaration = ecosystem.Declaration{
@@ -216,6 +218,7 @@ var remoteDeclaration = ecosystem.Declaration{
 		ecosystem.CapPublishedPorts,
 		ecosystem.CapDiskLimit,
 		ecosystem.CapTools,
+		ecosystem.CapTerminal,
 		// The environment response carries host, publishedHost, containerPorts and
 		// publishedPorts, which is everything the legacy driver derives a dialable
 		// address from today — one GET, the same GET.

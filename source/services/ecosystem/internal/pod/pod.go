@@ -63,6 +63,17 @@ type Tools interface {
 	RunTool(ctx context.Context, name string, args json.RawMessage) (ToolResult, error)
 }
 
+// Terminals is the optional interactive terminal capability of a live Pod.
+type Terminals interface {
+	Terminal(ctx context.Context, opts ecosystem.TerminalOptions) (ecosystem.TerminalSession, error)
+}
+
+// TerminalOperator opens a terminal by runtime id when the bridge no longer
+// retains the original Pod object.
+type TerminalOperator interface {
+	Terminal(ctx context.Context, runtimeID string, opts ecosystem.TerminalOptions) (ecosystem.TerminalSession, error)
+}
+
 // Driver is the adapter root: factory + reaper + operator + closer.
 // Call sites should depend on the narrow ports, not Driver, when possible.
 type Driver interface {
@@ -184,6 +195,14 @@ var (
 // not type-assert Pod themselves.
 func ToolsOf(p Pod) Tools {
 	if t, ok := p.(Tools); ok {
+		return t
+	}
+	return nil
+}
+
+// TerminalsOf returns the optional terminal capability of p.
+func TerminalsOf(p Pod) Terminals {
+	if t, ok := p.(Terminals); ok {
 		return t
 	}
 	return nil

@@ -66,6 +66,7 @@ import (
 	pushwebhook "naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/push"
 	"naokiagents/service/core/ports/output"
 	"naokiagents/service/infrastructure/di"
+	"naokiagents/services/ecosystem"
 )
 
 type BacklogHandler = backlogpkg.Handler
@@ -181,8 +182,11 @@ func NewTicketsHandler() *TicketsHandler {
 	return ticketspkg.NewHandler()
 }
 
-func NewEnvironmentsHandler(environmentDomain, publicBaseURL string, auth output.AuthProvider, container *di.Container, routing output.EnvironmentRoutingReader) *EnvironmentsHandler {
-	return environmentspkg.NewHandler(environmentspkg.ProxyConfig{EnvironmentDomain: environmentDomain}, publicBaseURL, auth, container, routing)
+func NewEnvironmentsHandler(environmentDomain, publicBaseURL string, auth output.AuthProvider, container *di.Container, routing output.EnvironmentRoutingReader, terminals interface {
+	ecosystem.OpensTerminals
+	Declaration() ecosystem.Declaration
+}, logger output.Logger, sessionSecret string) *EnvironmentsHandler {
+	return environmentspkg.NewHandler(environmentspkg.ProxyConfig{EnvironmentDomain: environmentDomain}, publicBaseURL, auth, container, routing).WithTerminal(terminals, logger, sessionSecret)
 }
 
 func AuthMiddleware(provider output.AuthProvider) func(http.Handler) http.Handler {

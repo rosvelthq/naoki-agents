@@ -822,7 +822,7 @@ func TestRemote_DeclaresItself(t *testing.T) {
 	if d.Driver != "remote" {
 		t.Errorf("driver = %q", d.Driver)
 	}
-	for _, c := range []ecosystem.Capability{ecosystem.CapTTL, ecosystem.CapBridgeNet, ecosystem.CapPublishedPorts, ecosystem.CapDiskLimit, ecosystem.CapTools} {
+	for _, c := range []ecosystem.Capability{ecosystem.CapTTL, ecosystem.CapBridgeNet, ecosystem.CapPublishedPorts, ecosystem.CapDiskLimit, ecosystem.CapTools, ecosystem.CapTerminal} {
 		if !d.Supports(c) {
 			t.Errorf("does not declare %q", c)
 		}
@@ -1185,7 +1185,7 @@ func TestDeclarationDropsCapTTLWhenTheTTLIsFixed(t *testing.T) {
 	// Everything else it honours is still declared.
 	for _, c := range []ecosystem.Capability{
 		ecosystem.CapBridgeNet, ecosystem.CapPublishedPorts, ecosystem.CapDiskLimit,
-		ecosystem.CapTools, ecosystem.CapDialAddress, ecosystem.CapExistenceCheck,
+		ecosystem.CapTools, ecosystem.CapTerminal, ecosystem.CapDialAddress, ecosystem.CapExistenceCheck,
 	} {
 		if !fixed.Declaration().Supports(c) {
 			t.Fatalf("dropped %q along with CapTTL", c)

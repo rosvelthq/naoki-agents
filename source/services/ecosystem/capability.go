@@ -101,6 +101,9 @@ const (
 	// CapTools implements RunsTools.
 	CapTools Capability = "tools"
 
+	// CapTerminal implements OpensTerminals.
+	CapTerminal Capability = "terminal"
+
 	// CapCopyPath implements CopiesPaths.
 	CapCopyPath Capability = "copy-path"
 

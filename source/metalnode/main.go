@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,6 +23,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/gorilla/websocket"
 	"naokiagents/services/ecosystem"
 )
 
@@ -55,6 +57,7 @@ type server struct {
 	bootEnvironment    func(context.Context, *project, ecosystem.WireUnitSpec) (ecosystem.WireUnit, error)
 	refreshNetwork     func(context.Context, *project) error
 	configureHostFiles func(context.Context, *project)
+	terminalPodPort    int // tests may redirect /pty; zero uses nkpodPort
 }
 
 type project struct {
@@ -172,12 +175,90 @@ func (s *server) routes() *http.ServeMux {
 	mux.HandleFunc("DELETE /v1/projects/{projectId}/environments", s.handleDelete)
 	mux.HandleFunc("POST /v1/projects/{projectId}/ttl", s.handleRenewTTL)
 	mux.HandleFunc("POST /v1/projects/{projectId}/environments/{name}/exec", s.handleExec)
+	mux.HandleFunc("GET /v1/projects/{projectId}/environments/{name}/pty", s.handlePTY)
 	mux.HandleFunc("POST /v1/projects/{projectId}/environments/{name}/tools/{tool}", s.handleTool)
 	// Image build = same microVM lifecycle, then capture rootfs → OCI (no CodeBuild/DinD path).
 	mux.HandleFunc("POST /v1/image-builds/{fingerprint}/build", s.handleImageBuild)
 	mux.HandleFunc("POST /v1/image-builds/{fingerprint}/verify", s.handleImageVerify)
 	mux.HandleFunc("POST /v1/image-builds/{fingerprint}/publish", s.handleImagePublish)
 	return mux
+}
+
+func (s *server) handlePTY(w http.ResponseWriter, r *http.Request) {
+	if !websocket.IsWebSocketUpgrade(r) {
+		writeErr(w, http.StatusBadRequest, ecosystem.CodeInvalid, "websocket upgrade required")
+		return
+	}
+	projectID := r.PathValue("projectId")
+	name := r.PathValue("name")
+	s.mu.Lock()
+	p, ok := s.projects[projectID]
+	s.mu.Unlock()
+	if !ok {
+		writeErr(w, http.StatusNotFound, ecosystem.CodeNotFound, "project not found")
+		return
+	}
+	p.mu.RLock()
+	v, ok := p.vms[name]
+	p.mu.RUnlock()
+	if !ok {
+		writeErr(w, http.StatusNotFound, ecosystem.CodeNotFound, "environment not found")
+		return
+	}
+
+	port := s.terminalPodPort
+	if port == 0 {
+		port = nkpodPort
+	}
+	upstream := url.URL{Scheme: "ws", Host: fmt.Sprintf("%s:%d", v.podIP, port), Path: "/pty"}
+	query := upstream.Query()
+	for _, key := range []string{"cols", "rows", "cwd"} {
+		if value := r.URL.Query().Get(key); value != "" {
+			query.Set(key, value)
+		}
+	}
+	upstream.RawQuery = query.Encode()
+	headers := http.Header{}
+	if raw, err := json.Marshal(v.env); err == nil {
+		headers.Set("X-Naoki-Environment", base64.RawURLEncoding.EncodeToString(raw))
+	}
+	podConn, resp, err := websocket.DefaultDialer.DialContext(r.Context(), upstream.String(), headers)
+	if err != nil {
+		if resp != nil {
+			resp.Body.Close()
+		}
+		writeErr(w, http.StatusBadGateway, ecosystem.CodeUnavailable, "nkpod terminal unavailable")
+		return
+	}
+	defer podConn.Close()
+
+	clientConn, err := (&websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}).Upgrade(w, r, nil)
+	if err != nil {
+		return
+	}
+	defer clientConn.Close()
+
+	errCh := make(chan error, 2)
+	go proxyWebSocketMessages(clientConn, podConn, errCh)
+	go proxyWebSocketMessages(podConn, clientConn, errCh)
+	select {
+	case <-r.Context().Done():
+	case <-errCh:
+	}
+}
+
+func proxyWebSocketMessages(dst, src *websocket.Conn, errCh chan<- error) {
+	for {
+		messageType, payload, err := src.ReadMessage()
+		if err != nil {
+			errCh <- err
+			return
+		}
+		if err := dst.WriteMessage(messageType, payload); err != nil {
+			errCh <- err
+			return
+		}
+	}
 }
 
 func (s *server) handleGet(w http.ResponseWriter, r *http.Request) {

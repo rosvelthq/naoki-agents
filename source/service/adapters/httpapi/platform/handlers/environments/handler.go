@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"naokiagents/service/adapters/httpapi/platform/internal/authctx"
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
@@ -22,6 +23,7 @@ import (
 	"naokiagents/service/core/ports/input"
 	"naokiagents/service/core/ports/output"
 	"naokiagents/service/infrastructure/di"
+	"naokiagents/services/ecosystem"
 )
 
 type Handler struct {
@@ -30,6 +32,9 @@ type Handler struct {
 	auth              output.AuthProvider
 	container         *di.Container
 	routing           output.EnvironmentRoutingReader
+	terminals         terminalEcosystems
+	terminalTickets   *terminalTicketStore
+	logger            output.Logger
 }
 
 func NewHandler(cfg ProxyConfig, publicBaseURL string, auth output.AuthProvider, container *di.Container, routing output.EnvironmentRoutingReader) *Handler {
@@ -39,7 +44,23 @@ func NewHandler(cfg ProxyConfig, publicBaseURL string, auth output.AuthProvider,
 		auth:              auth,
 		container:         container,
 		routing:           routing,
+		logger:            output.Discard,
 	}
+}
+
+type terminalEcosystems interface {
+	Declaration() ecosystem.Declaration
+	Terminal(context.Context, ecosystem.UnitRef, ecosystem.TerminalOptions) (ecosystem.TerminalSession, error)
+}
+
+// WithTerminal wires the optional terminal capability at the composition root.
+func (h *Handler) WithTerminal(terminals terminalEcosystems, logger output.Logger, sessionSecret string) *Handler {
+	h.terminals = terminals
+	h.terminalTickets, _ = newTerminalTicketStore(sessionSecret, time.Now)
+	if logger != nil {
+		h.logger = logger
+	}
+	return h
 }
 
 type createEnvironmentBody struct {

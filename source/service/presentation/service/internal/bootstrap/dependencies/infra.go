@@ -24,6 +24,7 @@ type EcosystemService interface {
 	ecosystem.Ecosystem
 	ecosystem.Maintains
 	ecosystem.RunsTools
+	ecosystem.OpensTerminals
 	ecosystem.Reaches
 	ecosystem.Reconciles
 }

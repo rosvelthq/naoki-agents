@@ -90,3 +90,24 @@ func TestScriptInterpScopes_Order(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+// An NKI reference with a default must reach the boot-time resolver untouched: resolving
+// it while building env values always picked the default (the API URL became localhost).
+func TestInterpolate_LeavesNkiReferencesForBoot(t *testing.T) {
+	scopes := []map[string]string{{"OTHER": "x"}}
+	for _, raw := range []string{
+		"${nki.service.api.url:-http://localhost:3001}",
+		"${nki.service.api.net_url}",
+		"${NKI__SERVICE__API__URL:-http://localhost:3001}",
+	} {
+		got, gaps := Interpolate(raw, scopes)
+		if got != raw || len(gaps) != 0 {
+			t.Fatalf("Interpolate(%q) = %q, gaps %v; want it untouched", raw, got, gaps)
+		}
+	}
+	got, _ := Interpolate("${OTHER}/${nki.service.web.url:-http://localhost}", scopes)
+	if got != "x/${nki.service.web.url:-http://localhost}" {
+		t.Fatalf("mixed = %q", got)
+	}
+}
+

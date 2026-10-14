@@ -32,6 +32,16 @@ func Interpolate(raw string, scopes []map[string]string) (string, []string) {
 				b.WriteString(v)
 				continue
 			}
+			// Platform wiring the scopes don't carry (${nki.service.api.url},
+			// ${NKI__SERVICE__API__URL}) only exists once the environment boots: the
+			// boot-time NKI resolver fills it and honors the :-default there. Applying
+			// the default here would always pick it.
+			if isNkiReference(name) {
+				b.WriteString("${")
+				b.WriteString(expr)
+				b.WriteString("}")
+				continue
+			}
 			if hasDef {
 				b.WriteString(def)
 				continue
@@ -128,6 +138,11 @@ func FlattenRuns(script Script, scopes []map[string]string) ([]string, []string)
 	}
 	walk(script, map[string]string{})
 	return runs, sortedGapKeys(gapSet)
+}
+
+// isNkiReference reports a platform NKI reference in sugar (nki.…) or canonical (NKI__…) form.
+func isNkiReference(name string) bool {
+	return strings.HasPrefix(name, "nki.") || strings.HasPrefix(name, "NKI__")
 }
 
 func parseInterpToken(expr string) (name, def string, hasDef bool) {

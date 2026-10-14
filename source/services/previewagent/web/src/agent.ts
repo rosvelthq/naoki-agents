@@ -51,6 +51,7 @@ import {
   type ElementType,
   type Envelope,
   type HoverPayload,
+  type Tool,
   type Viewport,
 } from './protocol';
 
@@ -90,7 +91,7 @@ const DOC_CSS = ':host{position:absolute;inset:auto;left:0;top:0;width:0;height:
 const TOOLBAR_KEY = '__naoki_toolbar';
 const COMMENT_COLOR = '#4EA7FC';
 const DESIGN_COLOR = '#00A651';
-const FEATURES: ['pencil'] = ['pencil'];
+const FEATURES: ['pencil', 'tools.remote'] = ['pencil', 'tools.remote'];
 const CURSOR_SVG =
   '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">' +
   '<path d="M12 5v14M5 12h14" stroke="#000" stroke-width="3" stroke-linecap="round"/>' +
@@ -250,6 +251,7 @@ function install(): void {
   let postOrigin: string | null = null;
   let consoleOpen = false;
   let started = false;
+  let embedded = false;
   let capabilities: Capability[] = [];
   let requestSequence = 0;
   const pending = new Map<string, { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: number }>();
@@ -342,13 +344,36 @@ function install(): void {
     switch (msg.type) {
       case 'hello':
         capabilities = parseCapabilities(p.capabilities);
+        setEmbedded(p.embedded === true);
         start();
         enablePencil();
         lastRoute = currentRoute();
         sendTo(channel, envelope('ready', { version: VERSION, route: lastRoute, features: FEATURES }, msg.id));
+        sendTo(channel, envelope('tools.changed', { tool: activeTool() }));
+        sendTo(channel, envelope('pins.visibility', { visible: pencil.showPins }));
         void fetchPins(false);
         scheduleScroll();
         return;
+      case 'tools.set': {
+        const tool = parseTool(p.tool);
+        if (!tool) {
+          reply(channel, msg.id, false, undefined, 'invalid tool');
+          return;
+        }
+        if (tool === 'design' && !hasCapability('design')) {
+          reply(channel, msg.id, false, undefined, 'design not allowed');
+          return;
+        }
+        activateTool(tool);
+        break;
+      }
+      case 'pins.set':
+        if (typeof p.visible !== 'boolean') {
+          reply(channel, msg.id, false, undefined, 'visible required');
+          return;
+        }
+        setPinsVisible(p.visible);
+        break;
       case 'pins.refresh':
         void fetchPins(false);
         break;
@@ -387,6 +412,10 @@ function install(): void {
     return out;
   }
 
+  function parseTool(value: unknown): Tool | null {
+    return value === 'navigate' || value === 'comment' || value === 'design' ? value : null;
+  }
+
   function hasCapability(value: Capability): boolean {
     return capabilities.indexOf(value) !== -1;
   }
@@ -397,6 +426,7 @@ function install(): void {
     window.addEventListener('scroll', scheduleScroll, true);
     window.addEventListener('resize', scheduleScroll, true);
     window.addEventListener('resize', function () { applyEdge(pencil.edge); });
+    window.addEventListener('keydown', onForwardKey, true);
     window.addEventListener('keydown', onPencilKey, true);
     startLayoutObservers();
   }
@@ -841,7 +871,12 @@ function install(): void {
     mode: 'comment' | 'design';
   } = { active: false, locked: false, cap: null, current: null, raf: 0, kb: null, trail: [], color: COMMENT_COLOR, mode: 'comment' };
 
+  function activeTool(): Tool {
+    return picker.active ? picker.mode : 'navigate';
+  }
+
   function setPicker(active: boolean, mode?: 'comment' | 'design'): void {
+    const previousTool = activeTool();
     picker.mode = mode === 'design' ? 'design' : 'comment';
     picker.color = picker.mode === 'design' ? DESIGN_COLOR : COMMENT_COLOR;
     picker.active = active;
@@ -850,6 +885,8 @@ function install(): void {
     picker.kb = null;
     picker.trail = [];
     if (active) {
+      // Commenting with pins hidden would create a pin the user cannot see.
+      if (picker.mode === 'comment') setPinsVisible(true);
       ensureCapture();
       document.documentElement.classList.add(ACTIVE_CLASS);
     } else {
@@ -858,6 +895,13 @@ function install(): void {
     }
     syncCapture();
     if (pencil.enabled) syncToolbar();
+    const tool = activeTool();
+    if (tool !== previousTool) broadcast('tools.changed', { tool: tool });
+  }
+
+  function activateTool(tool: Tool): void {
+    closeAllPanels();
+    setPicker(tool !== 'navigate', tool === 'navigate' ? picker.mode : tool);
   }
 
   function ensureCapture(): void {
@@ -1033,6 +1077,20 @@ function install(): void {
     else openComposer(data);
   }
 
+  // ---- Host shortcuts --------------------------------------------------------
+  // Keys typed in the page never reach the Naoki app around it. Embedded, the
+  // preview toolbar lives in the app, so its Option shortcuts that the agent does
+  // not own itself (reload, open, comments, devices) are forwarded to the host.
+  // Alt+C / Alt+D stay here: the agent owns the pickers.
+  const FORWARDED_KEYS = ['KeyR', 'KeyO', 'KeyH', 'Digit1', 'Digit2', 'Digit3', 'Digit4'];
+  function onForwardKey(e: KeyboardEvent): void {
+    if (!embedded || !e.altKey || e.metaKey || e.ctrlKey || isEditable(e.target)) return;
+    if (FORWARDED_KEYS.indexOf(e.code) === -1) return;
+    broadcast('shortcut.forwarded', { code: e.code, altKey: true, shiftKey: e.shiftKey });
+    e.preventDefault();
+    e.stopPropagation();
+  }
+
   // ---- Keyboard walk -------------------------------------------------------
   // Up/down climb to the parent and back to the child, left/right step through
   // siblings; Enter picks, Escape asks the host to leave the mode. Wrappers that
@@ -1046,13 +1104,24 @@ function install(): void {
       // matter) and Escape on an open panel are taken.
       if (e.altKey && e.code === 'KeyC') setPicker(true, 'comment');
       else if (e.altKey && e.code === 'KeyD' && hasCapability('design')) setPicker(true, 'design');
-      else if (!e.altKey && e.key === 'Escape' && (pencil.composer || pencil.thread)) closeAllPanels();
+      else if (!e.altKey && e.key === 'Escape' && (pencil.composer || pencil.thread)) {
+        closeAllPanels();
+        setPicker(false, picker.mode);
+      }
       else return;
       e.preventDefault();
       e.stopPropagation();
       return;
     }
-    if (e.altKey) return;
+    if (e.altKey) {
+      // Pressing the active picker's own shortcut again leaves it, like its button.
+      if ((e.code === 'KeyC' && picker.mode === 'comment') || (e.code === 'KeyD' && picker.mode === 'design')) {
+        setPicker(false, picker.mode);
+        e.preventDefault();
+        e.stopPropagation();
+      }
+      return;
+    }
     switch (e.key) {
       case 'ArrowUp':
         navigate('parent');
@@ -1464,6 +1533,20 @@ function install(): void {
     vertical: false,
   };
 
+  function setEmbedded(value: boolean): void {
+    embedded = value;
+    if (pencil.toolbar) pencil.toolbar.style.display = embedded ? 'none' : '';
+  }
+
+  function setPinsVisible(visible: boolean): void {
+    if (pencil.showPins === visible) return;
+    pencil.showPins = visible;
+    pinsLayer.style.display = visible ? 'block' : 'none';
+    fixedPinsLayer.style.display = pinsLayer.style.display;
+    syncToolbar();
+    broadcast('pins.visibility', { visible: visible });
+  }
+
   function parseAuthor(v: unknown): PinAuthor | null {
     if (!v || typeof v !== 'object' || Array.isArray(v)) return null;
     const a = v as Record<string, unknown>;
@@ -1577,6 +1660,7 @@ function install(): void {
     start();
     restoreToolbarPosition();
     createToolbar();
+    setEmbedded(embedded);
     window.addEventListener('focus', function () { void fetchPins(false); });
     document.addEventListener('visibilitychange', function () {
       if (document.visibilityState === 'visible') void fetchPins(false);
@@ -1717,10 +1801,7 @@ function install(): void {
       syncToolbar();
     });
     pins.addEventListener('click', function () {
-      pencil.showPins = !pencil.showPins;
-      pinsLayer.style.display = pencil.showPins ? 'block' : 'none';
-      fixedPinsLayer.style.display = pinsLayer.style.display;
-      syncToolbar();
+      setPinsVisible(!pencil.showPins);
     });
     fold.addEventListener('click', function () {
       foldToolbar(toolbar, main, fold, !pencil.collapsed);

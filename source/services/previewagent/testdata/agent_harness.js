@@ -187,6 +187,13 @@ function dispatch(data, origin, sourceWindow) {
 function flushFrames() { while (rafQueue.length) rafQueue.shift()(); }
 function flushAsync() { return new Promise((resolve) => setImmediate(resolve)); }
 function last() { return posted[posted.length - 1]; }
+function lastOf(type) { return posted.map((item) => item.msg).reverse().find((msg) => msg.type === type); }
+function fireWindow(type, event) {
+  for (const fn of listeners[type] || []) fn(Object.assign({
+    target: body, preventDefault() {}, stopPropagation() {}, stopImmediatePropagation() {},
+    metaKey: false, ctrlKey: false, altKey: false, shiftKey: false,
+  }, event || {}));
+}
 function uiNodes() {
   const host = html.children.find((child) => child.id === '__naoki-pencil');
   return host ? walk(host._closedShadow) : [];
@@ -201,16 +208,17 @@ function byClass(name) { return uiNodes().find((el) => el.className.split(/\s+/)
   check(posted.length === 0, 'silent before a valid hello');
 
   dispatch({ naoki: 1, type: 'hello', id: 'hello-none' }, ALLOWED, parentWin);
-  check(last().msg.type === 'ready', 'ready answers hello');
-  check(JSON.stringify(last().msg.payload.features) === JSON.stringify(['pencil']), 'ready advertises only pencil');
-  check(last().msg.payload.route === '/p?a=1#h', 'ready route drops access_token');
+  const firstReady = lastOf('ready');
+  check(firstReady && firstReady.type === 'ready', 'ready answers hello');
+  check(JSON.stringify(firstReady.payload.features) === JSON.stringify(['pencil', 'tools.remote']), 'ready advertises remote tools');
+  check(firstReady.payload.route === '/p?a=1#h', 'ready route drops access_token');
   check(last().targetOrigin === ALLOWED, 'ready uses the pinned target origin');
   await flushAsync();
   flushFrames();
 
   const host = html.children.find((child) => child.id === '__naoki-pencil');
   check(host && host.shadowRoot === null, 'UI uses one closed shadow root');
-  check(!!byLabel('Navigate') && !!byLabel('Comment') && !!byLabel('Hide comments'), 'agent toolbar is present in the iframe');
+  check(!!byLabel('Navigate') && !!byLabel('Comment') && !!byLabel('Hide comments'), 'standalone toolbar stays visible without embedded hello');
   check(byLabel('Design').style.display === 'none', 'Design is hidden without capability');
 
   dispatch({ naoki: 1, type: 'pin.focus', payload: { id: 'pin-1' } }, ALLOWED, parentWin);
@@ -219,18 +227,27 @@ function byClass(name) { return uiNodes().find((el) => el.className.split(/\s+/)
   check(!!uiNodes().find((el) => el.getAttribute('data-pin-id') === 'pin-1' && el.className.includes('panel')), 'pin.focus opens the thread');
   check(!byLabel('Fix with AI'), 'Fix with AI is hidden without capability');
 
+  dispatch({ naoki: 1, type: 'tools.set', id: 'design-denied', payload: { tool: 'design' } }, ALLOWED, parentWin);
+  check(last().msg.type === 'reply' && !last().msg.payload.ok && last().msg.payload.error === 'design not allowed', 'tools.set rejects design without capability');
+
   const beforeUnknown = posted.length;
   dispatch({ naoki: 1, type: 'picker.set', id: 'removed', payload: { active: true } }, ALLOWED, parentWin);
   check(posted.length === beforeUnknown + 1 && last().msg.type === 'reply' && last().msg.payload.ok === false && last().msg.payload.error === 'unknown type', 'removed message gets unknown type reply');
 
-  dispatch({ naoki: 1, type: 'hello', id: 'hello-capabilities', payload: { capabilities: ['design', 'ai.resolve', 'bogus'] } }, ALLOWED, parentWin);
+  const beforeEmbeddedHello = posted.length;
+  dispatch({ naoki: 1, type: 'hello', id: 'hello-capabilities', payload: { embedded: true, capabilities: ['design', 'ai.resolve', 'bogus'] } }, ALLOWED, parentWin);
   await flushAsync();
+  check(posted[beforeEmbeddedHello].msg.type === 'ready' && posted[beforeEmbeddedHello + 1].msg.type === 'tools.changed' && posted[beforeEmbeddedHello + 2].msg.type === 'pins.visibility', 'ready is followed by current tool and pins state');
+  check(byLabel('Navigate').parentElement.parentElement.style.display === 'none', 'embedded hello hides the agent toolbar');
   check(byLabel('Design').style.display === 'grid', 'Design is shown with capability');
   dispatch({ naoki: 1, type: 'pin.focus', payload: { id: 'pin-1' } }, ALLOWED, parentWin);
   await flushAsync();
   check(!!byLabel('Fix with AI'), 'Fix with AI is shown with capability');
 
-  fire(byLabel('Comment'), 'click');
+  const beforeCommentTool = posted.length;
+  dispatch({ naoki: 1, type: 'tools.set', id: 'comment-tool', payload: { tool: 'comment' } }, ALLOWED, parentWin);
+  check(posted.slice(beforeCommentTool).some((item) => item.msg.type === 'tools.changed' && item.msg.payload.tool === 'comment'), 'tools.set switches to comment and emits tools.changed');
+  check(last().msg.type === 'reply' && last().msg.payload.ok, 'tools.set replies ok');
   const capture = uiNodes().find((el) => el.id === '__naoki-picker-capture');
   check(capture && capture.style.display === 'block', 'comment mode activates the picker');
   fire(capture, 'mousemove', { clientX: 25, clientY: 20 });
@@ -247,7 +264,36 @@ function byClass(name) { return uiNodes().find((el) => el.className.split(/\s+/)
   check(createBody && createBody.context.component === 'PriceCard' && createBody.context.ancestors.length === 1 && createBody.context.text === 'Product card text', 'create POST includes bounded element context');
   check(posted.slice(postsBeforeCreate).some((item) => item.msg.type === 'pins.changed'), 'create emits pins.changed');
 
-  fire(byLabel('Design'), 'click');
+  const beforeShortcut = posted.length;
+  fireWindow('keydown', { altKey: true, code: 'KeyC', key: 'c' });
+  check(posted.slice(beforeShortcut).some((item) => item.msg.type === 'tools.changed' && item.msg.payload.tool === 'comment'), 'comment shortcut emits tools.changed');
+  fireWindow('keydown', { code: 'Escape', key: 'Escape' });
+  check(last().msg.type === 'tools.changed' && last().msg.payload.tool === 'navigate', 'Escape emits navigate tools.changed');
+
+  fireWindow('keydown', { altKey: true, code: 'KeyC', key: 'c' });
+  fireWindow('keydown', { altKey: true, code: 'KeyC', key: 'c' });
+  check(last().msg.type === 'tools.changed' && last().msg.payload.tool === 'navigate', 'pressing Alt+C again leaves the comment picker');
+
+  const beforeForward = posted.length;
+  fireWindow('keydown', { altKey: true, code: 'KeyR', key: 'r' });
+  fireWindow('keydown', { altKey: true, shiftKey: true, code: 'KeyR', key: 'R' });
+  fireWindow('keydown', { altKey: true, code: 'KeyX', key: 'x' });
+  const forwarded = posted.slice(beforeForward).filter((item) => item.msg.type === 'shortcut.forwarded');
+  check(forwarded.length === 2 && forwarded[0].msg.payload.code === 'KeyR' && forwarded[1].msg.payload.shiftKey === true, 'embedded agent forwards the host toolbar shortcuts, and only those');
+
+  const beforePinsSet = posted.length;
+  dispatch({ naoki: 1, type: 'pins.set', id: 'pins-hide', payload: { visible: false } }, ALLOWED, parentWin);
+  check(posted.slice(beforePinsSet).some((item) => item.msg.type === 'pins.visibility' && item.msg.payload.visible === false), 'pins.set hides pins and emits pins.visibility');
+  check(last().msg.type === 'reply' && last().msg.payload.ok, 'pins.set replies ok');
+
+  const beforeCommentShow = posted.length;
+  dispatch({ naoki: 1, type: 'tools.set', id: 'comment-shows', payload: { tool: 'comment' } }, ALLOWED, parentWin);
+  check(posted.slice(beforeCommentShow).some((item) => item.msg.type === 'pins.visibility' && item.msg.payload.visible === true), 'entering comment mode shows hidden pins');
+  dispatch({ naoki: 1, type: 'tools.set', id: 'comment-off', payload: { tool: 'navigate' } }, ALLOWED, parentWin);
+  dispatch({ naoki: 1, type: 'pins.set', id: 'pins-rehide', payload: { visible: false } }, ALLOWED, parentWin);
+
+  dispatch({ naoki: 1, type: 'tools.set', id: 'design-tool', payload: { tool: 'design' } }, ALLOWED, parentWin);
+  check(last().msg.type === 'reply' && last().msg.payload.ok, 'design tools.set replies ok when allowed');
   fire(capture, 'click', { clientX: 25, clientY: 20 });
   composer = byClass('panel');
   textarea = walk(composer).find((el) => el.tagName === 'TEXTAREA');
@@ -267,7 +313,8 @@ function byClass(name) { return uiNodes().find((el) => el.className.split(/\s+/)
 
   check(logged.length === 0, 'Electron transport is silent before its hello');
   window.__naokiAgent.receive({ naoki: 1, type: 'hello', id: 'electron' });
-  check(logged.length === 1 && JSON.parse(logged[0].slice('__NAOKI_AGENT__:'.length)).type === 'ready', 'Electron hello receives ready');
+  const electronMessages = logged.map((line) => JSON.parse(line.slice('__NAOKI_AGENT__:'.length)));
+  check(electronMessages.slice(-3).map((msg) => msg.type).join(',') === 'ready,tools.changed,pins.visibility', 'Electron hello receives ready and state');
   check(posted.every((item) => item.targetOrigin === ALLOWED), 'postMessage never uses a wildcard target');
   check(fetchCalls.every((call) => call.path.startsWith('/_naoki/pins')), 'all data uses /_naoki/pins');
 

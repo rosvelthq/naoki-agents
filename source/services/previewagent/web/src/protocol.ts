@@ -2,9 +2,10 @@
  * The postMessage contract between the Naoki app (host) and the preview agent.
  *
  * Envelope: { naoki: 1, type: string, id?: string, payload?: object }
- *   host -> agent: hello, pins.refresh, pin.focus, routes.get, scroll.to, reply
- *   agent -> host: ready, pins.changed, pin.resolveAi, design.submit,
- *                  navigated, reply
+ *   host -> agent: hello, tools.set, pins.set, pins.refresh, pin.focus,
+ *                  routes.get, scroll.to, reply
+ *   agent -> host: ready, tools.changed, shortcut.forwarded, pins.changed, pins.visibility, pin.resolveAi,
+ *                  design.submit, navigated, reply
  */
 
 // PROTOCOL_VERSION is the envelope's `naoki` field. internal/bundle reads this
@@ -38,9 +39,12 @@ export interface Envelope<T extends string = string, P = unknown> {
 }
 
 export type Capability = 'ai.resolve' | 'design';
+export type Tool = 'navigate' | 'design' | 'comment';
 
 export interface HostPayloads {
-  hello: { capabilities?: Capability[] };
+  hello: { capabilities?: Capability[]; embedded?: boolean };
+  'tools.set': { tool: Tool };
+  'pins.set': { visible: boolean };
   'pins.refresh': Record<string, never>;
   'pin.focus': { id?: string };
   'routes.get': Record<string, never>;
@@ -65,7 +69,7 @@ export interface ClientRect {
 export interface ReadyPayload {
   version: string;
   route: string;
-  features: ['pencil'];
+  features: ['pencil', 'tools.remote'];
 }
 
 export interface HoverPayload {
@@ -117,7 +121,13 @@ export interface ReplyPayload {
 
 export interface AgentPayloads {
   ready: ReadyPayload;
+  'tools.changed': { tool: Tool };
+  // Embedded only: an Option shortcut typed in the page that the host's toolbar owns.
+  'shortcut.forwarded': { code: string; altKey: boolean; shiftKey: boolean };
+  // The pin set changed (created, resolved): refetch. Unchanged since v1.
   'pins.changed': Record<string, never>;
+  // Pins shown or hidden (toolbar, shortcut, or the host's pins.set).
+  'pins.visibility': { visible: boolean };
   'pin.resolveAi': { id: string };
   'design.submit': { element: ClickPayload; text: string };
   navigated: NavigatedPayload;

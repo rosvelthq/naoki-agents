@@ -133,7 +133,8 @@ func newPhaseBootUseCase(envRepo *testutil.MockEnvironmentRepository, eco *testu
 		Image: naokifile.Image{Ports: []string{"8080:8080"}},
 		Workflows: naokifile.Workflows{
 			Scripts: map[string]naokifile.Script{
-				naokifile.RunScriptName: naokifile.Script{{Kind: naokifile.ActionRun, Run: "echo run"}},
+				naokifile.SetupScriptName: naokifile.Script{{Kind: naokifile.ActionRun, Run: "echo setup"}},
+				naokifile.RunScriptName:   naokifile.Script{{Kind: naokifile.ActionRun, Run: "echo run"}},
 			},
 		},
 	}

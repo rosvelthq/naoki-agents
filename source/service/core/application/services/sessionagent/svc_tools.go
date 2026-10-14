@@ -69,6 +69,9 @@ func (s *service) tools(ctx context.Context, req toolsRequest) ([]agentloopsvc.T
 	tools = append(tools,
 		&enableWorkspaceTool{svc: s, ticket: req.Ticket, accountID: req.AccountID, projectID: req.ProjectID, orgID: req.OrgID, events: req.Events},
 	)
+	if s.appRetrier != nil {
+		tools = append(tools, &restartAppTool{svc: s, ticket: req.Ticket})
+	}
 	// Reading the web is not workspace work: a session scoping a change needs
 	// docs before it has a checkout, so these register regardless of boot state.
 	if s.webSearch != nil {
@@ -193,7 +196,7 @@ func (t *enableWorkspaceTool) Schema() output.ToolSchema {
 		Name: "naoki_enable_workspace",
 		Description: "Provision a workspace for this chat-as-ticket thread and BLOCK until it is RUNNING (or fails). " +
 			"Call it only when the work needs code or a running app — while the user is planning, designing or scoping, stay in the conversation instead; booting costs minutes. " +
-			"On failure the result is JSON with ok=false — do NOT call this tool again in the same turn; report last_error to the user. " +
+			"Infrastructure failure returns ok=false. An app failure still returns ok=true because the workspace remains usable. " +
 			"After success, use write_file/read_file/shell_run with the workspace name from the result.",
 		Parameters: definition.ToolSchema{
 			Type:                 definition.SchemaObject,
@@ -220,14 +223,14 @@ func (t *enableWorkspaceTool) Execute(ctx context.Context, _ output.LLMToolCall)
 		switch active.Status {
 		case domainenvironment.StatusRunning:
 			names := t.svc.workspaceNames(ctx, t.ticket.ID)
-			return agentloopsvc.ToolOutput{Content: t.svc.formatEnvironmentReady(ctx, active.ID, names, "")}, nil
+			return agentloopsvc.ToolOutput{Content: t.svc.formatEnvironmentReady(ctx, active, names, "")}, nil
 		case domainenvironment.StatusBooting, domainenvironment.StatusPending, domainenvironment.StatusRebooting:
 			ready, waitErr := t.svc.waitEnvironmentReady(ctx, t.ticket.ID, active.ID, t.events)
 			if waitErr != nil {
 				return agentloopsvc.ToolOutput{Content: t.svc.enableWorkspaceWaitFail(ctx, active.ID, waitErr)}, nil
 			}
 			names := t.svc.workspaceNames(ctx, t.ticket.ID)
-			return agentloopsvc.ToolOutput{Content: t.svc.formatEnvironmentReady(ctx, ready.ID, names, "")}, nil
+			return agentloopsvc.ToolOutput{Content: t.svc.formatEnvironmentReady(ctx, ready, names, "")}, nil
 		default:
 			return agentloopsvc.ToolOutput{Content: enableWorkspaceFail(
 				"environment_not_ready",
@@ -307,8 +310,50 @@ func (t *enableWorkspaceTool) Execute(ctx context.Context, _ output.LLMToolCall)
 	names := t.svc.workspaceNames(ctx, t.ticket.ID)
 	repoHint := link.Repository.FullName
 	extra := fmt.Sprintf("repo=%s branch=%s", repoHint, branch)
-	return agentloopsvc.ToolOutput{Content: t.svc.formatEnvironmentReady(ctx, ready.ID, names, extra)}, nil
+	return agentloopsvc.ToolOutput{Content: t.svc.formatEnvironmentReady(ctx, ready, names, extra)}, nil
 }
+
+type restartAppTool struct {
+	svc    *service
+	ticket *ticket.Ticket
+}
+
+func (t *restartAppTool) Schema() output.ToolSchema {
+	return definition.MustOutput(definition.ToolDefinition{
+		Name:        "naoki_restart_app",
+		Description: "Retry SETUP, BUILD, RUN, and readiness inside the existing workspace VM after fixing application code.",
+		Parameters: definition.ToolSchema{
+			Type: definition.SchemaObject, Properties: map[string]*definition.ToolSchema{}, AdditionalProperties: definition.Ptr(false),
+		},
+	})
+}
+
+func (t *restartAppTool) Execute(ctx context.Context, _ output.LLMToolCall) (agentloopsvc.ToolOutput, error) {
+	row, err := t.svc.envs.GetActiveByTicketID(ctx, t.ticket.ID)
+	if err != nil {
+		return agentloopsvc.ToolOutput{}, err
+	}
+	if row == nil || row.Status != domainenvironment.StatusRunning {
+		return agentloopsvc.ToolOutput{Content: enableWorkspaceFail("environment_not_running", "no running workspace to retry", true, "")}, nil
+	}
+	if err := t.svc.appRetrier.RetryApp(ctx, row.ID); err != nil {
+		updated, _ := t.svc.envs.GetByID(ctx, row.ID)
+		if updated != nil && updated.AppError != "" {
+			return agentloopsvc.ToolOutput{Content: enableWorkspaceFail("app_retry_failed", updated.AppError, false, row.ID)}, nil
+		}
+		return agentloopsvc.ToolOutput{Content: enableWorkspaceFail("app_retry_failed", err.Error(), false, row.ID)}, nil
+	}
+	updated, err := t.svc.envs.GetByID(ctx, row.ID)
+	if err != nil {
+		return agentloopsvc.ToolOutput{}, err
+	}
+	if updated == nil {
+		updated = row
+	}
+	return agentloopsvc.ToolOutput{Content: t.svc.formatEnvironmentReady(ctx, updated, t.svc.workspaceNames(ctx, t.ticket.ID), "")}, nil
+}
+
+func (t *restartAppTool) ToHumanString(output.LLMToolCall) string { return "naoki_restart_app" }
 
 func (s *service) previewTTL(ctx context.Context, organizationID string) (time.Duration, error) {
 	if s.runtimeSettings == nil {
@@ -442,7 +487,11 @@ func enableWorkspaceFail(code, lastError string, doNotRetry bool, environmentID 
 		msg = code
 	}
 	hint := "Tell the user the real error. Do NOT call naoki_enable_workspace again in this turn."
-	if strings.Contains(strings.ToLower(msg), "port") || strings.Contains(strings.ToLower(msg), "address already in use") || strings.Contains(msg, "10001") {
+	if code == "app_retry_failed" {
+		// The app's own error mentions its port ("exited before listening on port 5173");
+		// it is not a host port conflict, and the agent can fix it itself.
+		hint = "The workspace is up; only the app failed to start. Read last_error, fix the code with the workspace tools, then call naoki_restart_app again."
+	} else if strings.Contains(strings.ToLower(msg), "port") || strings.Contains(strings.ToLower(msg), "address already in use") || strings.Contains(msg, "10001") {
 		hint = "Host port conflict (often another environment still bound). Ask the user to stop/destroy the other environment or free the port, then retry once after they confirm. Do NOT spam enable_workspace."
 	}
 	payload := map[string]any{
@@ -475,42 +524,29 @@ func (s *service) enableWorkspaceWaitFail(ctx context.Context, environmentID str
 	return enableWorkspaceFail("environment_wait_failed", msg, true, environmentID)
 }
 
-func (s *service) formatEnvironmentReady(ctx context.Context, environmentID string, names []string, extra string) string {
-	var b strings.Builder
-	b.WriteString("environment ready: id=")
-	b.WriteString(environmentID)
+func (s *service) formatEnvironmentReady(ctx context.Context, row *domainenvironment.Environment, names []string, extra string) string {
+	note := "workspace and app are ready; use write_file/read_file/shell_run with workspace=<name>."
+	if row.AppStatus == domainenvironment.AppStatusError {
+		note = fmt.Sprintf("workspace is ready; the app failed to start: %s. Fix the code, then call naoki_restart_app (or the existing reboot tool) to retry.", row.AppError)
+	} else if row.AppStatus != domainenvironment.AppStatusReady {
+		note = "workspace is ready; the app is still starting. You can use the workspace tools now."
+	}
+	payload := map[string]any{
+		"ok": true, "environment_id": row.ID, "workspaces": names,
+		"app_status": string(row.AppStatus), "note": note,
+	}
 	if extra != "" {
-		b.WriteByte(' ')
-		b.WriteString(extra)
+		payload["detail"] = extra
 	}
-	b.WriteString(fmt.Sprintf(" workspaces=%v", names))
-	b.WriteString(" — use write_file/read_file/shell_run with workspace=<name>.")
-
-	views := s.endpointViews(ctx, environmentID)
-	if len(views) == 0 {
-		b.WriteString(" No published endpoints yet. Do NOT tell the user to open localhost.")
-		return b.String()
+	views := s.endpointViews(ctx, row.ID)
+	if len(views) > 0 {
+		payload["endpoints"] = views
 	}
-	entry := ""
-	b.WriteString(" Published endpoints (bind servers to container_port; browser uses preview_url — NEVER localhost):")
-	for _, v := range views {
-		b.WriteString(fmt.Sprintf(
-			" [{container=%s host_port=%d container_port=%d preview_url=%s entry=%v}]",
-			v.ContainerName, v.Port, v.ContainerPort, v.URL, v.IsEntry,
-		))
-		if v.IsEntry && v.URL != "" {
-			entry = v.URL
-		}
+	b, err := json.Marshal(payload)
+	if err != nil {
+		return fmt.Sprintf(`{"ok":true,"environment_id":%q,"note":%q}`, row.ID, note)
 	}
-	if entry == "" && views[0].URL != "" {
-		entry = views[0].URL
-	}
-	if entry != "" {
-		b.WriteString(" entry_preview_url=")
-		b.WriteString(entry)
-		b.WriteString(" — tell the user to open preview via ticket Environments / workbench Open (protected session), or cite this preview_url only.")
-	}
-	return b.String()
+	return string(b)
 }
 
 func (s *service) endpointViews(ctx context.Context, environmentID string) []envshared.EndpointView {

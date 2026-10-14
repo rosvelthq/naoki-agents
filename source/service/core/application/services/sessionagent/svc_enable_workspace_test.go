@@ -126,6 +126,31 @@ func TestEnableWorkspace_WaitsForReadyAssignmentBeforeProvision(t *testing.T) {
 	}
 }
 
+func TestEnableWorkspace_AppFailureStillReturnsUsableWorkspace(t *testing.T) {
+	life := &countingLifecycle{}
+	tool := newEnableWorkspaceTool(life, nil, nil)
+	tool.svc.envs = &testutil.MockEnvironmentRepository{
+		GetActiveByTicketIDFn: func(context.Context, string) (*environment.Environment, error) {
+			return &environment.Environment{
+				ID: "env-1", Status: environment.StatusRunning,
+				AppStatus: environment.AppStatusError, AppError: "setup exit 1",
+			}, nil
+		},
+		ListEndpointsByEnvironmentIDFn: func(context.Context, string) ([]environment.Endpoint, error) {
+			return []environment.Endpoint{{ContainerName: "web", ContainerRef: "unit-web"}}, nil
+		},
+	}
+	out, err := tool.Execute(context.Background(), outputCall())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"ok":true`, "workspace is ready; the app failed to start: setup exit 1", "naoki_restart_app", `"web"`} {
+		if !strings.Contains(out.Content, want) {
+			t.Fatalf("content %q missing %q", out.Content, want)
+		}
+	}
+}
+
 func TestEnableWorkspace_DoesNotProvisionWhenReconnectRequired(t *testing.T) {
 	life := &countingLifecycle{}
 	jobs := &stubJobs{}
@@ -167,4 +192,13 @@ func TestEnableWorkspace_EnqueuesAndTimesOutBeforeProvision(t *testing.T) {
 
 func outputCall() output.LLMToolCall {
 	return output.LLMToolCall{ID: "c1", Name: "naoki_enable_workspace"}
+}
+
+// An app that exits names its own port; that must not read as a host port conflict,
+// which tells the agent to hand the problem to the user instead of fixing the code.
+func TestEnableWorkspaceFail_AppRetryHintPointsAtTheCode(t *testing.T) {
+	out := enableWorkspaceFail("app_retry_failed", "the app (RUN) exited before listening on port 5173: Error: vite config is broken", false, "env-1")
+	if strings.Contains(out, "Host port conflict") || !strings.Contains(out, "naoki_restart_app") {
+		t.Fatalf("hint = %s", out)
+	}
 }

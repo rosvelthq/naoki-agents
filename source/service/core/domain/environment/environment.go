@@ -17,9 +17,18 @@ const (
 	StatusError    Status = "ERROR"
 )
 
+// AppStatus is the lifecycle of the user's application inside usable infrastructure.
+type AppStatus string
+
+const (
+	AppStatusStarting AppStatus = "starting"
+	AppStatusReady    AppStatus = "ready"
+	AppStatusError    AppStatus = "error"
+)
+
 const DefaultPort = 8080
 
-// Phase is the in-flight boot step exposed to clients while status is BOOTING.
+// Phase is the in-flight infrastructure or application boot/retry step exposed to clients.
 type Phase string
 
 const (
@@ -42,7 +51,9 @@ type Environment struct {
 	Branch         string
 	ImageDigest    string
 	Status         Status
-	// Phase is non-empty only while a boot is in flight (status BOOTING).
+	AppStatus      AppStatus
+	AppError       string
+	// Phase is non-empty while the initial app boot or an in-place retry is in flight.
 	Phase     Phase
 	LastError string
 	CPUMillis *int

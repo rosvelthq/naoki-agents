@@ -69,6 +69,7 @@ import (
 	updateconversation "naokiagents/service/core/application/usecases/chat/resources/conversations/update"
 	getchatmessage "naokiagents/service/core/application/usecases/chat/resources/messages/get"
 	listchatmessages "naokiagents/service/core/application/usecases/chat/resources/messages/list"
+	rebootenvironment "naokiagents/service/core/application/usecases/orchestrator/capabilities/environments/reboot"
 	acceptinvite "naokiagents/service/core/application/usecases/organizations/capabilities/invites/accept"
 	createagent "naokiagents/service/core/application/usecases/organizations/resources/agents/create"
 	deleteagent "naokiagents/service/core/application/usecases/organizations/resources/agents/delete"
@@ -1494,12 +1495,18 @@ func registerChatUseCases(app *App, deps RegisterDeps) {
 func registerSessionUseCases(app *App, deps RegisterDeps) {
 	AddScoped(app, func(r di.Resolver) (interfaces.SessionAgentService, error) {
 		var lifecycle interfaces.EnvironmentLifecycleService
+		var appRetrier interface {
+			RetryApp(context.Context, string) error
+		}
 		var envs output.EnvironmentRepository
 		if uc, err := di.Get[interfaces.EnvironmentLifecycleService](r); err == nil {
 			lifecycle = uc
 		}
 		if repo, err := di.Get[output.EnvironmentRepository](r); err == nil {
 			envs = repo
+		}
+		if uc, err := di.Get[*rebootenvironment.UseCase](r); err == nil {
+			appRetrier = uc
 		}
 		var writes interfaces.AssistantWritesService
 		if w, err := di.Get[interfaces.AssistantWritesService](r); err == nil {
@@ -1545,6 +1552,7 @@ func registerSessionUseCases(app *App, deps RegisterDeps) {
 		return sessionagent.NewService(sessionagent.Deps{
 			Writes:          writes,
 			Lifecycle:       lifecycle,
+			AppRetrier:      appRetrier,
 			Supabase:        deps.SupabaseIntegrationService,
 			Jobs:            deps.JobDispatch,
 			Tickets:         di.MustGet[output.TicketRepository](r),

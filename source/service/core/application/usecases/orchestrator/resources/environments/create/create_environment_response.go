@@ -13,6 +13,8 @@ type Response struct {
 	TicketID  string
 	ProjectID string
 	Status    string
+	AppStatus string
+	AppError  string
 	URL       string
 	Endpoints []envshared.EndpointView
 	ExpiresAt *time.Time

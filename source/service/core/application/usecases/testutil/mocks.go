@@ -1466,9 +1466,11 @@ type MockEnvironmentRepository struct {
 	GetActiveByTicketIDFn          func(ctx context.Context, ticketID string) (*environment.Environment, error)
 	ListFn                         func(ctx context.Context, filter output.EnvironmentListFilter) ([]environment.Environment, int, error)
 	ListEndpointsByEnvironmentIDFn func(ctx context.Context, environmentID string) ([]environment.Endpoint, error)
+	ReplaceEndpointsFn             func(ctx context.Context, environmentID string, endpoints []environment.Endpoint) error
 	UpdateFn                       func(ctx context.Context, env environment.Environment) error
 	SetPhaseFn                     func(ctx context.Context, id string, phase environment.Phase) error
 	PhasesRecorded                 []environment.Phase
+	EndpointsRecorded              []environment.Endpoint
 }
 
 func (m *MockEnvironmentRepository) Insert(context.Context, environment.Environment) (*environment.Environment, error) {
@@ -1505,7 +1507,11 @@ func (m *MockEnvironmentRepository) SetPhase(ctx context.Context, id string, pha
 	}
 	return nil
 }
-func (m *MockEnvironmentRepository) ReplaceEndpoints(context.Context, string, []environment.Endpoint) error {
+func (m *MockEnvironmentRepository) ReplaceEndpoints(ctx context.Context, environmentID string, endpoints []environment.Endpoint) error {
+	m.EndpointsRecorded = append([]environment.Endpoint(nil), endpoints...)
+	if m.ReplaceEndpointsFn != nil {
+		return m.ReplaceEndpointsFn(ctx, environmentID, endpoints)
+	}
 	return nil
 }
 func (m *MockEnvironmentRepository) ListEndpointsByEnvironmentID(ctx context.Context, environmentID string) ([]environment.Endpoint, error) {

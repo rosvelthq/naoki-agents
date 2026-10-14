@@ -11,6 +11,8 @@ type Response struct {
 	interfaces.UseCaseBaseResponse
 	ID        string
 	Status    string
+	AppStatus string
+	AppError  string
 	URL       string
 	Endpoints []envshared.EndpointView
 	UpdatedAt time.Time

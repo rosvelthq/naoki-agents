@@ -64,6 +64,20 @@ func TestGroup_SnapshotRunningEndpoints(t *testing.T) {
 	}
 }
 
+func TestGroup_ResolvesRunningEnvironmentWithApplicationError(t *testing.T) {
+	repo := &fakeEnvRepo{
+		row: &domainenvironment.Environment{
+			ID: "env-1", Status: domainenvironment.StatusRunning,
+			AppStatus: domainenvironment.AppStatusError, AppError: "setup failed",
+		},
+		endpoints: []domainenvironment.Endpoint{{ContainerName: "web", ContainerRef: "unit-web"}},
+	}
+	group := NewGroup("tkt-1", repo)
+	if ref, ok := group.Unit("web"); !ok || ref != "unit-web" {
+		t.Fatalf("Unit(web)=%q,%v", ref, ok)
+	}
+}
+
 func TestGroup_EmptyWhenNotRunning(t *testing.T) {
 	repo := &fakeEnvRepo{
 		row: &domainenvironment.Environment{ID: "env-1", Status: domainenvironment.StatusBooting},

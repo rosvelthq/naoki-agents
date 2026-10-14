@@ -115,22 +115,27 @@ func keepAliveUntilSupervisor() string {
 
 // RunSupervisorScript returns a shell script that supervises RUN with soft-reboot support.
 func RunSupervisorScript(run naokifile.Script) string {
-	// nki.<path> sugar → canonical NKI__ names; the container shell resolves them from
-	// the injected NKI__SERVICE__* / NKI__TARGET env at runtime.
-	runBody, err := integrationrefs.Flatten(flattenScript(run))
-	if err != nil {
-		// Validation rejects malformed references before boot. Keep the source
-		// visible if this helper is called independently with invalid input.
-		runBody = flattenScript(run)
-	}
-	runBody = FlattenNkiSugar(runBody)
+	runBody := RunScriptBody(run)
 	return strings.TrimSpace(fmt.Sprintf(`#!/bin/sh
 set -eu
 STATUS=/tmp/naoki-run.status
 RESTART=/tmp/naoki-run.restart
 rm -f "$RESTART"
 write_status() { echo "$1" > "$STATUS"; }
-kill_run() { pkill -f '/tmp/naoki-run.sh' 2>/dev/null || true; wait 2>/dev/null || true; }
+# RUN starts in its own session (setsid), so its pid is its process group: killing the
+# group takes the dev server with it. Killing only the sh wrapper left the old server
+# on the port, and a broken restart looked ready.
+kill_run() {
+  pid=$(cat /tmp/naoki-run.pid 2>/dev/null || true)
+  if [ -n "$pid" ]; then
+    kill -TERM -"$pid" 2>/dev/null || true
+    i=0
+    while kill -0 -"$pid" 2>/dev/null && [ "$i" -lt 10 ]; do i=$((i + 1)); sleep 0.5; done
+    kill -KILL -"$pid" 2>/dev/null || true
+  fi
+  pkill -f '/tmp/naoki-run.sh' 2>/dev/null || true
+  wait 2>/dev/null || true
+}
 start_run() {
   kill_run
   write_status running
@@ -149,6 +154,21 @@ while true; do
   sleep 2
 done
 `, runBody))
+}
+
+// RunScriptBody resolves the RUN script exactly as the supervisor does so an
+// in-place retry can update /tmp/naoki-run.sh before signaling the supervisor.
+func RunScriptBody(run naokifile.Script) string {
+	// nki.<path> sugar → canonical NKI__ names; the container shell resolves them from
+	// the injected NKI__SERVICE__* / NKI__TARGET env at runtime.
+	runBody, err := integrationrefs.Flatten(flattenScript(run))
+	if err != nil {
+		// Validation rejects malformed references before boot. Keep the source
+		// visible if this helper is called independently with invalid input.
+		runBody = flattenScript(run)
+	}
+	runBody = FlattenNkiSugar(runBody)
+	return strings.TrimSpace(runBody)
 }
 
 // SupervisorInstallCommand writes the supervisor script and starts it in the background.
@@ -214,6 +234,12 @@ func readRunStatusScript() string {
 	return `status=
 if [ -r /tmp/naoki-run.status ]; then IFS= read -r status < /tmp/naoki-run.status || true; fi
 printf '%s\n' "$status"`
+}
+
+// RunLogTail is ": <last lines of RUN's log>", or "" when there is none. It turns an
+// error that would only carry an exit code into one that says why the app stopped.
+func RunLogTail(ctx context.Context, env unit.Executor) string {
+	return readinessLogSuffix(ctx, env)
 }
 
 func readinessLogSuffix(ctx context.Context, env unit.Executor) string {

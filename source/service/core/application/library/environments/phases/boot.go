@@ -126,6 +126,44 @@ func StartSupervisor(ctx context.Context, booted Booted, run naokifile.Script) e
 	return nil
 }
 
+// RestartSupervisor updates RUN in-place when the supervisor exists, otherwise
+// installs it. The latter is required when the initial boot failed in SETUP/BUILD.
+func RestartSupervisor(ctx context.Context, booted Booted, run naokifile.Script) error {
+	check, err := booted.Pod.Exec(ctx, []string{"/bin/sh", "-c", `pid=$(cat /tmp/naoki-supervisor.pid 2>/dev/null || true); [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null`}, "/")
+	if err != nil {
+		return fmt.Errorf("check supervisor: %w", err)
+	}
+	if check.ExitCode != 0 {
+		return StartSupervisor(ctx, booted, run)
+	}
+	body := environments.RunScriptBody(run)
+	// The supervisor stops RUN with `pkill -f '/tmp/naoki-run.sh'`, which matches any
+	// command line holding that path — this one included. Spelling the path through a
+	// variable keeps the restart from killing itself (it used to end in exit -1).
+	command := fmt.Sprintf(`old_pid=$(cat /tmp/naoki-run.pid 2>/dev/null || true)
+: > /tmp/naoki-run.log
+run_dir=/tmp
+cat > "$run_dir/naoki-run.sh" <<'NAOKI_RUN'
+%s
+NAOKI_RUN
+touch /tmp/naoki-run.restart
+attempt=0
+while [ -f /tmp/naoki-run.restart ] || [ "$(cat /tmp/naoki-run.pid 2>/dev/null || true)" = "$old_pid" ]; do
+  attempt=$((attempt + 1))
+  [ "$attempt" -lt 10 ] || exit 1
+  sleep 1
+done
+`, body)
+	res, err := booted.Pod.Exec(ctx, []string{"/bin/sh", "-c", command}, booted.WorkingDir)
+	if err != nil {
+		return fmt.Errorf("restart supervisor: %w", err)
+	}
+	if res.ExitCode != 0 {
+		return fmt.Errorf("restart supervisor exit %d: %s%s", res.ExitCode, strings.TrimSpace(res.Stderr), environments.RunLogTail(ctx, booted.Pod))
+	}
+	return nil
+}
+
 // PublishedPortsFrom reads the host side of each container port out of what
 // Provision already reported.
 //

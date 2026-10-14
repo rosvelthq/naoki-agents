@@ -61,6 +61,8 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		TicketID:  row.TicketID,
 		ProjectID: row.ProjectID,
 		Status:    string(row.Status),
+		AppStatus: string(row.AppStatus),
+		AppError:  row.AppError,
 		ExpiresAt: row.ExpiresAt,
 		CreatedAt: row.CreatedAt,
 	}, nil

@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"naokiagents/service/core/application/library/ensurepr"
 	envshared "naokiagents/service/core/application/library/environments"
@@ -70,25 +72,41 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, fmt.Errorf("reserve environment resources: %w", err)
 	}
 
-	endpoints, bootErr := u.bootEnvironment(ctx, row, workspaces, execlib.BranchName(row.TicketID), runMode, target)
+	_, bootErr := u.bootEnvironment(ctx, row, workspaces, execlib.BranchName(row.TicketID), runMode, target)
 	if bootErr != nil {
+		var appErr *applicationBootError
+		if errors.As(bootErr, &appErr) {
+			if err := u.markAppError(ctx, row, redactApplicationError(workspaces, appErr.Error())); err != nil {
+				return Response{}, err
+			}
+			return Response{EnvironmentID: row.ID, Status: string(domainenvironment.StatusRunning)}, nil
+		}
 		u.markError(ctx, row, bootErr)
 		return Response{}, bootErr
-	}
-	if err := u.environments.ReplaceEndpoints(ctx, row.ID, endpoints); err != nil {
-		u.markError(ctx, row, err)
-		return Response{}, fmt.Errorf("persist endpoints: %w", err)
 	}
 
 	envshared.ClearBootPhase(ctx, u.environments, row.ID)
 
 	row.Status = domainenvironment.StatusRunning
+	row.AppStatus = domainenvironment.AppStatusReady
+	row.AppError = ""
 	row.LastError = ""
 	if err := u.environments.Update(ctx, *row); err != nil {
 		return Response{}, fmt.Errorf("mark running: %w", err)
 	}
-	envshared.PublishEnvironmentChanged(ctx, u.broadcast, row.TicketID, row.ID, string(row.Status), "")
+	envshared.PublishEnvironmentAppChanged(ctx, u.broadcast, row.TicketID, row.ID, string(row.Status), row.AppStatus, "")
 	return Response{EnvironmentID: row.ID, Status: string(row.Status)}, nil
+}
+
+type applicationBootError struct{ err error }
+
+func (e *applicationBootError) Error() string { return e.err.Error() }
+
+func appBootError(err error) error {
+	if err == nil {
+		return nil
+	}
+	return &applicationBootError{err: err}
 }
 
 func (u *UseCase) markError(ctx context.Context, row *domainenvironment.Environment, err error) {
@@ -97,6 +115,19 @@ func (u *UseCase) markError(ctx context.Context, row *domainenvironment.Environm
 	row.LastError = err.Error()
 	_ = u.environments.Update(ctx, *row)
 	envshared.PublishEnvironmentChanged(ctx, u.broadcast, row.TicketID, row.ID, string(row.Status), row.LastError)
+}
+
+func (u *UseCase) markAppError(ctx context.Context, row *domainenvironment.Environment, message string) error {
+	envshared.ClearBootPhase(ctx, u.environments, row.ID)
+	row.Status = domainenvironment.StatusRunning
+	row.AppStatus = domainenvironment.AppStatusError
+	row.AppError = message
+	row.LastError = ""
+	if err := u.environments.Update(ctx, *row); err != nil {
+		return fmt.Errorf("mark application error: %w", err)
+	}
+	envshared.PublishEnvironmentAppChanged(ctx, u.broadcast, row.TicketID, row.ID, string(row.Status), row.AppStatus, row.AppError)
+	return nil
 }
 
 type bootPhaseReporter func(domainenvironment.Phase)
@@ -246,6 +277,28 @@ func (u *UseCase) bootEnvironment(ctx context.Context, row *domainenvironment.En
 		units = append(units, u1)
 		plans = append(plans, plan)
 	}
+	type routePlan struct {
+		serviceIndex int
+		slug         string
+		routeID      string
+		listenPort   int
+	}
+	var routes []routePlan
+	for i, plan := range plans {
+		slugs, err := envshared.DeclaredNkiServiceSlugs(envshared.Service{ShortName: plan.ws.ShortName, Naoki: plan.ws.Naoki})
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", plan.key, err)
+		}
+		for _, slug := range slugs {
+			binding := bindings[slug]
+			if binding.RouteID == "" {
+				continue
+			}
+			routes = append(routes, routePlan{
+				serviceIndex: i, slug: slug, routeID: binding.RouteID, listenPort: binding.ListenPort,
+			})
+		}
+	}
 
 	spec := ecosystem.Spec{Name: environmentID, Units: units, TTL: remainingEnvironmentTTL(row.ExpiresAt, time.Now())}
 	if decl.Supports(ecosystem.CapLabels) {
@@ -264,106 +317,107 @@ func (u *UseCase) bootEnvironment(ctx context.Context, row *domainenvironment.En
 		return nil, err
 	}
 	destroy := func() { _ = u.ecosystems.Destroy(ctx, provisioned.Ref) }
-
-	// Setting each unit up is independent and slow — clone, SETUP, supervisor — so
-	// it still runs concurrently. What changed is that booting no longer does.
-	type setupResult struct {
-		key   string
-		ref   ecosystem.UnitRef
-		ports []envshared.PublishedPort
-		err   error
-	}
-	results := make([]setupResult, len(plans))
-	var wg sync.WaitGroup
+	bootedUnits := make([]ecosystem.ProvisionedUnit, len(plans))
+	var entry ecosystem.ProvisionedUnit
+	entryFound := false
 	for i, plan := range plans {
 		booted, ok := provisioned.Unit(plan.key)
 		if !ok {
 			destroy()
 			return nil, fmt.Errorf("%s: provisioned ecosystem has no unit by that name", plan.key)
 		}
+		bootedUnits[i] = booted
+		if plan.key == entryKey {
+			entry = booted
+			entryFound = true
+		}
+	}
+	if !entryFound {
+		destroy()
+		return nil, fmt.Errorf("entry service %q is not in the provisioned ecosystem", entryKey)
+	}
+
+	endpoints := make([]domainenvironment.Endpoint, 0, len(routes))
+	for _, route := range routes {
+		booted := bootedUnits[route.serviceIndex]
+		ports, err := phases.PublishedPortsFrom(booted.Address, plans[route.serviceIndex].portSpecs)
+		if err != nil {
+			destroy()
+			return nil, fmt.Errorf("%s: %w", plans[route.serviceIndex].key, err)
+		}
+		for _, pub := range ports {
+			if pub.ContainerPort != route.listenPort {
+				continue
+			}
+			endpoints = append(endpoints, domainenvironment.Endpoint{
+				ID: route.routeID, EnvironmentID: environmentID, ContainerName: route.slug,
+				HostPort: pub.HostPort, ContainerPort: pub.ContainerPort, ContainerRef: string(booted.Ref),
+			})
+			break
+		}
+	}
+	endpoints = envshared.OrderEndpointsEntryLast(endpoints, entryKey)
+	if err := u.environments.ReplaceEndpoints(ctx, row.ID, endpoints); err != nil {
+		destroy()
+		return nil, fmt.Errorf("persist endpoints: %w", err)
+	}
+	row.Status = domainenvironment.StatusRunning
+	row.AppStatus = domainenvironment.AppStatusStarting
+	row.AppError = ""
+	row.LastError = ""
+	if err := u.environments.Update(ctx, *row); err != nil {
+		destroy()
+		_ = u.environments.DeleteEndpointsByEnvironmentID(context.WithoutCancel(ctx), row.ID)
+		return nil, fmt.Errorf("mark infrastructure running: %w", err)
+	}
+	envshared.PublishEnvironmentAppChanged(ctx, u.broadcast, row.TicketID, row.ID, string(row.Status), row.AppStatus, "")
+
+	// Setting each unit up is independent and slow — clone, SETUP, supervisor — so
+	// it still runs concurrently. What changed is that booting no longer does.
+	type setupResult struct {
+		key string
+		err error
+	}
+	results := make([]setupResult, len(plans))
+	var wg sync.WaitGroup
+	for i, plan := range plans {
+		booted := bootedUnits[i]
 		wg.Add(1)
 		go func(idx int, plan servicePlan, booted ecosystem.ProvisionedUnit) {
 			defer wg.Done()
 			var report bootPhaseReporter
 			if plan.key == entryKey {
 				report = func(phase domainenvironment.Phase) {
-					envshared.ReportBootPhase(ctx, u.environments, u.broadcast, row.TicketID, row.ID, phase)
+					envshared.ReportAppPhase(ctx, u.environments, u.broadcast, row.TicketID, row.ID, phase)
 				}
 			}
-			ports, err := u.setupService(ctx, environmentID, plan, booted, runMode, report)
-			results[idx] = setupResult{key: plan.key, ref: booted.Ref, ports: ports, err: err}
+			_, err := u.setupService(ctx, environmentID, plan, booted, runMode, report)
+			results[idx] = setupResult{key: plan.key, err: err}
 		}(i, plan, booted)
 	}
 	wg.Wait()
 
 	var firstErr error
-	var entryReady bool
-	endpoints := make([]domainenvironment.Endpoint, 0)
-	for i, res := range results {
+	for _, res := range results {
 		if res.err != nil && firstErr == nil {
 			firstErr = fmt.Errorf("%s: %w", res.key, res.err)
 		}
-		if res.err != nil {
-			continue
-		}
-		ws := workspaces[i]
-		slugs, err := envshared.DeclaredNkiServiceSlugs(envshared.Service{ShortName: ws.ShortName, Naoki: ws.Naoki})
-		if err != nil && firstErr == nil {
-			firstErr = fmt.Errorf("%s: %w", res.key, err)
-			continue
-		}
-		for _, slug := range slugs {
-			b := bindings[slug]
-			if b.RouteID == "" {
-				continue
-			}
-			for _, pub := range res.ports {
-				if pub.ContainerPort != b.ListenPort {
-					continue
-				}
-				endpoints = append(endpoints, domainenvironment.Endpoint{
-					ID:            b.RouteID,
-					EnvironmentID: environmentID,
-					// Face slug (not the unit name): multi-face shares one unit and
-					// host port; distinct names are required to persist each route.
-					ContainerName: slug,
-					HostPort:      pub.HostPort,
-					ContainerPort: pub.ContainerPort,
-					ContainerRef:  string(res.ref),
-				})
-				break
-			}
-		}
-		if res.key == entryKey {
-			entryReady = true
-		}
 	}
 	if firstErr != nil {
-		destroy()
-		return nil, firstErr
-	}
-	if !entryReady {
-		destroy()
-		return nil, fmt.Errorf("entry service %q did not boot", entryKey)
+		return endpoints, appBootError(firstErr)
 	}
 
-	entry, ok := provisioned.Unit(entryKey)
-	if !ok {
-		destroy()
-		return nil, fmt.Errorf("entry service %q is not in the provisioned ecosystem", entryKey)
-	}
-	envshared.ReportBootPhase(ctx, u.environments, u.broadcast, row.TicketID, row.ID, domainenvironment.PhaseWaiting)
+	envshared.ReportAppPhase(ctx, u.environments, u.broadcast, row.TicketID, row.ID, domainenvironment.PhaseWaiting)
 
 	if err := envshared.WaitEnvironmentReady(ctx, u.executorFor(entry.Ref), int(entryPort), healthPath, u.cfg.ReadinessTimeout); err != nil {
-		destroy()
-		return nil, err
+		return endpoints, appBootError(err)
 	}
 
 	// No release step. The legacy port needed one — "drop this unit from the group
 	// without stopping it" — because the caller held a live group object. Here the
 	// caller holds refs and the service owns the ecosystem, so letting go is simply
 	// returning. Teardown finds it later by the same ref.
-	return envshared.OrderEndpointsEntryLast(endpoints, entryKey), nil
+	return endpoints, nil
 }
 
 // remainingEnvironmentTTL is how long the VM may live: until the row expires,
@@ -392,6 +446,65 @@ func resourceLimits(workspaces []proclib.Workspace) (int, int) {
 		memoryMiB += limits.MemoryMiB
 	}
 	return cpuMillis, memoryMiB
+}
+
+func redactApplicationError(workspaces []proclib.Workspace, message string) string {
+	var values []string
+	for _, ws := range workspaces {
+		// Only secrets: plain env values are visible in Settings anyway, and PORT=3000
+		// or NODE_ENV=development would blank out the log's numbers and words.
+		for _, value := range ws.Env.SecretValues {
+			if len(value) >= 4 {
+				values = append(values, value)
+			}
+		}
+	}
+	sort.Slice(values, func(i, j int) bool { return len(values[i]) > len(values[j]) })
+	for _, value := range values {
+		message = strings.ReplaceAll(message, value, "[redacted]")
+	}
+	message = redactURLCredentials(message)
+	const maxBytes = 4096
+	if len(message) > maxBytes {
+		const headBytes = 1024
+		headEnd := headBytes
+		for headEnd > 0 && !utf8.RuneStart(message[headEnd]) {
+			headEnd--
+		}
+		tailStart := len(message) - (maxBytes - headBytes - 5)
+		for tailStart < len(message) && !utf8.RuneStart(message[tailStart]) {
+			tailStart++
+		}
+		message = message[:headEnd] + "\n…\n" + message[tailStart:]
+	}
+	return strings.TrimSpace(message)
+}
+
+func redactURLCredentials(message string) string {
+	for _, scheme := range []string{"https://", "http://"} {
+		start := 0
+		for {
+			i := strings.Index(message[start:], scheme)
+			if i < 0 {
+				break
+			}
+			i += start + len(scheme)
+			end := strings.IndexAny(message[i:], " /\n\t")
+			if end < 0 {
+				end = len(message)
+			} else {
+				end += i
+			}
+			at := strings.Index(message[i:end], "@")
+			if at >= 0 {
+				message = message[:i] + "***" + message[i+at:]
+				start = i + 4
+				continue
+			}
+			start = end
+		}
+	}
+	return message
 }
 
 // servicePlan is what setting one unit up needs, computed before anything booted.
@@ -567,17 +680,9 @@ func (u *UseCase) setupService(
 		}
 	}
 
-	run, ok := ws.Naoki.Workflows.Scripts[naokifile.RunScriptName]
-	if runMode == variable.RunModeBuildStart {
-		if start, hasStart := ws.Naoki.Workflows.Scripts[naokifile.StartScriptName]; hasStart {
-			run, ok = start, true
-		}
-	}
-	if !ok {
-		if runMode == variable.RunModeBuildStart {
-			return nil, errors.New("naokifile missing WORKFLOWS.SCRIPTS.START (and RUN fallback)")
-		}
-		return nil, errors.New("naokifile missing WORKFLOWS.SCRIPTS.RUN")
+	run, err := runScriptFor(ws, runMode)
+	if err != nil {
+		return nil, err
 	}
 	report(domainenvironment.PhaseStarting)
 	if err := phases.StartSupervisor(ctx, phase, run); err != nil {
@@ -585,6 +690,22 @@ func (u *UseCase) setupService(
 	}
 
 	return phases.PublishedPortsFrom(booted.Address, plan.portSpecs)
+}
+
+func runScriptFor(ws proclib.Workspace, runMode variable.RunMode) (naokifile.Script, error) {
+	run, ok := ws.Naoki.Workflows.Scripts[naokifile.RunScriptName]
+	if runMode == variable.RunModeBuildStart {
+		if start, hasStart := ws.Naoki.Workflows.Scripts[naokifile.StartScriptName]; hasStart {
+			run, ok = start, true
+		}
+	}
+	if ok {
+		return run, nil
+	}
+	if runMode == variable.RunModeBuildStart {
+		return nil, errors.New("naokifile missing WORKFLOWS.SCRIPTS.START (and RUN fallback)")
+	}
+	return nil, errors.New("naokifile missing WORKFLOWS.SCRIPTS.RUN")
 }
 
 // runBootScript runs an optional boot-time script (SETUP, BUILD). A NAOKIFILE that

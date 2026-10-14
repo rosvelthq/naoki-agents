@@ -26,6 +26,8 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		items[i] = EnvironmentItem{
 			ID: p.ID, TicketID: p.TicketID, ProjectID: p.ProjectID,
 			Status:    string(p.Status),
+			AppStatus: string(p.AppStatus),
+			AppError:  p.AppError,
 			Phase:     string(p.Phase),
 			URL:       envshared.EntryURL(p.ID, endpoints, u.cfg.EnvironmentDomain, u.cfg.PublicBaseURL),
 			Endpoints: views,

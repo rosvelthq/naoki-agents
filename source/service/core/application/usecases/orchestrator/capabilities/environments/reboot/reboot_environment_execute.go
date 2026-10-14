@@ -2,9 +2,9 @@ package reboot
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"naokiagents/services/ecosystem"
-	"strings"
+	"unicode/utf8"
 
 	"naokiagents/service/core/application/interfaces"
 	envshared "naokiagents/service/core/application/library/environments"
@@ -38,6 +38,18 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}
 }
 
+// RetryApp exposes the soft path to session tools without duplicating its state transitions.
+func (u *UseCase) RetryApp(ctx context.Context, environmentID string) error {
+	res, err := u.Execute(ctx, Command{EnvironmentID: environmentID, Mode: ModeSoft})
+	if err != nil {
+		return err
+	}
+	if res.AppStatus == string(domainenvironment.AppStatusError) {
+		return errors.New(res.AppError)
+	}
+	return nil
+}
+
 // hardReboot hands the tear down and re-provision to the teardown worker and reports
 // the environment as REBOOTING. Both halves together run for minutes — well past any
 // inbound request deadline — so the caller is answered on acceptance, not completion.
@@ -54,27 +66,28 @@ func (u *UseCase) hardReboot(ctx context.Context, p *domainenvironment.Environme
 }
 
 func (u *UseCase) softRebootAndReport(ctx context.Context, p *domainenvironment.Environment) (Response, error) {
-	if u.ecosystems == nil {
-		return Response{}, fmt.Errorf("environments provider not configured")
+	if p.Status != domainenvironment.StatusRunning {
+		return Response{}, fmt.Errorf("environment %s is %s, expected RUNNING", p.ID, p.Status)
 	}
-	p.Status = domainenvironment.StatusRebooting
+	p.AppStatus = domainenvironment.AppStatusStarting
+	p.AppError = ""
 	if err := u.environments.Update(ctx, *p); err != nil {
 		return Response{}, err
 	}
-	envshared.PublishEnvironmentChanged(ctx, u.broadcast, p.TicketID, p.ID, string(p.Status), "")
-	if err := u.softReboot(ctx, p.ID); err != nil {
-		p.Status = domainenvironment.StatusError
-		p.LastError = err.Error()
-		_ = u.environments.Update(ctx, *p)
-		envshared.PublishEnvironmentChanged(ctx, u.broadcast, p.TicketID, p.ID, string(p.Status), p.LastError)
-		return Response{}, err
+	envshared.PublishEnvironmentAppChanged(ctx, u.broadcast, p.TicketID, p.ID, string(p.Status), p.AppStatus, "")
+	// An app that still does not start is a result, not a failed request: the
+	// caller gets the environment back with app_status=error and the reason.
+	p.AppStatus = domainenvironment.AppStatusReady
+	p.AppError = ""
+	if err := u.appRetrier.RetryApp(ctx, p.ID); err != nil {
+		p.AppStatus = domainenvironment.AppStatusError
+		p.AppError = limitAppError(err.Error())
 	}
-	p.Status = domainenvironment.StatusRunning
-	p.LastError = ""
 	if err := u.environments.Update(ctx, *p); err != nil {
-		return Response{}, err
+		return Response{}, fmt.Errorf("persist app retry (%s): %w", p.AppStatus, err)
 	}
-	envshared.PublishEnvironmentChanged(ctx, u.broadcast, p.TicketID, p.ID, string(p.Status), "")
+	envshared.ClearBootPhase(ctx, u.environments, p.ID)
+	envshared.PublishEnvironmentAppChanged(ctx, u.broadcast, p.TicketID, p.ID, string(p.Status), p.AppStatus, p.AppError)
 
 	updated, err := u.environments.GetByID(ctx, p.ID)
 	if err != nil {
@@ -89,68 +102,25 @@ func (u *UseCase) softRebootAndReport(ctx context.Context, p *domainenvironment.
 	}
 	return Response{
 		ID: updated.ID, Status: string(updated.Status),
+		AppStatus: string(updated.AppStatus), AppError: updated.AppError,
 		URL:       envshared.EntryURL(updated.ID, endpoints, u.cfg.EnvironmentDomain, u.cfg.PublicBaseURL),
 		Endpoints: envshared.BuildEndpointViews(updated.ID, endpoints, u.cfg.EnvironmentDomain, u.cfg.PublicBaseURL),
 		UpdatedAt: updated.UpdatedAt,
 	}, nil
 }
 
-func (u *UseCase) softReboot(ctx context.Context, environmentID string) error {
-	// The units come from the environment's own endpoints. Asking the driver to
-	// discover them by label needed a capability the remote protocol does not have,
-	// and the answer was already stored.
-	refs, err := u.storedUnitRefs(ctx, environmentID)
-	if err != nil {
-		return err
+func limitAppError(message string) string {
+	const maxBytes = 4096
+	if len(message) <= maxBytes {
+		return message
 	}
-	if len(refs) == 0 {
-		return fmt.Errorf("container not found for environment %s", environmentID)
+	headEnd := 1024
+	for headEnd > 0 && !utf8.RuneStart(message[headEnd]) {
+		headEnd--
 	}
-	for _, ref := range refs {
-		pull, err := u.ecosystems.Exec(ctx, ref, ecosystem.Command{
-			Argv:    []string{"/bin/sh", "-c", `git -C "${NAOKI_WORKDIR:-/workspace}" pull`},
-			WorkDir: "/",
-		})
-		if err != nil {
-			return fmt.Errorf("git pull %s: %w", ref, err)
-		}
-		if pull.ExitCode != 0 {
-			return fmt.Errorf("git pull %s exit %d: %s", ref, pull.ExitCode, pull.Stderr)
-		}
-		touch, err := u.ecosystems.Exec(ctx, ref, ecosystem.Command{
-			Argv:    []string{"/bin/sh", "-c", "touch /tmp/naoki-run.restart"},
-			WorkDir: "/",
-		})
-		if err != nil {
-			return fmt.Errorf("touch restart %s: %w", ref, err)
-		}
-		if touch.ExitCode != 0 {
-			return fmt.Errorf("touch restart %s exit %d", ref, touch.ExitCode)
-		}
+	tailStart := len(message) - (maxBytes - 1029)
+	for tailStart < len(message) && !utf8.RuneStart(message[tailStart]) {
+		tailStart++
 	}
-	return nil
-}
-
-// storedUnitRefs is every distinct unit of the environment, from its endpoints. One
-// container publishing three ports is three rows, so they are deduplicated: pulling
-// three times in the same workspace would work and waste two round trips.
-func (u *UseCase) storedUnitRefs(ctx context.Context, environmentID string) ([]ecosystem.UnitRef, error) {
-	eps, err := u.environments.ListEndpointsByEnvironmentID(ctx, environmentID)
-	if err != nil {
-		return nil, fmt.Errorf("list endpoints: %w", err)
-	}
-	seen := map[string]struct{}{}
-	out := make([]ecosystem.UnitRef, 0, len(eps))
-	for _, ep := range eps {
-		ref := strings.TrimSpace(ep.ContainerRef)
-		if ref == "" {
-			continue
-		}
-		if _, dup := seen[ref]; dup {
-			continue
-		}
-		seen[ref] = struct{}{}
-		out = append(out, ecosystem.UnitRef(ref))
-	}
-	return out, nil
+	return message[:headEnd] + "\n…\n" + message[tailStart:]
 }

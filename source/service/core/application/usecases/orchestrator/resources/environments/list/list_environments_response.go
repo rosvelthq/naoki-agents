@@ -12,6 +12,8 @@ type EnvironmentItem struct {
 	TicketID  string
 	ProjectID string
 	Status    string
+	AppStatus string
+	AppError  string
 	Phase     string
 	URL       string
 	Endpoints []envshared.EndpointView

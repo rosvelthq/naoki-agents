@@ -394,6 +394,7 @@ func mapEnvironment(r createenvironment.Response) map[string]any {
 	return map[string]any{
 		"id": r.ID, "ticket_id": r.TicketID, "project_id": r.ProjectID,
 		"status": r.Status, "url": r.URL, "endpoints": mapEndpointViews(r.Endpoints),
+		"app_status": r.AppStatus, "app_error": r.AppError,
 		"expires_at": r.ExpiresAt, "created_at": r.CreatedAt,
 	}
 }
@@ -402,6 +403,7 @@ func mapGet(r getenvironment.Response) map[string]any {
 	out := map[string]any{
 		"id": r.ID, "ticket_id": r.TicketID, "project_id": r.ProjectID,
 		"status": r.Status, "url": r.URL, "endpoints": mapEndpointViews(r.Endpoints),
+		"app_status": r.AppStatus, "app_error": r.AppError,
 		"expires_at": r.ExpiresAt,
 		"created_at": r.CreatedAt, "updated_at": r.UpdatedAt,
 	}
@@ -419,6 +421,7 @@ func mapListItem(it listenvironments.EnvironmentItem) map[string]any {
 	out := map[string]any{
 		"id": it.ID, "ticket_id": it.TicketID, "project_id": it.ProjectID,
 		"status": it.Status, "url": it.URL, "endpoints": mapEndpointViews(it.Endpoints),
+		"app_status": it.AppStatus, "app_error": it.AppError,
 		"expires_at": it.ExpiresAt, "created_at": it.CreatedAt,
 	}
 	if it.Phase != "" {
@@ -433,7 +436,7 @@ func mapListItem(it listenvironments.EnvironmentItem) map[string]any {
 
 func mapReboot(r rebootenvironment.Response) map[string]any {
 	return map[string]any{
-		"id": r.ID, "status": r.Status, "url": r.URL,
+		"id": r.ID, "status": r.Status, "app_status": r.AppStatus, "app_error": r.AppError, "url": r.URL,
 		"endpoints": mapEndpointViews(r.Endpoints), "updated_at": r.UpdatedAt,
 	}
 }

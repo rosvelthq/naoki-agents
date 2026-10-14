@@ -13,6 +13,8 @@ type EnvironmentChanged struct {
 	Status        string
 	LastError     string
 	ErrorSummary  string
+	AppStatus     string
+	AppError      string
 }
 
 var _ interfaces.BroadcastEnvelope = EnvironmentChanged{}
@@ -39,6 +41,12 @@ func (m EnvironmentChanged) Data() []byte {
 	}
 	if m.ErrorSummary != "" {
 		payload["error_summary"] = m.ErrorSummary
+	}
+	if m.AppStatus != "" {
+		payload["app_status"] = m.AppStatus
+	}
+	if m.AppError != "" {
+		payload["app_error"] = m.AppError
 	}
 	b, err := json.Marshal(payload)
 	if err != nil {

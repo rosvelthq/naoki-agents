@@ -14,7 +14,7 @@ import (
 
 const (
 	environmentColumns = `id, organization_id, project_id, ticket_id, repository_id, branch,
-		image_digest, status, phase, last_error, expires_at, cpu_millis, memory_mib, created_by, created_at, updated_at`
+		image_digest, status, app_status, app_error, phase, last_error, expires_at, cpu_millis, memory_mib, created_by, created_at, updated_at`
 
 	endpointColumns = `id, environment_id, container_name, host_port, container_port, container_ref, created_at, updated_at`
 )
@@ -25,11 +25,11 @@ func (r *Repository) Insert(ctx context.Context, p environment.Environment) (*en
 	row := r.pg.Conn(ctx).QueryRowContext(ctx,
 		`INSERT INTO orc_environments (
 			organization_id, project_id, ticket_id, repository_id, branch,
-			image_digest, status, last_error, expires_at, created_by
-		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+			image_digest, status, app_status, app_error, last_error, expires_at, created_by
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,NULLIF($8,''),NULLIF($9,''),$10,$11,$12)
 		RETURNING `+environmentColumns,
 		r.org.ID(), p.ProjectID, nullIfEmpty(p.TicketID), p.RepositoryID, p.Branch,
-		p.ImageDigest, string(p.Status), p.LastError, p.ExpiresAt, nullIfEmpty(p.CreatedBy),
+		p.ImageDigest, string(p.Status), string(p.AppStatus), p.AppError, p.LastError, p.ExpiresAt, nullIfEmpty(p.CreatedBy),
 	)
 	out, err := scanEnvironment(row)
 	if err != nil {
@@ -97,10 +97,12 @@ func (r *Repository) List(ctx context.Context, filter output.EnvironmentListFilt
 func (r *Repository) Update(ctx context.Context, p environment.Environment) error {
 	_, err := r.pg.Conn(ctx).ExecContext(ctx,
 		`UPDATE orc_environments SET
-			status = $3, image_digest = $4, last_error = $5, expires_at = $6,
-			cpu_millis = COALESCE($7, cpu_millis), memory_mib = COALESCE($8, memory_mib), updated_at = now()
+			status = $3, image_digest = $4, app_status = NULLIF($5,''), app_error = NULLIF($6,''),
+			last_error = $7, expires_at = $8,
+			cpu_millis = COALESCE($9, cpu_millis), memory_mib = COALESCE($10, memory_mib), updated_at = now()
 		 WHERE organization_id = $1 AND id = $2`,
-		r.org.ID(), p.ID, string(p.Status), p.ImageDigest, p.LastError, p.ExpiresAt, p.CPUMillis, p.MemoryMiB,
+		r.org.ID(), p.ID, string(p.Status), p.ImageDigest, string(p.AppStatus), p.AppError,
+		p.LastError, p.ExpiresAt, p.CPUMillis, p.MemoryMiB,
 	)
 	if err != nil {
 		return fmt.Errorf("update environment: %w", err)
@@ -227,15 +229,17 @@ func scanEnvironment(row scannable) (environment.Environment, error) {
 	var ticketID, createdBy sql.NullString
 	var expiresAt sql.NullTime
 	var status string
-	var phase sql.NullString
+	var appStatus, appError, phase sql.NullString
 	err := row.Scan(
 		&p.ID, &p.OrganizationID, &p.ProjectID, &ticketID, &p.RepositoryID, &p.Branch,
-		&p.ImageDigest, &status, &phase, &p.LastError, &expiresAt, &p.CPUMillis, &p.MemoryMiB, &createdBy, &p.CreatedAt, &p.UpdatedAt,
+		&p.ImageDigest, &status, &appStatus, &appError, &phase, &p.LastError, &expiresAt, &p.CPUMillis, &p.MemoryMiB, &createdBy, &p.CreatedAt, &p.UpdatedAt,
 	)
 	if err != nil {
 		return environment.Environment{}, fmt.Errorf("scan environment: %w", err)
 	}
 	p.Status = environment.Status(status)
+	p.AppStatus = environment.AppStatus(appStatus.String)
+	p.AppError = appError.String
 	p.Phase = environment.Phase(phase.String)
 	p.TicketID = ticketID.String
 	p.CreatedBy = createdBy.String
@@ -251,16 +255,18 @@ func scanEnvironmentRow(rows *sql.Rows) (environment.Environment, int, error) {
 	var ticketID, createdBy sql.NullString
 	var expiresAt sql.NullTime
 	var status string
-	var phase sql.NullString
+	var appStatus, appError, phase sql.NullString
 	var total int
 	err := rows.Scan(
 		&p.ID, &p.OrganizationID, &p.ProjectID, &ticketID, &p.RepositoryID, &p.Branch,
-		&p.ImageDigest, &status, &phase, &p.LastError, &expiresAt, &p.CPUMillis, &p.MemoryMiB, &createdBy, &p.CreatedAt, &p.UpdatedAt, &total,
+		&p.ImageDigest, &status, &appStatus, &appError, &phase, &p.LastError, &expiresAt, &p.CPUMillis, &p.MemoryMiB, &createdBy, &p.CreatedAt, &p.UpdatedAt, &total,
 	)
 	if err != nil {
 		return environment.Environment{}, 0, fmt.Errorf("scan environment row: %w", err)
 	}
 	p.Status = environment.Status(status)
+	p.AppStatus = environment.AppStatus(appStatus.String)
+	p.AppError = appError.String
 	p.Phase = environment.Phase(phase.String)
 	p.TicketID = ticketID.String
 	p.CreatedBy = createdBy.String

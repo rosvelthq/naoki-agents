@@ -134,7 +134,7 @@ func registerEnvironmentUseCases(app *App, deps RegisterDeps, org func(di.Resolv
 				TTL:               deps.EnvironmentTTL,
 			},
 			di.MustGet[output.EnvironmentRepository](r),
-			deps.Ecosystem,
+			di.MustGet[*bootenvironment.UseCase](r),
 			di.MustGet[interfaces.EnvironmentLifecycleService](r),
 			deps.Broadcast,
 		), nil

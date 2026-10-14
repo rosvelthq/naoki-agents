@@ -20,8 +20,11 @@ import (
 )
 
 type service struct {
-	writes            interfaces.AssistantWritesService // optional; SessionTools only
-	lifecycle         interfaces.EnvironmentLifecycleService
+	writes     interfaces.AssistantWritesService // optional; SessionTools only
+	lifecycle  interfaces.EnvironmentLifecycleService
+	appRetrier interface {
+		RetryApp(context.Context, string) error
+	}
 	supabase          interfaces.SupabaseIntegrationService
 	jobs              interfaces.JobDispatchService
 	tickets           output.TicketRepository
@@ -54,8 +57,11 @@ type service struct {
 
 // Deps wires session agent tool and loop dependencies.
 type Deps struct {
-	Writes          interfaces.AssistantWritesService
-	Lifecycle       interfaces.EnvironmentLifecycleService
+	Writes     interfaces.AssistantWritesService
+	Lifecycle  interfaces.EnvironmentLifecycleService
+	AppRetrier interface {
+		RetryApp(context.Context, string) error
+	}
 	Supabase        interfaces.SupabaseIntegrationService
 	Jobs            interfaces.JobDispatchService
 	Tickets         output.TicketRepository
@@ -114,6 +120,7 @@ func NewService(d Deps) interfaces.SessionAgentService {
 	return &service{
 		writes:            d.Writes,
 		lifecycle:         d.Lifecycle,
+		appRetrier:        d.AppRetrier,
 		supabase:          d.Supabase,
 		jobs:              d.Jobs,
 		tickets:           d.Tickets,

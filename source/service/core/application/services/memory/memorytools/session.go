@@ -40,9 +40,8 @@ type Search struct {
 
 // Read is memory_read over the session's scope.
 type Read struct {
-	svc     interfaces.SessionMemoryService
-	session Session
-	used    func(string)
+	read func(context.Context, string) (*memory.OrgNote, error)
+	used func(string)
 }
 
 // ProposeDirective is naoki_propose_directive.
@@ -68,7 +67,15 @@ func NewRead(svc interfaces.SessionMemoryService, session Session) *Read {
 // NewReadWithUse records a note only after its full body was returned to the
 // model. Search results are deliberately not recorded.
 func NewReadWithUse(svc interfaces.SessionMemoryService, session Session, used func(string)) *Read {
-	return &Read{svc: svc, session: session, used: used}
+	return NewReadFunc(func(ctx context.Context, id string) (*memory.OrgNote, error) {
+		return svc.Read(ctx, session.Scope, id)
+	}, used)
+}
+
+// NewReadFunc builds the memory_read tool over one already-scoped reader.
+// It keeps the assistant's and session's memory_read behavior identical.
+func NewReadFunc(read func(context.Context, string) (*memory.OrgNote, error), used func(string)) *Read {
+	return &Read{read: read, used: used}
 }
 
 func NewProposeDirective(svc interfaces.SessionMemoryService, session Session) *ProposeDirective {
@@ -144,7 +151,7 @@ func (t *Read) Execute(ctx context.Context, call output.LLMToolCall) (agentloops
 	if id == "" {
 		return text("id is required"), nil
 	}
-	note, err := t.svc.Read(ctx, t.session.Scope, id)
+	note, err := t.read(ctx, id)
 	switch {
 	case errors.Is(err, memory.ErrNoteNotFound):
 		return text("no such note"), nil

@@ -2,11 +2,15 @@ package agentmemory
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"strings"
 	"testing"
 
 	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/domain/memory"
+	"naokiagents/service/core/ports/output"
 )
 
 type fakePlatform struct {
@@ -26,10 +30,13 @@ func (f *fakePlatform) Search(context.Context, string, []string, int) ([]memory.
 }
 
 type fakeOrg struct {
-	org   string
-	scope memory.OrgScope
-	refs  []memory.NoteRef
-	calls int
+	org          string
+	scope        memory.OrgScope
+	refs         []memory.NoteRef
+	calls        int
+	notes        map[string]memory.OrgNote
+	deltas       []memory.CounterDelta
+	counterCalls int
 }
 
 func (f *fakeOrg) ListIndex(_ context.Context, orgID string, scope memory.OrgScope) ([]memory.NoteRef, error) {
@@ -38,13 +45,25 @@ func (f *fakeOrg) ListIndex(_ context.Context, orgID string, scope memory.OrgSco
 	return f.refs, nil
 }
 func (f *fakeOrg) Create(context.Context, string, memory.OrgNote) (string, error) { return "", nil }
-func (f *fakeOrg) Get(context.Context, string, string) (*memory.OrgNote, error)   { return nil, nil }
+func (f *fakeOrg) Get(_ context.Context, orgID, id string) (*memory.OrgNote, error) {
+	n, ok := f.notes[id]
+	if !ok || n.OrganizationID != orgID {
+		return nil, nil
+	}
+	return &n, nil
+}
 func (f *fakeOrg) Search(context.Context, string, memory.OrgScope, string, []string, int) ([]memory.NoteRef, error) {
 	return nil, nil
 }
 func (f *fakeOrg) Archive(context.Context, string, string) error           { return nil }
 func (f *fakeOrg) Supersede(context.Context, string, string, string) error { return nil }
-func (f *fakeOrg) ApplyCounters(context.Context, string, []memory.CounterDelta) error {
+func (f *fakeOrg) ApplyCounters(_ context.Context, orgID string, deltas []memory.CounterDelta) error {
+	f.counterCalls++
+	for _, delta := range deltas {
+		if note, ok := f.notes[delta.NoteID]; ok && note.OrganizationID == orgID {
+			f.deltas = append(f.deltas, delta)
+		}
+	}
 	return nil
 }
 
@@ -145,3 +164,65 @@ func TestNewServiceRejectsMissingDependencies(t *testing.T) {
 	}()
 	NewService(nil, &fakeOrg{}, &fakeUsers{})
 }
+
+func TestMemoryReadToolOnlyOpensNotesVisibleToTheAssistant(t *testing.T) {
+	visible := memory.OrgNote{ID: memoryID(1), OrganizationID: "org-a", ProjectID: "project-a", Status: memory.NoteActive, Title: "Run tests", Body: "go test ./..."}
+	otherProject := memory.OrgNote{ID: memoryID(2), OrganizationID: "org-a", ProjectID: "project-b", Status: memory.NoteActive, Title: "Other", Body: "hidden"}
+	otherOrg := memory.OrgNote{ID: memoryID(3), OrganizationID: "org-b", Status: memory.NoteActive, Title: "Other org", Body: "hidden"}
+	org := &fakeOrg{notes: map[string]memory.OrgNote{visible.ID: visible, otherProject.ID: otherProject, otherOrg.ID: otherOrg}}
+	svc := NewService(&fakePlatform{}, org, &fakeUsers{})
+	uses := svc.NewUseCollector()
+	tools := svc.Tools(interfaces.AssistantMemoryScope{OrganizationID: "org-a", ProjectID: "project-a"}, uses)
+	if len(tools) != 1 || tools[0].Schema().Name != "memory_read" {
+		t.Fatalf("tools = %#v", tools)
+	}
+
+	read := func(id string) string {
+		t.Helper()
+		arguments, err := json.Marshal(map[string]string{"id": id})
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := tools[0].Execute(context.Background(), output.LLMToolCall{Name: "memory_read", Arguments: arguments})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out.Content
+	}
+	if got := read(visible.ID); !strings.Contains(got, visible.Body) {
+		t.Fatalf("visible note = %q", got)
+	}
+	for _, id := range []string{otherProject.ID, otherOrg.ID} {
+		if got := read(id); got != "no such note" {
+			t.Fatalf("out-of-scope note %s = %q", id, got)
+		}
+	}
+	if ids := uses.IDs(); len(ids) != 1 || ids[0] != visible.ID {
+		t.Fatalf("uses = %v", ids)
+	}
+}
+
+func TestRecordUseWritesOneDeduplicatedBatch(t *testing.T) {
+	id := memoryID(10)
+	org := &fakeOrg{notes: map[string]memory.OrgNote{id: {ID: id, OrganizationID: "org-a", Status: memory.NoteActive}}}
+	svc := NewService(&fakePlatform{}, org, &fakeUsers{})
+	if err := svc.RecordUse(context.Background(), "org-a", []string{id, id}); err != nil {
+		t.Fatal(err)
+	}
+	if org.counterCalls != 1 || len(org.deltas) != 1 || org.deltas[0].NoteID != id || org.deltas[0].Uses != 1 || org.deltas[0].UsedAt.IsZero() {
+		t.Fatalf("deltas = %+v", org.deltas)
+	}
+}
+
+func TestRecordUseSkipsEmptyBatch(t *testing.T) {
+	org := &fakeOrg{}
+	svc := NewService(&fakePlatform{}, org, &fakeUsers{})
+	if err := svc.RecordUse(context.Background(), "org-a", nil); err != nil {
+		t.Fatal(err)
+	}
+	if org.counterCalls != 0 {
+		t.Fatalf("counter calls = %d", org.counterCalls)
+	}
+}
+
+func memoryID(n int) string { return fmt.Sprintf("00000000-0000-4000-8000-%012d", n) }

@@ -67,13 +67,9 @@ func registerMemory(app *App, deps RegisterDeps) {
 		), nil
 	})
 
-	AddSingleton(app, func(r di.Resolver) (interfaces.AgentMemoryService, error) {
-		return agentmemory.NewService(
-			di.MustGet[output.PlatformNoteReader](r),
-			di.MustGet[output.OrgNoteRepository](r),
-			di.MustGet[output.UserNoteRepository](r),
-		), nil
-	})
+	agentMemory := agentmemory.NewService(platformRepo, orgRepo, userRepo)
+	AddSingleton(app, func(di.Resolver) (interfaces.AgentMemoryService, error) { return agentMemory, nil })
+	AddSingleton(app, func(di.Resolver) (interfaces.AssistantMemoryService, error) { return agentMemory, nil })
 	// The NAOKIFILE agent's memory. It checks that a repository belongs to the
 	// job's organization before writing, so it holds the global link lookup.
 	AddSingleton(app, func(r di.Resolver) (interfaces.NaokifileMemoryService, error) {

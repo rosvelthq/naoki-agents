@@ -1474,6 +1474,7 @@ func registerChatUseCases(app *App, deps RegisterDeps) {
 			uc.WithHelpTopics(help, deps.Logger)
 		}
 		uc.WithMemory(di.MustGet[interfaces.UserMemoryService](r), deps.Logger)
+		uc.WithOrganizationMemory(di.MustGet[interfaces.AssistantMemoryService](r), deps.Logger)
 		uc.WithStatus(di.MustGet[interfaces.AssistantStatusService](r))
 		uc.WithModelPolicy(di.MustGet[interfaces.ModelPolicyService](r))
 		return uc, nil

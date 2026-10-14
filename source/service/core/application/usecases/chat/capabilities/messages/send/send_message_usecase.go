@@ -46,6 +46,9 @@ type UseCase struct {
 	// Optional: how this person wants to be spoken to. Nil leaves the prompt
 	// and the tools exactly as without memory.
 	userMemory interfaces.UserMemoryService
+	// Optional: the organization memory index and memory_read tool. Nil leaves
+	// the chat's existing prompt and tool surface unchanged.
+	assistantMemory interfaces.AssistantMemoryService
 
 	// Optional: naoki_status and the rule to reach for it. Nil leaves the
 	// prompt and the tools as before.
@@ -84,6 +87,16 @@ func (u *UseCase) WithMonthlyLLMLimits(limits interfaces.MonthlyLLMLimitService)
 // the naoki_remember_preference tool. logger may be nil.
 func (u *UseCase) WithMemory(users interfaces.UserMemoryService, logger output.Logger) *UseCase {
 	u.userMemory = users
+	if logger != nil {
+		u.logger = logger
+	}
+	return u
+}
+
+// WithOrganizationMemory adds the assistant's organization-memory index and
+// memory_read tool. logger may be nil.
+func (u *UseCase) WithOrganizationMemory(memory interfaces.AssistantMemoryService, logger output.Logger) *UseCase {
+	u.assistantMemory = memory
 	if logger != nil {
 		u.logger = logger
 	}

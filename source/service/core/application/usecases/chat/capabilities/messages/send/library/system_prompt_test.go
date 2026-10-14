@@ -60,3 +60,12 @@ func TestHelpTopicsPromptCapsWithoutPartialLines(t *testing.T) {
 		t.Fatal("rule was dropped")
 	}
 }
+
+func TestOrganizationMemoryPromptListsTitlesAndMemoryRead(t *testing.T) {
+	got := OrganizationMemoryPrompt([]memory.NoteRef{{ID: "note-1", Title: "  Run   tests  "}})
+	for _, want := range []string{"memory_read", "[note-1] Run tests"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("prompt missing %q: %s", want, got)
+		}
+	}
+}

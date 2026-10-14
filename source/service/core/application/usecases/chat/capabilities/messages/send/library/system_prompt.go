@@ -1,6 +1,7 @@
 package library
 
 import (
+	"fmt"
 	"strings"
 
 	"naokiagents/service/core/application/library/communication"
@@ -17,6 +18,20 @@ Ask at most one short question at a time with naoki_ask_user, in everyday words,
 // StatusRule sends status and progress questions to naoki_status and keeps
 // the answer conversational. Added only when the tool is wired.
 const StatusRule = `Status and progress questions — "what's my status?", "what happened since yesterday?", "how is the app going?", "what is the team on?" — are answered with naoki_status: scope "me" for the person's own work, "team" for everyone's, since when they name a moment (default: the last 24 hours), projectId when they name a project. Call it before answering, then reply naturally in a few sentences: what moved, what is waiting on them, what is ready for review. Lead with what needs them. Do not list everything you read, do not repeat ids or the tool's layout, and do not invent progress the tool did not show.`
+
+// OrganizationMemoryPrompt renders the assistant's note directory. Bodies are
+// intentionally absent: the model opens an applicable note with memory_read.
+func OrganizationMemoryPrompt(notes []memory.NoteRef) string {
+	if len(notes) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("Organization memory (open one with memory_read):\n")
+	for _, note := range notes {
+		fmt.Fprintf(&b, "- [%s] %s\n", note.ID, strings.Join(strings.Fields(note.Title), " "))
+	}
+	return strings.TrimRight(b.String(), "\n")
+}
 
 const mcpSharingPrompt = `
 

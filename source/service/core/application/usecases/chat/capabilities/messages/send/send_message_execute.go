@@ -89,10 +89,12 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 }
 
 type preparedRun struct {
-	model   string
-	history agentloop.Conversation
-	orgID   string
-	turn    threadturn.Marker
+	model       string
+	history     agentloop.Conversation
+	orgID       string
+	turn        threadturn.Marker
+	memoryScope interfaces.AssistantMemoryScope
+	memoryUse   interfaces.MemoryUseCollector
 }
 
 func (u *UseCase) prepareRun(ctx context.Context, cmd Command, model string, orgID string) (preparedRun, error) {
@@ -195,15 +197,34 @@ func (u *UseCase) prepareRun(ctx context.Context, cmd Command, model string, org
 	if u.status != nil {
 		systemPrompt += "\n\n" + sendlib.StatusRule
 	}
+	memoryScope := interfaces.AssistantMemoryScope{OrganizationID: orgID, ProjectID: cmd.ProjectID}
+	var memoryUse interfaces.MemoryUseCollector
+	if u.assistantMemory != nil {
+		memoryUse = u.assistantMemory.NewUseCollector()
+		loaded, memoryErr := u.assistantMemory.Load(ctx, interfaces.AgentMemoryRequest{
+			OrganizationID: orgID,
+			ProjectID:      cmd.ProjectID,
+			Audience:       "assistant",
+		})
+		if memoryErr != nil {
+			if u.logger != nil {
+				u.logger.Log(domainlog.NewWarn("assistant: organization memory unavailable", domainlog.Field("error", memoryErr.Error())))
+			}
+		} else if block := sendlib.OrganizationMemoryPrompt(loaded.Org); block != "" {
+			systemPrompt += "\n\n" + block
+		}
+	}
 	systemPrompt += u.communicationPrompt(ctx, cmd.AccountID)
 	promptState.Mode = mode
 	systemPrompt = threadprompt.Apply(systemPrompt, promptState)
 	historyRows = append([]output.LLMMessage{{Role: output.LLMRoleSystem, Content: systemPrompt}}, historyRows...)
 
 	return preparedRun{
-		model:   model,
-		history: agentloop.Conversation(historyRows),
-		turn:    threadturn.Marker{ID: userMessageID, Position: appendedUser.Position},
+		model:       model,
+		history:     agentloop.Conversation(historyRows),
+		turn:        threadturn.Marker{ID: userMessageID, Position: appendedUser.Position},
+		memoryScope: memoryScope,
+		memoryUse:   memoryUse,
 	}, nil
 }
 
@@ -247,6 +268,13 @@ func (u *UseCase) streamAgentRunAttached(ctx context.Context, cmd Command, lease
 		}
 		defer cancel()
 		defer endGate()
+		if u.assistantMemory != nil && prepared.memoryUse != nil {
+			defer func() {
+				if err := u.assistantMemory.RecordUse(context.WithoutCancel(runCtx), prepared.orgID, prepared.memoryUse.IDs()); err != nil && u.logger != nil {
+					u.logger.Log(domainlog.NewWarn("assistant: memory: usage counters not saved", domainlog.Field("error", err.Error())))
+				}
+			}()
+		}
 		defer func() {
 			if !terminal && active {
 				ev := sendlib.UnexpectedEndStreamEvent()
@@ -365,7 +393,7 @@ func (u *UseCase) streamAgentRunAttached(ctx context.Context, cmd Command, lease
 		}
 		result, err := u.loop.Run(runCtx, agentloop.RunInput{
 			Conversation: prepared.history,
-			Tools:        u.toolset(cmd.AccountID, prepared.orgID, cmd.ProjectID),
+			Tools:        u.toolset(cmd.AccountID, prepared.orgID, cmd.ProjectID, prepared.memoryScope, prepared.memoryUse),
 			LLMClient:    u.llm,
 			Options:      agentloop.RunOptions{Model: prepared.model},
 			Events:       events,
@@ -444,7 +472,7 @@ func (u *UseCase) finishTurn(ctx context.Context, prepared preparedRun, threadID
 // toolset assembles the help-only assistant's tool surface. It is identical for
 // every mode; modes remain parsed for backwards compatibility but do not alter
 // the help experience.
-func (u *UseCase) toolset(accountID, orgID, projectID string) []agentloop.Tool {
+func (u *UseCase) toolset(accountID, orgID, projectID string, memoryScope interfaces.AssistantMemoryScope, memoryUse interfaces.MemoryUseCollector) []agentloop.Tool {
 	tools := u.assistantReads.Tools()
 	if u.help != nil {
 		tools = append(tools, u.help.Tools()...)
@@ -457,6 +485,9 @@ func (u *UseCase) toolset(accountID, orgID, projectID string) []agentloop.Tool {
 	}
 	if u.userMemory != nil {
 		tools = append(tools, u.userMemory.Tools(accountID)...)
+	}
+	if u.assistantMemory != nil {
+		tools = append(tools, u.assistantMemory.Tools(memoryScope, memoryUse)...)
 	}
 	if u.status != nil {
 		tools = append(tools, u.status.Tools(accountID, orgID)...)

@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"naokiagents/service/core/application/interfaces"
+	agentlooptools "naokiagents/service/core/application/library/tools"
 	agenticlib "naokiagents/service/core/application/usecases/tickets/capabilities/agentic/library"
 	sessionlib "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/library"
 	"naokiagents/service/core/domain/llmmodelpolicy"
@@ -37,6 +38,12 @@ type UseCase struct {
 
 func (u *UseCase) WithAttachments(attachments interfaces.MessageAttachmentsService) *UseCase {
 	u.runtime.Attachments = attachments
+	return u
+}
+
+func (u *UseCase) WithReferenceHints(provider agentlooptools.Provisioner, environments output.EnvironmentRepository) *UseCase {
+	u.runtime.Provider = provider
+	u.runtime.Environments = environments
 	return u
 }
 

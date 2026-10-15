@@ -1869,7 +1869,7 @@ func registerAgenticUseCases(app *App, deps RegisterDeps) {
 		if err != nil {
 			return nil, err
 		}
-		return sendagenticmessage.NewUseCase(
+		uc := sendagenticmessage.NewUseCase(
 			di.MustGet[output.TicketRepository](r),
 			conversationHistory{deps.Conversations},
 			di.MustGet[output.TicketTrackerRepository](r),
@@ -1888,7 +1888,11 @@ func registerAgenticUseCases(app *App, deps RegisterDeps) {
 				MaxHistoryTokens: deps.Agentic.MaxHistoryTokens,
 				LeaseTimeout:     lease,
 			},
-		).WithAttachments(di.MustGet[interfaces.MessageAttachmentsService](r)).WithEntitlements(di.MustGet[interfaces.EntitlementsService](r)).WithMonthlyLLMLimits(di.MustGet[interfaces.MonthlyLLMLimitService](r)).WithModelPolicy(di.MustGet[interfaces.ModelPolicyService](r)), nil
+		).WithAttachments(di.MustGet[interfaces.MessageAttachmentsService](r)).WithEntitlements(di.MustGet[interfaces.EntitlementsService](r)).WithMonthlyLLMLimits(di.MustGet[interfaces.MonthlyLLMLimitService](r)).WithModelPolicy(di.MustGet[interfaces.ModelPolicyService](r))
+		if deps.Ecosystem != nil {
+			uc.WithReferenceHints(deps.Ecosystem, di.MustGet[output.EnvironmentRepository](r))
+		}
+		return uc, nil
 	})
 	AddScoped(app, func(r di.Resolver) (*answeragenticmessage.UseCase, error) {
 		prompts := di.MustGet[promptresolver.Service](r)
@@ -1905,7 +1909,7 @@ func registerAgenticUseCases(app *App, deps RegisterDeps) {
 		if err != nil {
 			return nil, err
 		}
-		return answeragenticmessage.NewUseCase(
+		uc := answeragenticmessage.NewUseCase(
 			di.MustGet[output.TicketRepository](r),
 			conversationHistory{deps.Conversations},
 			di.MustGet[output.TicketTrackerRepository](r),
@@ -1924,6 +1928,10 @@ func registerAgenticUseCases(app *App, deps RegisterDeps) {
 				MaxHistoryTokens: deps.Agentic.MaxHistoryTokens,
 				LeaseTimeout:     lease,
 			},
-		).WithAttachments(di.MustGet[interfaces.MessageAttachmentsService](r)).WithModelPolicy(di.MustGet[interfaces.ModelPolicyService](r)), nil
+		).WithAttachments(di.MustGet[interfaces.MessageAttachmentsService](r)).WithModelPolicy(di.MustGet[interfaces.ModelPolicyService](r))
+		if deps.Ecosystem != nil {
+			uc.WithReferenceHints(deps.Ecosystem, di.MustGet[output.EnvironmentRepository](r))
+		}
+		return uc, nil
 	})
 }

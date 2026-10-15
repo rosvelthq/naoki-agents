@@ -12,8 +12,11 @@ import (
 
 	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/application/library/messageid"
+	"naokiagents/service/core/application/library/referencehints"
+	"naokiagents/service/core/application/library/sessionworkspace"
 	"naokiagents/service/core/application/library/threadprompt"
 	"naokiagents/service/core/application/library/threadturn"
+	agentlooptools "naokiagents/service/core/application/library/tools"
 	sessionlib "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/library"
 	messagebroadcast "naokiagents/service/core/application/usecases/tickets/resources/messages/create/library"
 	domainlog "naokiagents/service/core/domain/log"
@@ -41,8 +44,11 @@ type Runtime struct {
 	Attachments      interfaces.MessageAttachmentsService
 	LLM              output.LLMClient
 	Logger           output.Logger
+	Environments     output.EnvironmentRepository
+	Provider         agentlooptools.Provisioner
 	MaxMessages      int
 	MaxHistoryTokens int
+	referenceHost    func(ticketID string) referencehints.Host
 }
 
 type PreparedTurn struct {
@@ -97,8 +103,49 @@ func (r Runtime) PrepareTurn(ctx context.Context, tk *ticket.Ticket, agent *orga
 		return PreparedTurn{}, err
 	}
 	system = threadprompt.Apply(system, promptState)
+	system = r.applyReferenceHints(ctx, system, historyRows, tk.ID)
 	historyRows = append([]output.LLMMessage{{Role: output.LLMRoleSystem, Content: system}}, historyRows...)
 	return PreparedTurn{History: historyRows, ProjectID: projectID, OrgID: tk.OrganizationID, ThreadID: threadID}, nil
+}
+
+func (r Runtime) applyReferenceHints(ctx context.Context, system string, history []output.LLMMessage, ticketID string) string {
+	latest := ""
+	for i := len(history) - 1; i >= 0; i-- {
+		if history[i].Role == output.LLMRoleUser {
+			latest = history[i].Content
+			break
+		}
+	}
+	refs := referencehints.Parse(latest)
+	if len(refs) == 0 {
+		return system
+	}
+	var host referencehints.Host
+	if r.referenceHost != nil {
+		host = r.referenceHost(ticketID)
+	} else {
+		if r.Environments == nil || r.Provider == nil {
+			return system
+		}
+		host = agentlooptools.NewHost(r.Provider, sessionworkspace.NewGroup(ticketID, r.Environments))
+	}
+	resolved, stats, err := (referencehints.Resolver{}).Resolve(ctx, host, refs)
+	if r.Logger != nil {
+		r.Logger.Log(domainlog.NewInfo("reference hints resolved", domainlog.Fields(
+			"refs", stats.Refs,
+			"candidates", stats.Candidates,
+			"ms", stats.Duration.Milliseconds(),
+			"timed_out", stats.TimedOut,
+		)))
+	}
+	if err != nil {
+		return system
+	}
+	section := referencehints.Prompt(resolved)
+	if section == "" {
+		return system
+	}
+	return system + "\n\n" + section
 }
 
 func (r Runtime) RunTurn(ctx context.Context, in RunTurnInput) {

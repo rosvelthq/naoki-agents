@@ -29,7 +29,7 @@ func newTestProvider(t *testing.T, handler http.Handler) (*Provider, *httptest.S
 	}
 	client.BaseURL = base
 
-	p := newProvider(client, func(context.Context) (string, error) { return "test-token", nil })
+	p := newProvider(client, func(context.Context, string) (string, error) { return "test-token", nil })
 	return p, srv
 }
 

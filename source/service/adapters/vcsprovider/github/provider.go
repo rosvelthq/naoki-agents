@@ -25,10 +25,10 @@ func clampRepoDescription(desc string) string {
 
 var _ output.VCSProvider = (*Provider)(nil)
 
-// tokenSourceFunc returns a fresh installation access token. The Registry
-// that constructed the Provider injects a closure so every call auto-renews
-// through the shared cache rather than returning a stale string.
-type tokenSourceFunc func(ctx context.Context) (string, error)
+// tokenSourceFunc returns a fresh installation access token restricted to one
+// repository of the installation. The Registry that constructed the Provider
+// injects a closure so every call auto-renews through its cache.
+type tokenSourceFunc func(ctx context.Context, repo string) (string, error)
 
 // Provider is an authenticated GitHub API client scoped to one installation.
 // Token management is handled by the Registry that creates this provider.

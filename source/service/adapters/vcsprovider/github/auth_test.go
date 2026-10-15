@@ -5,6 +5,8 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/json"
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -189,5 +191,86 @@ func TestAuthenticatedClient_RefreshesExpiredEntry(t *testing.T) {
 	wantExpiry := newExpiry.Add(-5 * time.Minute)
 	if entry.expiry.Before(wantExpiry.Add(-2*time.Second)) || entry.expiry.After(wantExpiry.Add(2*time.Second)) {
 		t.Errorf("cache expiry = %v, want ~%v (token expiry minus 5min)", entry.expiry, wantExpiry)
+	}
+}
+
+// repositoryToken — the clone-URL token only reaches its repository
+
+func TestRepositoryToken_RestrictsToRepositoryAndCachesPerRepo(t *testing.T) {
+	var bodies []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		raw, _ := io.ReadAll(req.Body)
+		bodies = append(bodies, string(raw))
+		tok := gh.InstallationToken{
+			Token:     gh.Ptr(fmt.Sprintf("repo-token-%d", len(bodies))),
+			ExpiresAt: &gh.Timestamp{Time: time.Now().Add(time.Hour)},
+		}
+		w.Header().Set("Content-Type", "application/json")
+		json.NewEncoder(w).Encode(tok) //nolint:errcheck
+	}))
+	defer srv.Close()
+	withDefaultTransport(t, &redirectTransport{serverURL: srv.URL, inner: &http.Transport{}})
+
+	r := &Registry{cfg: Config{AppID: 1}, key: testRSAKey(t), cache: make(map[int64]cachedEntry)}
+	ctx := context.Background()
+
+	first, err := r.repositoryToken(ctx, 7, "web")
+	if err != nil {
+		t.Fatalf("repositoryToken: %v", err)
+	}
+	again, err := r.repositoryToken(ctx, 7, "web")
+	if err != nil || again != first {
+		t.Fatalf("second call = %q, %v; want cached %q", again, err, first)
+	}
+	other, err := r.repositoryToken(ctx, 7, "api")
+	if err != nil || other == first {
+		t.Fatalf("other repo = %q, %v; want a distinct token", other, err)
+	}
+
+	if len(bodies) != 2 {
+		t.Fatalf("token requests = %d, want 2 (one per repository)", len(bodies))
+	}
+	for i, want := range []string{"web", "api"} {
+		var opts gh.InstallationTokenOptions
+		if err := json.Unmarshal([]byte(bodies[i]), &opts); err != nil {
+			t.Fatalf("request %d body %q: %v", i, bodies[i], err)
+		}
+		if len(opts.Repositories) != 1 || opts.Repositories[0] != want {
+			t.Errorf("request %d repositories = %v, want [%s]", i, opts.Repositories, want)
+		}
+	}
+	if _, shared := r.cache[7]; shared {
+		t.Error("clone-URL tokens must not populate the API's installation cache")
+	}
+}
+
+func TestRepositoryToken_RetriesWhileANewRepositoryIsNotYetVisible(t *testing.T) {
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls++
+		w.Header().Set("Content-Type", "application/json")
+		if calls == 1 {
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			w.Write([]byte(`{"message":"There is at least one repository that does not exist or is not accessible to the parent installation."}`)) //nolint:errcheck
+			return
+		}
+		json.NewEncoder(w).Encode(gh.InstallationToken{ //nolint:errcheck
+			Token:     gh.Ptr("fresh-repo-token"),
+			ExpiresAt: &gh.Timestamp{Time: time.Now().Add(time.Hour)},
+		})
+	}))
+	defer srv.Close()
+	withDefaultTransport(t, &redirectTransport{serverURL: srv.URL, inner: &http.Transport{}})
+	orig := repoTokenBackoff
+	repoTokenBackoff = []time.Duration{time.Millisecond, time.Millisecond}
+	t.Cleanup(func() { repoTokenBackoff = orig })
+
+	r := &Registry{cfg: Config{AppID: 1}, key: testRSAKey(t), cache: make(map[int64]cachedEntry)}
+	tok, err := r.repositoryToken(context.Background(), 7, "just-created")
+	if err != nil || tok != "fresh-repo-token" {
+		t.Fatalf("repositoryToken = %q, %v; want the token after one retry", tok, err)
+	}
+	if calls != 2 {
+		t.Errorf("mint calls = %d, want 2", calls)
 	}
 }

@@ -30,6 +30,18 @@ type Registry struct {
 	key   *rsa.PrivateKey
 	mu    sync.RWMutex
 	cache map[int64]cachedEntry
+	// repoCache holds the repository-restricted tokens handed out in clone URLs.
+	repoCache map[repoTokenKey]repoTokenEntry
+}
+
+type repoTokenKey struct {
+	installationID int64
+	repo           string
+}
+
+type repoTokenEntry struct {
+	token  string
+	expiry time.Time
 }
 
 type cachedEntry struct {
@@ -45,9 +57,10 @@ func NewRegistry(cfg Config) (*Registry, error) {
 		return nil, fmt.Errorf("parse GitHub App private key: %w", err)
 	}
 	return &Registry{
-		cfg:   cfg,
-		key:   key,
-		cache: make(map[int64]cachedEntry),
+		cfg:       cfg,
+		key:       key,
+		cache:     make(map[int64]cachedEntry),
+		repoCache: make(map[repoTokenKey]repoTokenEntry),
 	}, nil
 }
 
@@ -63,8 +76,8 @@ func (r *Registry) ForInstallation(ctx context.Context, installationID string) (
 	if err != nil {
 		return nil, err
 	}
-	tokenSource := func(ctx context.Context) (string, error) {
-		return r.installationToken(ctx, id)
+	tokenSource := func(ctx context.Context, repo string) (string, error) {
+		return r.repositoryToken(ctx, id, repo)
 	}
 	return newProvider(client, tokenSource), nil
 }

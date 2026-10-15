@@ -39,11 +39,63 @@ func (r *Registry) authenticatedClient(ctx context.Context, installationID int64
 	return client, err
 }
 
-// installationToken returns only the raw installation access token. Used by
-// the git workspace flow to embed credentials into clone URLs.
-func (r *Registry) installationToken(ctx context.Context, installationID int64) (string, error) {
-	_, tok, err := r.installationCredentials(ctx, installationID)
-	return tok, err
+// repositoryToken returns an installation token restricted to one repository.
+// It is the credential that leaves the server inside a clone URL (VM remotes,
+// where any script of the repo can read it), so a leak exposes that repository
+// only, never every repository the installation reaches nor the token the API
+// itself uses. Cached per installation and repository, renewed 5 min early.
+func (r *Registry) repositoryToken(ctx context.Context, installationID int64, repo string) (string, error) {
+	key := repoTokenKey{installationID: installationID, repo: repo}
+	r.mu.RLock()
+	entry, ok := r.repoCache[key]
+	r.mu.RUnlock()
+	if ok && time.Now().Before(entry.expiry) {
+		return entry.token, nil
+	}
+
+	// Minted outside the lock: git runs constantly (automated and agentic), and a
+	// slow or retried mint for one repository must not stall every other one. Two
+	// concurrent misses for the same repository just mint two valid tokens.
+	tok, err := r.mintRepositoryToken(ctx, installationID, repo)
+	if err != nil {
+		return "", err
+	}
+	r.mu.Lock()
+	if r.repoCache == nil {
+		r.repoCache = make(map[repoTokenKey]repoTokenEntry)
+	}
+	r.repoCache[key] = repoTokenEntry{token: tok.GetToken(), expiry: tok.GetExpiresAt().Time.Add(-5 * time.Minute)}
+	r.mu.Unlock()
+	return tok.GetToken(), nil
+}
+
+// repoTokenBackoff spaces the retries for a repository GitHub does not yet show
+// under the installation (a repository Naoki has just created).
+var repoTokenBackoff = []time.Duration{time.Second, 2 * time.Second, 4 * time.Second}
+
+func (r *Registry) mintRepositoryToken(ctx context.Context, installationID int64, repo string) (*gh.InstallationToken, error) {
+	for attempt := 0; ; attempt++ {
+		jwtToken, err := generateJWT(r.cfg.AppID, r.key)
+		if err != nil {
+			return nil, err
+		}
+		appClient := gh.NewClient(&http.Client{Transport: &jwtTransport{token: jwtToken}})
+		tok, resp, err := appClient.Apps.CreateInstallationToken(ctx, installationID, &gh.InstallationTokenOptions{
+			Repositories: []string{repo},
+		})
+		if err == nil {
+			return tok, nil
+		}
+		notYetVisible := resp != nil && (resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusUnprocessableEntity)
+		if !notYetVisible || attempt >= len(repoTokenBackoff) {
+			return nil, fmt.Errorf("create repository token for %d/%s: %w", installationID, repo, err)
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(repoTokenBackoff[attempt]):
+		}
+	}
 }
 
 // installationCredentials returns the cached (client, token) pair for the

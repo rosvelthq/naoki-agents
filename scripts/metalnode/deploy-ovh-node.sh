@@ -84,9 +84,9 @@ sudo sed -i \
   -e 's|^NAOKI_NODE_AGENT_ADDR=|NAOKI_METALNODE_ADDR=|' \
   -e 's|^NAOKI_WSPNODE_ADDR=|NAOKI_METALNODE_ADDR=|' \
   /etc/naoki/nknode.env
-grep -q '^NAOKI_METALNODE_ROOTFS=' /etc/naoki/nknode.env || \
+sudo grep -q '^NAOKI_METALNODE_ROOTFS=' /etc/naoki/nknode.env || \
   echo 'NAOKI_METALNODE_ROOTFS=/opt/naoki/metalnode/rootfs' | sudo tee -a /etc/naoki/nknode.env >/dev/null
-grep -q '^NAOKI_NAOKIPOD_SRC=' /etc/naoki/nknode.env || \
+sudo grep -q '^NAOKI_NAOKIPOD_SRC=' /etc/naoki/nknode.env || \
   echo 'NAOKI_NAOKIPOD_SRC=/opt/naoki/naokipod' | sudo tee -a /etc/naoki/nknode.env >/dev/null
 
 if [[ "$MODE" == "cloud" ]]; then
@@ -94,12 +94,12 @@ if [[ "$MODE" == "cloud" ]]; then
   if [[ -z "$TS_IP" ]]; then
     echo "warn: no Tailscale IPv4 — leaving NAOKI_METALNODE_ADDR as in env file" >&2
   else
-    if grep -q '^NAOKI_METALNODE_ADDR=' /etc/naoki/nknode.env; then
+    if sudo grep -q '^NAOKI_METALNODE_ADDR=' /etc/naoki/nknode.env; then
       sudo sed -i "s|^NAOKI_METALNODE_ADDR=.*|NAOKI_METALNODE_ADDR=${TS_IP}:8090|" /etc/naoki/nknode.env
     else
       echo "NAOKI_METALNODE_ADDR=${TS_IP}:8090" | sudo tee -a /etc/naoki/nknode.env >/dev/null
     fi
-    if grep -q '^NAOKI_NODE_PUBLISH_HOST=' /etc/naoki/nknode.env; then
+    if sudo grep -q '^NAOKI_NODE_PUBLISH_HOST=' /etc/naoki/nknode.env; then
       sudo sed -i "s|^NAOKI_NODE_PUBLISH_HOST=.*|NAOKI_NODE_PUBLISH_HOST=${TS_IP}|" /etc/naoki/nknode.env
     else
       echo "NAOKI_NODE_PUBLISH_HOST=${TS_IP}" | sudo tee -a /etc/naoki/nknode.env >/dev/null
@@ -107,6 +107,12 @@ if [[ "$MODE" == "cloud" ]]; then
     echo "cloud: nknode on ${TS_IP}:8090"
   fi
 fi
+
+# The env file is 0640 root: the checks above used to run grep without sudo, always "miss",
+# and append the keys again on every deploy. Keep the last value of each key (idempotent).
+sudo sh -c "awk '/^[A-Z_][A-Z0-9_]*=/ { split(\$0, kv, \"=\"); last[kv[1]] = NR; key[NR] = kv[1] } { line[NR] = \$0 }
+  END { for (i = 1; i <= NR; i++) if (!(i in key) || last[key[i]] == i) print line[i] }' /etc/naoki/nknode.env > /etc/naoki/nknode.env.dedup &&
+  cat /etc/naoki/nknode.env.dedup > /etc/naoki/nknode.env && rm -f /etc/naoki/nknode.env.dedup"
 
 sudo install -m 644 /opt/naoki/metalnode/systemd/nknode.service /etc/systemd/system/nknode.service
 # Point EnvironmentFile correctly (already in unit); remove legacy unit files if present.
@@ -120,7 +126,7 @@ sudo systemctl --no-pager --full status nknode | head -25 || true # head closes 
 echo "--- env ---"
 sudo grep -E '^(NAOKI_METALNODE_|NAOKI_NAOKIPOD_|NAOKI_NODE_PUBLISH)' /etc/naoki/nknode.env || true
 echo "--- healthz ---"
-ADDR="$(sudo grep '^NAOKI_METALNODE_ADDR=' /etc/naoki/nknode.env | cut -d= -f2-)"
+ADDR="$(sudo grep '^NAOKI_METALNODE_ADDR=' /etc/naoki/nknode.env | tail -1 | cut -d= -f2-)"
 curl -fsS --connect-timeout 3 "http://${ADDR}/healthz" || curl -fsS --connect-timeout 3 http://127.0.0.1:8090/healthz
 echo
 echo "--- layout ---"

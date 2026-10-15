@@ -10,6 +10,7 @@ evidence: [matrix-cli-tool]
 # CLI/library with no UI: expose a web terminal with ttyd on $PORT; fetch the binary for the node's CPU arch
 
 Applies when the project is a command-line tool or library (no server, no window). The preview becomes a browser terminal in the repo, where the user can run the tool.
+Does not apply to an empty repository (only README/LICENSE/config, no source): there is nothing to run yet, so do not add ttyd or any server just to have a preview; say the repo has no app to run. Every running service already has a built-in terminal in the preview toolbar; this recipe exists only to give a portless CLI something to show.
 ```
 BUILD:
   - RUN: "apt-get update && apt-get install -y --no-install-recommends curl ca-certificates && rm -rf /var/lib/apt/lists/*"

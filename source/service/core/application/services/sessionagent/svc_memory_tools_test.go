@@ -24,9 +24,9 @@ type stubSessionMemory struct {
 	threadID string
 }
 
-func (s *stubSessionMemory) Tools(scope interfaces.SessionMemoryScope, _, threadID string, _ interfaces.MemoryUseCollector) []agentloopsvc.Tool {
+func (s *stubSessionMemory) Tools(scope interfaces.SessionMemoryScope, _, threadID, _ string, _ interfaces.MemoryUseCollector) []agentloopsvc.Tool {
 	s.scope, s.threadID = scope, threadID
-	return []agentloopsvc.Tool{namedTool{name: "memory_search"}, namedTool{name: "memory_read"}, namedTool{name: "naoki_propose_directive"}}
+	return []agentloopsvc.Tool{namedTool{name: "memory_search"}, namedTool{name: "memory_read"}, namedTool{name: "memory_save"}, namedTool{name: "naoki_propose_directive"}}
 }
 
 func memoryToolNames(t *testing.T, links *testutil.MockVCSRepositoryLinkRepository, sessions *stubSessionMemory) map[string]bool {
@@ -65,7 +65,7 @@ func TestTools_MemoryToolsAreBoundToTheProjectRepositories(t *testing.T) {
 		},
 	}
 	names := memoryToolNames(t, links, sessions)
-	for _, want := range []string{"naoki_remember_preference", "memory_search", "memory_read", "naoki_propose_directive"} {
+	for _, want := range []string{"naoki_remember_preference", "memory_search", "memory_read", "memory_save", "naoki_propose_directive"} {
 		if !names[want] {
 			t.Errorf("missing %s", want)
 		}

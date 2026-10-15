@@ -51,10 +51,15 @@ type OrgNoteManagementRepository interface {
 	ListRepositoryContext(ctx context.Context, orgID string, scope memory.OrgScope) ([]memory.OrgNote, error)
 	// CountProposed counts the directive proposals waiting for review.
 	CountProposed(ctx context.Context, orgID string) (int, error)
+	// ListActiveAgent returns all active AGENT notes in one exact writable scope.
+	ListActiveAgent(ctx context.Context, orgID, projectID, repositoryID string) ([]memory.OrgNote, error)
 	// UpdateContent rewrites an ACTIVE LESSON/FACT/MAP as a person's edit
 	// (origin HUMAN, trust 100). memory.ErrDuplicateNote when the new content
 	// collides with another note.
 	UpdateContent(ctx context.Context, orgID, id, title, body, contentHash string) error
+	// UpdateAgentContent refreshes an ACTIVE AGENT note without adopting it as
+	// a person's edit.
+	UpdateAgentContent(ctx context.Context, orgID, id string, kind memory.NoteKind, title, body, contentHash string, trust int, sources []memory.NoteSource) error
 	// SetStatus moves a note whose status is one of from to status to, keeping
 	// archived_at consistent; approvedBy, when set, records who approved it.
 	SetStatus(ctx context.Context, orgID, id string, from []memory.NoteStatus, to memory.NoteStatus, approvedBy string) error

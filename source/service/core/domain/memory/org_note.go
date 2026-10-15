@@ -257,6 +257,9 @@ func (n OrgNote) Proposal() (DirectiveProposal, bool) {
 const (
 	TrustFull    = 100
 	TrustRepoDoc = 50
+	// TrustSessionAgent is below repository-indexing notes until repeated use
+	// establishes that a session lesson remains useful.
+	TrustSessionAgent = 25
 )
 
 // DefaultTrust is the trust a note of this origin starts with.

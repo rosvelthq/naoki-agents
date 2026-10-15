@@ -34,6 +34,25 @@ type DirectiveProposalRequest struct {
 	Why       string
 }
 
+// SessionMemorySaveRequest is memory_save's input plus its session evidence.
+type SessionMemorySaveRequest struct {
+	Scope     SessionMemoryScope
+	AccountID string
+	ThreadID  string
+	TurnID    string
+	Kind      string
+	Title     string
+	Body      string
+	ScopeKind string
+	Workspace string
+}
+
+// SessionMemorySaveResult describes whether memory_save created or refreshed a note.
+type SessionMemorySaveResult struct {
+	NoteID  string
+	Updated bool
+}
+
 // MemoryUseCollector gathers delivered org-note ids for a turn. Implementations
 // must be safe for concurrent tool calls.
 type MemoryUseCollector interface {
@@ -56,9 +75,11 @@ type SessionMemoryService interface {
 	// returns its id. memory.ErrLimitReached when the org already has
 	// memory.ProposalsPendingMax waiting.
 	ProposeDirective(ctx context.Context, req DirectiveProposalRequest) (string, error)
-	// Tools returns memory_search, memory_read and naoki_propose_directive
+	// Save stores a bounded, session-authored LESSON or MAP.
+	Save(ctx context.Context, req SessionMemorySaveRequest) (SessionMemorySaveResult, error)
+	// Tools returns the session memory tools
 	// bound to scope.
-	Tools(scope SessionMemoryScope, accountID, threadID string, uses MemoryUseCollector) []agentloopsvc.Tool
+	Tools(scope SessionMemoryScope, accountID, threadID, turnID string, uses MemoryUseCollector) []agentloopsvc.Tool
 	NewUseCollector() MemoryUseCollector
 	RecordUse(ctx context.Context, organizationID string, ids []string) error
 }

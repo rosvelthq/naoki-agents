@@ -118,6 +118,30 @@ func (r *Repository) CountProposed(ctx context.Context, orgID string) (int, erro
 	return n, nil
 }
 
+func (r *Repository) ListActiveAgent(ctx context.Context, orgID, projectID, repositoryID string) ([]memory.OrgNote, error) {
+	rows, err := r.pg.Conn(ctx).QueryContext(ctx,
+		`SELECT `+noteColumns+`
+		 FROM mem_org_memories n
+		 WHERE n.organization_id = $1 AND n.status = 'ACTIVE' AND n.origin = 'AGENT'
+		   AND n.project_id IS NOT DISTINCT FROM $2::uuid
+		   AND n.repository_id IS NOT DISTINCT FROM $3::uuid
+		 ORDER BY n.uses ASC, n.created_at ASC, n.id ASC`,
+		orgID, nullIfEmpty(projectID), nullIfEmpty(repositoryID))
+	if err != nil {
+		return nil, fmt.Errorf("list active agent notes: %w", err)
+	}
+	defer rows.Close()
+	var out []memory.OrgNote
+	for rows.Next() {
+		var n memory.OrgNote
+		if err := scanOrgNote(rows, &n); err != nil {
+			return nil, err
+		}
+		out = append(out, n)
+	}
+	return out, rows.Err()
+}
+
 func (r *Repository) UpdateContent(ctx context.Context, orgID, id, title, body, contentHash string) error {
 	res, err := r.pg.Conn(ctx).ExecContext(ctx,
 		`UPDATE mem_org_memories
@@ -127,6 +151,30 @@ func (r *Repository) UpdateContent(ctx context.Context, orgID, id, title, body, 
 		orgID, id, title, body, contentHash)
 	if err != nil {
 		return writeError("update org note", err)
+	}
+	return oneRowAffected(res)
+}
+
+func (r *Repository) UpdateAgentContent(ctx context.Context, orgID, id string, kind memory.NoteKind, title, body, contentHash string, trust int, sources []memory.NoteSource) error {
+	if trust < 0 || trust > 100 {
+		return fmt.Errorf("%w: trust must be 0..100", memory.ErrInvalid)
+	}
+	if sources == nil {
+		sources = []memory.NoteSource{}
+	}
+	sourcesJSON, err := json.Marshal(sources)
+	if err != nil {
+		return fmt.Errorf("marshal sources: %w", err)
+	}
+	res, err := r.pg.Conn(ctx).ExecContext(ctx,
+		`UPDATE mem_org_memories
+		 SET kind = $3, title = $4, body = $5, content_hash = $6, trust = $7,
+		     sources = $8, updated_at = now()
+		 WHERE organization_id = $1 AND id = $2
+		   AND status = 'ACTIVE' AND origin = 'AGENT'`,
+		orgID, id, string(kind), title, body, contentHash, trust, sourcesJSON)
+	if err != nil {
+		return writeError("update agent note", err)
 	}
 	return oneRowAffected(res)
 }

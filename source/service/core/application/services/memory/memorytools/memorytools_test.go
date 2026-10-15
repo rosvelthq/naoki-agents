@@ -178,3 +178,44 @@ func TestProposeDirectiveTool(t *testing.T) {
 		t.Fatalf("cap: %q", out.Content)
 	}
 }
+
+func TestSaveToolLimitsWritesWithoutReturningAnError(t *testing.T) {
+	ctx := context.Background()
+	repo := memorytest.NewOrgNotes()
+	tool := memorytools.NewSave(sessionmemory.NewService(repo), memorytools.Session{
+		Scope:     interfaces.SessionMemoryScope{OrganizationID: org, ProjectID: project},
+		AccountID: account, ThreadID: thread, TurnID: memorytest.ID(41),
+	})
+	for i := 0; i < 3; i++ {
+		out, err := tool.Execute(ctx, call(t, map[string]string{
+			"kind": "LESSON", "title": fmt.Sprintf("Lesson %d", i), "body": fmt.Sprintf("Verified check %d.", i), "scope": "project",
+		}))
+		if err != nil || out.Content != "memory saved" {
+			t.Fatalf("save %d = %+v, %v", i, out, err)
+		}
+	}
+	out, err := tool.Execute(ctx, call(t, map[string]string{
+		"kind": "LESSON", "title": "Fourth lesson", "body": "This must not be written.", "scope": "project",
+	}))
+	if err != nil || !strings.Contains(out.Content, "at most 3") {
+		t.Fatalf("cap = %+v, %v", out, err)
+	}
+}
+
+func TestSaveSchemaExcludesOrganizationAndPlatformScopes(t *testing.T) {
+	schema := memorytools.NewSave(nil, memorytools.Session{}).Schema()
+	if schema.Name != "memory_save" {
+		t.Fatalf("name = %q", schema.Name)
+	}
+	encoded := string(schema.Schema)
+	for _, forbidden := range []string{"ORGANIZATION", "PLATFORM", "MAP"} {
+		if strings.Contains(encoded, forbidden) {
+			t.Fatalf("schema exposes %s: %s", forbidden, encoded)
+		}
+	}
+	for _, required := range []string{"repository", "project"} {
+		if !strings.Contains(encoded, required) {
+			t.Fatalf("schema lacks %s: %s", required, encoded)
+		}
+	}
+}

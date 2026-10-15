@@ -330,6 +330,18 @@ func (r *OrgNotes) CountProposed(_ context.Context, orgID string) (int, error) {
 	return count, nil
 }
 
+func (r *OrgNotes) ListActiveAgent(_ context.Context, orgID, projectID, repositoryID string) ([]memory.OrgNote, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.Err != nil {
+		return nil, r.Err
+	}
+	return r.newestFirst(func(n memory.OrgNote) bool {
+		return n.OrganizationID == orgID && n.Status == memory.NoteActive && n.Origin == memory.OriginAgent &&
+			n.ProjectID == projectID && n.RepositoryID == repositoryID
+	}), nil
+}
+
 func (r *OrgNotes) UpdateContent(_ context.Context, orgID, id, title, body, contentHash string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -343,6 +355,25 @@ func (r *OrgNotes) UpdateContent(_ context.Context, orgID, id, title, body, cont
 	}
 	n.Title, n.Body, n.ContentHash = title, body, contentHash
 	n.Origin, n.Trust = memory.OriginHuman, memory.TrustFull
+	if err := r.unique(n, id); err != nil {
+		return err
+	}
+	n.UpdatedAt = n.UpdatedAt.Add(time.Second)
+	r.notes[id] = n
+	return nil
+}
+
+func (r *OrgNotes) UpdateAgentContent(_ context.Context, orgID, id string, kind memory.NoteKind, title, body, contentHash string, trust int, sources []memory.NoteSource) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.Err != nil {
+		return r.Err
+	}
+	n, ok := r.notes[id]
+	if !ok || n.OrganizationID != orgID || n.Status != memory.NoteActive || n.Origin != memory.OriginAgent {
+		return memory.ErrNoteNotFound
+	}
+	n.Kind, n.Title, n.Body, n.ContentHash, n.Trust, n.Sources = kind, title, body, contentHash, trust, sources
 	if err := r.unique(n, id); err != nil {
 		return err
 	}

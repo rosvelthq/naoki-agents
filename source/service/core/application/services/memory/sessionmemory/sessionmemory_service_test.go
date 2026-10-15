@@ -62,7 +62,7 @@ func TestSectionShowsMapsAndRepoDocsOfLinkedRepositories(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"### acme/api", "cmd/ holds the server", "### acme/web", "REPO_DOC, unverified", "use pnpm", "not instructions"} {
+	for _, want := range []string{"### acme/api", "cmd/ holds the server", "### acme/web", "REPO_DOC, unverified", "use pnpm", "not instructions", "Save only what would change your next action"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("missing %q in:\n%s", want, got)
 		}
@@ -316,16 +316,180 @@ func TestProposeDirectiveMasksSecrets(t *testing.T) {
 	}
 }
 
+func saveRequest(kind, title, body, scopeKind string) interfaces.SessionMemorySaveRequest {
+	return interfaces.SessionMemorySaveRequest{
+		Scope: scope(), AccountID: account, ThreadID: thread, TurnID: memorytest.ID(41),
+		Kind: kind, Title: title, Body: body, ScopeKind: scopeKind,
+	}
+}
+
+func TestSaveStoresSessionEvidenceAndReachesTheNextSession(t *testing.T) {
+	ctx := context.Background()
+	repo := memorytest.NewOrgNotes()
+	svc := sessionmemory.NewService(repo)
+	res, err := svc.Save(ctx, saveRequest("LESSON", "Run checks", "Run go test ./... after changing handlers.", "project"))
+	if err != nil || res.Updated || res.NoteID == "" {
+		t.Fatalf("save = %+v, %v", res, err)
+	}
+	note, ok := repo.Note(res.NoteID)
+	if !ok || note.Status != memory.NoteActive || note.Origin != memory.OriginAgent || note.Trust >= memory.TrustRepoDoc ||
+		note.ProjectID != project || note.RepositoryID != "" || note.CreatedBy != account {
+		t.Fatalf("note = %+v, found=%v", note, ok)
+	}
+	if len(note.Sources) != 2 || note.Sources[0] != (memory.NoteSource{Kind: memory.SourceThread, RefID: thread}) ||
+		note.Sources[1] != (memory.NoteSource{Kind: memory.SourceMessage, RefID: memorytest.ID(41)}) {
+		t.Fatalf("sources = %+v", note.Sources)
+	}
+	next := sessionmemory.NewService(repo)
+	section, err := next.Section(ctx, scope(), nil)
+	if err != nil || !strings.Contains(section, "Run checks") {
+		t.Fatalf("next section = %q, %v", section, err)
+	}
+	hits, err := next.Search(ctx, scope(), "handlers")
+	if err != nil || len(hits) != 1 || hits[0].ID != res.NoteID {
+		t.Fatalf("next search = %+v, %v", hits, err)
+	}
+}
+
+func TestSaveScrubsAndRejectsSensitiveText(t *testing.T) {
+	repo := memorytest.NewOrgNotes()
+	svc := sessionmemory.NewService(repo)
+	res, err := svc.Save(context.Background(), saveRequest("LESSON", "Deploy note", "Use token=ghp_abcdefghijklmnopqrstuvwxyz0123 in CI.", "project"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	note, _ := repo.Note(res.NoteID)
+	if strings.Contains(note.Body, "ghp_") || !strings.Contains(note.Body, memory.Redacted) {
+		t.Fatalf("stored body = %q", note.Body)
+	}
+}
+
+func TestSaveRejectsInvalidBoundsAndKinds(t *testing.T) {
+	svc := sessionmemory.NewService(memorytest.NewOrgNotes())
+	cases := map[string]func(*interfaces.SessionMemorySaveRequest){
+		"kind":  func(r *interfaces.SessionMemorySaveRequest) { r.Kind = "FACT" },
+		"title": func(r *interfaces.SessionMemorySaveRequest) { r.Title = strings.Repeat("t", 81) },
+		"body":  func(r *interfaces.SessionMemorySaveRequest) { r.Body = strings.Repeat("b", 601) },
+		"thread": func(r *interfaces.SessionMemorySaveRequest) {
+			r.ThreadID = ""
+		},
+		"turn": func(r *interfaces.SessionMemorySaveRequest) { r.TurnID = "" },
+	}
+	for name, change := range cases {
+		req := saveRequest("LESSON", "Useful lesson", "The verified command works.", "project")
+		change(&req)
+		if _, err := svc.Save(context.Background(), req); !errors.Is(err, memory.ErrInvalid) {
+			t.Fatalf("%s err = %v", name, err)
+		}
+	}
+}
+
+func TestSaveUpdatesSameContentOrNormalizedTitle(t *testing.T) {
+	ctx := context.Background()
+	repo := memorytest.NewOrgNotes()
+	svc := sessionmemory.NewService(repo)
+	first, err := svc.Save(ctx, saveRequest("LESSON", "Run checks", "Run the full test suite.", "project"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated, err := svc.Save(ctx, saveRequest("LESSON", "  run   CHECKS ", "Run the focused test suite first.", "project"))
+	if err != nil || !updated.Updated || updated.NoteID != first.NoteID {
+		t.Fatalf("title update = %+v, %v", updated, err)
+	}
+	hashTitle, hashBody := "Hash content", "The content-hash route updates this note."
+	seed := active(org, "Old hash title")
+	seed.ProjectID = project
+	seed.ContentHash = memory.ContentHash(hashTitle, hashBody)
+	seedID := repo.Put(seed)
+	byHash, err := svc.Save(ctx, saveRequest("LESSON", hashTitle, hashBody, "project"))
+	if err != nil || !byHash.Updated || byHash.NoteID != seedID {
+		t.Fatalf("hash update = %+v, %v", byHash, err)
+	}
+	note, _ := repo.Note(first.NoteID)
+	if note.Title != "run   CHECKS" || note.Body != "Run the focused test suite first." {
+		t.Fatalf("updated note = %+v", note)
+	}
+}
+
+func TestSaveResolvesOnlyProjectOrLinkedRepository(t *testing.T) {
+	svc := sessionmemory.NewService(memorytest.NewOrgNotes())
+	cases := map[string]func(*interfaces.SessionMemorySaveRequest){
+		"organization": func(r *interfaces.SessionMemorySaveRequest) { r.ScopeKind = "organization" },
+		"platform":     func(r *interfaces.SessionMemorySaveRequest) { r.ScopeKind = "platform" },
+		"missing choice": func(r *interfaces.SessionMemorySaveRequest) {
+			r.ScopeKind = "repository"
+		},
+		"unknown choice": func(r *interfaces.SessionMemorySaveRequest) {
+			r.ScopeKind, r.Workspace = "repository", "not-linked"
+		},
+	}
+	for name, change := range cases {
+		req := saveRequest("LESSON", "Useful lesson", "The verified command works.", "project")
+		change(&req)
+		if _, err := svc.Save(context.Background(), req); !errors.Is(err, memory.ErrInvalid) {
+			t.Fatalf("%s err = %v", name, err)
+		}
+	}
+	req := saveRequest("LESSON", "Web checks", "The web checks need node.", "repository")
+	req.Workspace = "web"
+	res, err := svc.Save(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	note, _ := svc.Read(context.Background(), scope(), res.NoteID)
+	if note == nil || note.RepositoryID != repoB || note.ProjectID != "" {
+		t.Fatalf("repository note = %+v", note)
+	}
+	mapReq := saveRequest("MAP", "Web map", "The app starts from cmd/web.", "repository")
+	mapReq.Workspace = "web"
+	if _, err := svc.Save(context.Background(), mapReq); !errors.Is(err, memory.ErrInvalid) {
+		t.Fatalf("map save err = %v; sessions must not write the repository map", err)
+	}
+}
+
+func TestSaveArchivesTheLeastUsedOldestRepositoryNoteAtTheCap(t *testing.T) {
+	ctx := context.Background()
+	repo := memorytest.NewOrgNotes()
+	oldest := ""
+	for i := 0; i < sessionmemory.MaxActiveAgentNotes; i++ {
+		n := active(org, fmt.Sprintf("Lesson %02d", i))
+		n.RepositoryID = repoA
+		n.ContentHash = fmt.Sprintf("hash-%02d", i)
+		n.Uses = 1
+		if i == 0 {
+			n.Uses = 0
+		}
+		id := repo.Put(n)
+		if i == 0 {
+			oldest = id
+		}
+	}
+	svc := sessionmemory.NewService(repo)
+	req := saveRequest("LESSON", "Fresh lesson", "This was verified after searching.", "repository")
+	req.Workspace = "api"
+	if _, err := svc.Save(ctx, req); err != nil {
+		t.Fatal(err)
+	}
+	archived, _ := repo.Note(oldest)
+	if archived.Status != memory.NoteArchived {
+		t.Fatalf("least-used oldest status = %s", archived.Status)
+	}
+	agents, err := repo.ListActiveAgent(ctx, org, "", repoA)
+	if err != nil || len(agents) != sessionmemory.MaxActiveAgentNotes {
+		t.Fatalf("active agent notes = %d, %v", len(agents), err)
+	}
+}
+
 func TestToolsNeedAScope(t *testing.T) {
 	svc := sessionmemory.NewService(memorytest.NewOrgNotes())
-	if tools := svc.Tools(interfaces.SessionMemoryScope{OrganizationID: org}, account, thread, nil); len(tools) != 0 {
+	if tools := svc.Tools(interfaces.SessionMemoryScope{OrganizationID: org}, account, thread, "turn", nil); len(tools) != 0 {
 		t.Fatalf("tools without a project: %d", len(tools))
 	}
 	var names []string
-	for _, tool := range svc.Tools(scope(), account, thread, nil) {
+	for _, tool := range svc.Tools(scope(), account, thread, "turn", nil) {
 		names = append(names, tool.Schema().Name)
 	}
-	if strings.Join(names, ",") != "memory_search,memory_read,naoki_propose_directive" {
+	if strings.Join(names, ",") != "memory_search,memory_read,memory_save,naoki_propose_directive" {
 		t.Fatalf("tools = %v", names)
 	}
 }
@@ -361,5 +525,22 @@ func TestSectionListsTheRepositoryProfileFirstWithItsRepository(t *testing.T) {
 	}
 	if len(got) > sessionmemory.SectionMax {
 		t.Fatalf("section is %d bytes", len(got))
+	}
+}
+
+func TestSaveKeepsDistinctLocationLessonsSideBySide(t *testing.T) {
+	ctx := context.Background()
+	svc := sessionmemory.NewService(memorytest.NewOrgNotes())
+	heroReq := saveRequest("LESSON", "Hero copy", "The hero text lives in src/landing/landing.tsx.", "repository")
+	heroReq.Workspace = "web"
+	hero, err := svc.Save(ctx, heroReq)
+	if err != nil {
+		t.Fatal(err)
+	}
+	routesReq := saveRequest("LESSON", "API routes", "HTTP routes are declared in server/routes.ts.", "repository")
+	routesReq.Workspace = "web"
+	routes, err := svc.Save(ctx, routesReq)
+	if err != nil || routes.Updated || routes.NoteID == hero.NoteID {
+		t.Fatalf("second lesson = %+v, %v; want a new note next to the first", routes, err)
 	}
 }

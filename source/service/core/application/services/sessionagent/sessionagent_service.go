@@ -165,6 +165,7 @@ func (s *service) RunTurn(ctx context.Context, req interfaces.SessionAgentTurnRe
 		OrgID:     req.OrgID,
 		Events:    req.Events,
 		ThreadID:  req.ThreadID,
+		TurnID:    req.TurnID,
 		MemoryUse: req.MemoryUse,
 	})
 	if err != nil {

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 
 	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/application/library/tools/definition"
@@ -17,6 +18,7 @@ import (
 const (
 	SearchName           = "memory_search"
 	ReadName             = "memory_read"
+	SaveName             = "memory_save"
 	ProposeDirectiveName = "naoki_propose_directive"
 
 	// dataNotice rides on everything memory returns: notes are what earlier
@@ -30,6 +32,7 @@ type Session struct {
 	Scope     interfaces.SessionMemoryScope
 	AccountID string
 	ThreadID  string
+	TurnID    string
 }
 
 // Search is memory_search over the session's scope.
@@ -50,9 +53,18 @@ type ProposeDirective struct {
 	session Session
 }
 
+// Save is memory_save.
+type Save struct {
+	svc     interfaces.SessionMemoryService
+	session Session
+	mu      sync.Mutex
+	saves   int
+}
+
 var (
 	_ agentloopsvc.Tool = (*Search)(nil)
 	_ agentloopsvc.Tool = (*Read)(nil)
+	_ agentloopsvc.Tool = (*Save)(nil)
 	_ agentloopsvc.Tool = (*ProposeDirective)(nil)
 )
 
@@ -80,6 +92,10 @@ func NewReadFunc(read func(context.Context, string) (*memory.OrgNote, error), us
 
 func NewProposeDirective(svc interfaces.SessionMemoryService, session Session) *ProposeDirective {
 	return &ProposeDirective{svc: svc, session: session}
+}
+
+func NewSave(svc interfaces.SessionMemoryService, session Session) *Save {
+	return &Save{svc: svc, session: session}
 }
 
 func (*Search) Schema() output.ToolSchema {
@@ -169,6 +185,62 @@ func (t *Read) Execute(ctx context.Context, call output.LLMToolCall) (agentloops
 }
 
 func (*Read) ToHumanString(output.LLMToolCall) string { return "Read memory" }
+
+func (*Save) Schema() output.ToolSchema {
+	return definition.MustOutput(definition.ToolDefinition{
+		Name: SaveName,
+		Description: "Save a lesson that would change your next action: where something lives after you had to search for it, a verified run, fix or check, or a project decision. " +
+			"Never save secrets, repository docs, or an unsuccessful attempt without its fix. At most 3 saves per turn.",
+		Parameters: definition.ToolSchema{
+			Type: definition.SchemaObject,
+			Properties: map[string]*definition.ToolSchema{
+				"title":     {Type: definition.SchemaString, Description: "Short title, at most 80 characters."},
+				"body":      {Type: definition.SchemaString, Description: "The reusable lesson, at most 600 characters."},
+				"scope":     {Type: definition.SchemaString, Enum: []any{"repository", "project"}},
+				"workspace": {Type: definition.SchemaString, Description: "Repository name when repository scope has several linked repositories."},
+			},
+			Required:             []string{"title", "body", "scope"},
+			AdditionalProperties: definition.Ptr(false),
+		},
+	})
+}
+
+func (t *Save) Execute(ctx context.Context, call output.LLMToolCall) (agentloopsvc.ToolOutput, error) {
+	var a struct {
+		Title     string `json:"title"`
+		Body      string `json:"body"`
+		Scope     string `json:"scope"`
+		Workspace string `json:"workspace"`
+	}
+	if err := json.Unmarshal(call.Arguments, &a); err != nil {
+		return text(fmt.Sprintf("invalid arguments: %v", err)), nil
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.saves >= 3 {
+		return text("not saved: memory_save allows at most 3 saves per turn"), nil
+	}
+	res, err := t.svc.Save(ctx, interfaces.SessionMemorySaveRequest{
+		Scope: t.session.Scope, AccountID: t.session.AccountID, ThreadID: t.session.ThreadID, TurnID: t.session.TurnID,
+		Kind: string(memory.NoteLesson), Title: a.Title, Body: a.Body, ScopeKind: a.Scope, Workspace: a.Workspace,
+	})
+	switch {
+	case err == nil:
+		t.saves++
+		if res.Updated {
+			return text("memory updated"), nil
+		}
+		return text("memory saved"), nil
+	case errors.Is(err, memory.ErrSensitive):
+		return text("not saved: it looks like it contains a secret"), nil
+	case errors.Is(err, memory.ErrInvalid), errors.Is(err, memory.ErrNoteNotFound):
+		return text("not saved: " + err.Error()), nil
+	default:
+		return text("memory is unavailable right now; the note was not saved"), nil
+	}
+}
+
+func (*Save) ToHumanString(output.LLMToolCall) string { return "Save project memory" }
 
 func (*ProposeDirective) Schema() output.ToolSchema {
 	return definition.MustOutput(definition.ToolDefinition{

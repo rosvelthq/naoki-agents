@@ -169,7 +169,7 @@ func (s *service) memoryTools(ctx context.Context, req toolsRequest, projectID s
 			Name: link.Repository.FullName,
 		})
 	}
-	return append(tools, s.sessionMemory.Tools(scope, req.AccountID, req.ThreadID, req.MemoryUse)...)
+	return append(tools, s.sessionMemory.Tools(scope, req.AccountID, req.ThreadID, req.TurnID, req.MemoryUse)...)
 }
 
 type toolsRequest struct {
@@ -179,6 +179,7 @@ type toolsRequest struct {
 	OrgID     string
 	Events    interfaces.SessionAgentTurnEvents
 	ThreadID  string
+	TurnID    string
 	MemoryUse interfaces.MemoryUseCollector
 }
 

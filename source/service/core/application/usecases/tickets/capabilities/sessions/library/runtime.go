@@ -197,7 +197,7 @@ func (r Runtime) PrepareHistory(ctx context.Context, accountID, model string, tk
 	// truncation, an undo.
 	systemPrompt += r.SessionStateBlock(ctx, tk.OrganizationID, *state.ChatThreadID)
 	// A preview selection (⟦ctx⟧ in the latest message) arrives with where it lives in the code.
-	systemPrompt = referencehints.ForTurn(ctx, func() referencehints.Host {
+	systemPrompt = WithReferenceHints(ctx, func() referencehints.Host {
 		if r.Environments == nil || r.ReferenceProvider == nil {
 			return nil
 		}

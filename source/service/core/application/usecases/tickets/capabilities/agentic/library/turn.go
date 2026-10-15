@@ -109,7 +109,7 @@ func (r Runtime) PrepareTurn(ctx context.Context, tk *ticket.Ticket, agent *orga
 }
 
 func (r Runtime) applyReferenceHints(ctx context.Context, system string, history []output.LLMMessage, ticketID string) string {
-	return referencehints.ForTurn(ctx, func() referencehints.Host {
+	return sessionlib.WithReferenceHints(ctx, func() referencehints.Host {
 		if r.referenceHost != nil {
 			return r.referenceHost(ticketID)
 		}

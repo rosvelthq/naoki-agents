@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 
 	"naokiagents/service/core/application/interfaces"
@@ -12,12 +13,6 @@ import (
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	"naokiagents/service/core/ports/output"
 )
-
-type toolView struct {
-	Name        string          `json:"name"`
-	Description string          `json:"description,omitempty"`
-	InputSchema json.RawMessage `json:"input_schema,omitempty"`
-}
 
 func (t *Tool) Execute(ctx context.Context, call output.LLMToolCall) (agentloopsvc.ToolOutput, error) {
 	res, err := t.run(ctx, call.Arguments)
@@ -32,7 +27,8 @@ func (t *Tool) run(ctx context.Context, raw json.RawMessage) (core.Result, error
 		return core.Feedback("%s: MCP is not configured", Name)
 	}
 	var a struct {
-		Server string `json:"server"`
+		Server string   `json:"server"`
+		Names  []string `json:"names"`
 	}
 	if err := core.DecodeArgs(raw, &a); err != nil {
 		return core.Feedback("%v", err)
@@ -57,15 +53,44 @@ func (t *Tool) run(ctx context.Context, raw json.RawMessage) (core.Result, error
 		return core.Result{Content: render.Untrusted(a.Server, "(no tools advertised)")}, nil
 	}
 
-	views := make([]toolView, len(tools))
-	for i, td := range tools {
-		views[i] = toolView{Name: td.Name, Description: td.Description, InputSchema: td.InputSchema}
+	return core.Result{Content: render.Untrusted(a.Server, formatTools(tools, a.Names))}, nil
+}
+
+func formatTools(tools []output.MCPToolDescriptor, names []string) string {
+	selected := tools
+	if len(names) > 0 {
+		want := make(map[string]bool, len(names))
+		for _, name := range names {
+			want[name] = true
+		}
+		selected = make([]output.MCPToolDescriptor, 0, len(names))
+		for _, tool := range tools {
+			if want[tool.Name] {
+				selected = append(selected, tool)
+			}
+		}
 	}
-	b, err := json.Marshal(views)
-	if err != nil {
-		return core.Result{}, err
+
+	var b strings.Builder
+	fmt.Fprintf(&b, "tools[%d,]{name,summary}:\n", len(selected))
+	for _, tool := range selected {
+		fmt.Fprintf(&b, "  %s,%s\n", core.TOONString(tool.Name), core.TOONString(toolSummary(tool.Description)))
 	}
-	return core.Result{Content: render.Untrusted(a.Server, string(b))}, nil
+	if len(names) > 0 {
+		fmt.Fprintf(&b, "schemas[%d,]{name,input_schema}:\n", len(selected))
+		for _, tool := range selected {
+			fmt.Fprintf(&b, "  %s,%s\n", core.TOONString(tool.Name), core.TOONString(string(tool.InputSchema)))
+		}
+	}
+	return strings.TrimSuffix(b.String(), "\n")
+}
+
+func toolSummary(description string) string {
+	description = strings.TrimSpace(description)
+	if end := strings.IndexAny(description, ".!?\n"); end >= 0 {
+		description = description[:end+1]
+	}
+	return core.TruncateHuman(description, 120)
 }
 
 // unknownServer lists valid server names so the model can retry.

@@ -71,7 +71,6 @@ func (*Tool) Schema() output.ToolSchema {
 					Description: "Legacy unlimited depth when depth omitted (still chunks base; still applies child_limit).",
 				},
 			},
-			Required:             []string{"workspace", "path"},
 			AdditionalProperties: definition.Ptr(false),
 		},
 	})

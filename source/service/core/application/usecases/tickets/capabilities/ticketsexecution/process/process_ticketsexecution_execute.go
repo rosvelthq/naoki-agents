@@ -168,6 +168,11 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if merged := ticketloop.MergeBroadcastAndReplies(loopEvents, ticketloop.SystemReplyEvents(u.tickets, u.broadcast, cmd.TicketID, threadID, parentID, tools)); merged != nil {
 		loopEvents = *merged
 	}
+	readerAgent := agentID
+	if readerAgent == "" {
+		readerAgent = "execution"
+	}
+	ctx = agentlooptools.WithReader(ctx, "ticket-execution:"+threadID+":agent:"+readerAgent)
 	loopRes, err := u.loop.Run(ctx, agentloopsvc.RunInput{
 		Conversation: agentloopsvc.Conversation{
 			{Role: output.LLMRoleSystem, Content: system + "\n\n" + proclib.NaokiToolsPromptSection},

@@ -62,3 +62,14 @@ func TestExecuteWorkspace_UnknownWorkspaceSameHint(t *testing.T) {
 		t.Fatalf("content = %s", out.Content)
 	}
 }
+
+func TestDecodeArgsRejectsUnknownWithSuggestion(t *testing.T) {
+	var args struct {
+		Path    string `json:"path"`
+		Pattern string `json:"pattern"`
+	}
+	err := core.DecodeArgs(json.RawMessage(`{"workspace":"ws","search_root":"src"}`), &args)
+	if err == nil || !strings.Contains(err.Error(), `unknown argument "search_root"; did you mean "path"?`) || !strings.Contains(err.Error(), "valid:") {
+		t.Fatalf("err=%v", err)
+	}
+}

@@ -49,5 +49,5 @@ func Ptr[T any](v T) *T { return &v }
 // WorkspaceField is the standard workspace selector on workspace-bound tools.
 var WorkspaceField = &ToolSchema{
 	Type:        SchemaString,
-	Description: "Short workspace name from the system prompt's ## Workspaces catalog.",
+	Description: "Workspace name from the system prompt catalog; repository full/name aliases are accepted, and this may be omitted when exactly one workspace is bound.",
 }

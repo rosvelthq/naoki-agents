@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log"
 	"net/http"
 	"net/url"
@@ -1049,16 +1050,36 @@ func nkpodNeedsBuild(src, dest string) bool {
 	if err != nil {
 		return true
 	}
-	for _, name := range []string{"main.go", "env.go", "go.mod"} {
-		si, err := os.Stat(filepath.Join(src, name))
-		if err != nil {
-			continue
-		}
-		if si.ModTime().After(di.ModTime()) {
+	// Any Go source or module file of nkpod (tools live in internal/ packages)
+	// or of the ecosystem module it replaces locally can change the binary.
+	for _, dir := range []string{src, filepath.Join(src, "..", "services", "ecosystem")} {
+		if sourceNewerThan(dir, di.ModTime()) {
 			return true
 		}
 	}
 	return false
+}
+
+func sourceNewerThan(dir string, built time.Time) bool {
+	newer := false
+	_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil // unreadable entries cannot be newer; keep walking
+		}
+		if d.IsDir() {
+			return nil
+		}
+		name := d.Name()
+		if !strings.HasSuffix(name, ".go") && name != "go.mod" && name != "go.sum" {
+			return nil
+		}
+		if info, err := d.Info(); err == nil && info.ModTime().After(built) {
+			newer = true
+			return filepath.SkipAll
+		}
+		return nil
+	})
+	return newer
 }
 
 func goArch() string {

@@ -153,6 +153,7 @@ func NewService(d Deps) interfaces.SessionAgentService {
 }
 
 func (s *service) RunTurn(ctx context.Context, req interfaces.SessionAgentTurnRequest) (interfaces.SessionAgentTurnResult, error) {
+	ctx = agentlooptools.WithReader(ctx, "session:"+req.ThreadID+":agent:session")
 	if err := s.waitIfBooting(ctx, req); err != nil {
 		return interfaces.SessionAgentTurnResult{}, err
 	}

@@ -3,10 +3,13 @@ package run
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"naokiagents/service/core/application/library/tools/internal/core"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
@@ -38,6 +41,7 @@ func RunCommand(ctx context.Context, env unit.Executor, raw json.RawMessage) (co
 	}
 	ctxTimeout, cancel := context.WithTimeout(ctx, time.Duration(timeout)*time.Second)
 	defer cancel()
+	started := time.Now()
 
 	// Try the next shell only when this one does not exist in the guest. Any other
 	// outcome — the command failing, a timeout — is the answer: falling through used
@@ -59,26 +63,169 @@ func RunCommand(ctx context.Context, env unit.Executor, raw json.RawMessage) (co
 		res, err = first.res, first.err
 	}
 	if err != nil {
+		// The transport to the unit can hit its own deadline first and comes back
+		// as a wrapped string ("…: context deadline exceeded"); it is the same
+		// timeout for the agent, which must not retry the same command blindly.
+		if errors.Is(ctxTimeout.Err(), context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) ||
+			strings.Contains(err.Error(), context.DeadlineExceeded.Error()) {
+			return core.Result{Content: formatCommandOutput(res, timeout, time.Since(started), true)}, nil
+		}
 		return core.Result{}, fmt.Errorf("%s: %w", Name, err)
 	}
-	ok := !CommandLooksFailed(res.ExitCode, res.Stdout, res.Stderr)
-	payload := struct {
-		OK     bool   `json:"ok"`
-		Exit   int    `json:"exit"`
-		Stdout string `json:"stdout"`
-		Stderr string `json:"stderr"`
-		Note   string `json:"note,omitempty"`
-	}{
-		OK:     ok,
-		Exit:   res.ExitCode,
-		Stdout: res.Stdout,
-		Stderr: res.Stderr,
+	timedOut := commandTimedOut(errors.Is(ctxTimeout.Err(), context.DeadlineExceeded), res.ExitCode, timeout, time.Since(started))
+	return core.Result{Content: formatCommandOutput(res, timeout, time.Since(started), timedOut)}, nil
+}
+
+const (
+	maxCommandOutputLines = 120
+	maxCommandOutputBytes = 8 * 1024
+)
+
+func formatCommandOutput(res unit.Result, timeout int, elapsed time.Duration, timedOut bool) string {
+	stdout := compactCommandStream(res.Stdout)
+	stderr := compactCommandStream(res.Stderr)
+	ok := !timedOut && !CommandLooksFailed(res.ExitCode, stdout, stderr)
+
+	var b strings.Builder
+	if timedOut {
+		fmt.Fprintf(&b, "exit: timeout after %ss (killed) — use shell_process_start for long builds/servers, then shell_process_logs\n", strconv.Itoa(timeout))
+	} else if res.ExitCode == -1 {
+		fmt.Fprintf(&b, "exit: killed by a signal (out of memory or stopped) · %.1fs\n", elapsed.Seconds())
+	} else {
+		fmt.Fprintf(&b, "exit: %d · %.1fs\n", res.ExitCode, elapsed.Seconds())
 	}
+	fmt.Fprintf(&b, "ok: %t\nstdout:\n%s\nstderr:\n%s", ok, stdout, stderr)
 	if !ok {
-		payload.Note = "command failed — do not claim success; inspect exit/stderr"
+		b.WriteString("\nnote: command failed — do not claim success; inspect exit/stderr")
 	}
-	out, _ := json.Marshal(payload)
-	return core.Result{Content: string(out)}, nil
+	return b.String()
+}
+
+func commandTimedOut(deadlineHit bool, exit, timeout int, elapsed time.Duration) bool {
+	if deadlineHit {
+		return true
+	}
+	if exit != -1 {
+		return false
+	}
+	threshold := time.Duration(timeout)*time.Second - time.Second
+	return elapsed >= threshold
+}
+
+func compactCommandStream(raw string) string {
+	lines := commandOutputLines(stripTerminalControl(raw))
+	if len(lines) > maxCommandOutputLines {
+		omitted := len(lines) - 120
+		out := make([]string, 0, 121)
+		out = append(out, lines[:20]...)
+		out = append(out, fmt.Sprintf("… %d lines omitted …", omitted))
+		out = append(out, lines[len(lines)-100:]...)
+		lines = out
+	}
+	return capCommandOutput(strings.Join(lines, "\n"))
+}
+
+func commandOutputLines(s string) []string {
+	s = strings.TrimSuffix(s, "\n")
+	if s == "" {
+		return nil
+	}
+	return strings.Split(s, "\n")
+}
+
+func capCommandOutput(s string) string {
+	if len(s) <= maxCommandOutputBytes {
+		return s
+	}
+	const marker = "\n… output truncated at 8 KB …\n"
+	available := maxCommandOutputBytes - len(marker)
+	head := available / 2
+	tail := available - head
+	return utf8Prefix(s, head) + marker + utf8Suffix(s, tail)
+}
+
+func utf8Prefix(s string, max int) string {
+	if max >= len(s) {
+		return s
+	}
+	for max > 0 && !utf8.RuneStart(s[max]) {
+		max--
+	}
+	return s[:max]
+}
+
+func utf8Suffix(s string, max int) string {
+	if max >= len(s) {
+		return s
+	}
+	start := len(s) - max
+	for start < len(s) && !utf8.RuneStart(s[start]) {
+		start++
+	}
+	return s[start:]
+}
+
+// stripTerminalControl removes ANSI escape sequences and resolves carriage
+// returns as terminal redraws, retaining the last state of each progress line.
+func stripTerminalControl(s string) string {
+	var out, line strings.Builder
+	for i := 0; i < len(s); {
+		if s[i] == 0x1b {
+			i = skipEscapeSequence(s, i)
+			continue
+		}
+		switch s[i] {
+		case '\r':
+			if i+1 < len(s) && s[i+1] == '\n' {
+				out.WriteString(line.String())
+				out.WriteByte('\n')
+				line.Reset()
+				i += 2
+				continue
+			}
+			line.Reset()
+		case '\n':
+			out.WriteString(line.String())
+			out.WriteByte('\n')
+			line.Reset()
+		default:
+			line.WriteByte(s[i])
+		}
+		i++
+	}
+	out.WriteString(line.String())
+	return out.String()
+}
+
+func skipEscapeSequence(s string, i int) int {
+	if i+1 >= len(s) {
+		return len(s)
+	}
+	switch s[i+1] {
+	case '[': // CSI: ESC [ parameters final-byte
+		i += 2
+		for i < len(s) {
+			if s[i] >= 0x40 && s[i] <= 0x7e {
+				return i + 1
+			}
+			i++
+		}
+		return i
+	case ']': // OSC: ESC ] ... BEL or ESC \
+		i += 2
+		for i < len(s) {
+			if s[i] == '\a' {
+				return i + 1
+			}
+			if s[i] == 0x1b && i+1 < len(s) && s[i+1] == '\\' {
+				return i + 2
+			}
+			i++
+		}
+		return i
+	default:
+		return i + 2
+	}
 }
 
 // CommandLooksFailed reports process failure from exit code or common bind/start errors

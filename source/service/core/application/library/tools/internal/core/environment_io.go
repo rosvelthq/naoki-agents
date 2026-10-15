@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -57,6 +58,13 @@ func EnvWriteFile(ctx context.Context, env unit.Executor, absPath, content strin
 
 // EnvWriteBytes writes raw bytes to absPath, chunking when the payload is large.
 func EnvWriteBytes(ctx context.Context, env unit.Executor, absPath string, data []byte) error {
+	res, err := env.Exec(ctx, []string{"mkdir", "-p", filepath.Dir(absPath)}, WorkspacePath)
+	if err != nil {
+		return fmt.Errorf("create parent directories: %w", err)
+	}
+	if res.ExitCode != 0 {
+		return fmt.Errorf("create parent directories exit %d: %s", res.ExitCode, strings.TrimSpace(res.Stderr))
+	}
 	if len(data) <= maxShellPayload {
 		return envWriteChunk(ctx, env, absPath, data, true)
 	}

@@ -1,6 +1,8 @@
 package tools
 
 import (
+	"context"
+
 	"naokiagents/service/core/application/library/tools/internal/core"
 	"naokiagents/service/core/application/library/tools/workspaces"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
@@ -40,3 +42,9 @@ func Snapshot(provisioned ecosystem.Provisioned) Units {
 
 // TruncateContent trims tool output to MaxResultBytes.
 func TruncateContent(s string) string { return core.TruncateContent(s) }
+
+// WithReader identifies one agent loop to native pod file tools for stale-write
+// protection. Legacy exec-only environments intentionally have no such guard.
+func WithReader(ctx context.Context, reader string) context.Context {
+	return core.WithReader(ctx, reader)
+}

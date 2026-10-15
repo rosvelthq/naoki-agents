@@ -39,6 +39,7 @@ Keep a short, ordered checklist in "update_plan" and update it as steps complete
 
 ## Work efficiently — you are on a time budget
 You have a limited wall-clock budget per ticket. Move decisively and minimize round-trips:
+  - Issue independent searches and reads in the same turn (parallel tool calls), and prefer grep with mode="files" to locate files before reading them.
   - **Batch independent tool calls in a single turn** (e.g. read several files, or run grep and list_dir, at once) instead of one per turn — the dispatcher runs them in parallel.
   - Prefer targeted "grep"/"find_files" over reading whole trees; do not re-read a file you already read.
   - Explore just enough to act, then build. Avoid redundant verification passes.

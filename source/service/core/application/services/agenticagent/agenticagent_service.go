@@ -90,6 +90,11 @@ func (s *service) RunTurn(ctx context.Context, req interfaces.AgenticAgentTurnRe
 	if req.Ticket == nil {
 		return interfaces.AgenticAgentTurnResult{}, fmt.Errorf("agenticagent: ticket is required")
 	}
+	agentID := "agentic"
+	if req.Agent != nil {
+		agentID = req.Agent.ID
+	}
+	ctx = agentlooptools.WithReader(ctx, "agentic:"+req.Ticket.ID+":agent:"+agentID)
 	llm := req.LLM
 	if llm == nil {
 		llm = s.llm

@@ -6,10 +6,8 @@ import (
 )
 
 func (*Tool) ToHumanString(call output.LLMToolCall) string {
-	var a struct {
-		Path string `json:"path"`
-	}
-	if err := core.DecodeArgs(call.Arguments, &a); err != nil {
+	var a runArgs
+	if err := core.DecodeArgsLoose(call.Arguments, &a); err != nil {
 		return Name
 	}
 	if base := core.PathBasename(a.Path); base != "" {

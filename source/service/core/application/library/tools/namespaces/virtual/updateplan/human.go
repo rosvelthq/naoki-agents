@@ -10,7 +10,7 @@ import (
 
 func (*Tool) ToHumanString(call output.LLMToolCall) string {
 	var a planArgs
-	if err := core.DecodeArgs(call.Arguments, &a); err != nil {
+	if err := core.DecodeArgsLoose(call.Arguments, &a); err != nil {
 		return Name
 	}
 	if len(a.Plan) == 0 {

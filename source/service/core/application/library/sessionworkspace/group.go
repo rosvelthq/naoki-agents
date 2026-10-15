@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	domainenvironment "naokiagents/service/core/domain/environment"
 	"naokiagents/service/core/ports/output"
@@ -34,6 +35,12 @@ type Group struct {
 	aliases map[string]string
 
 	mu sync.Mutex
+
+	// cloneWait bounds how long a tool call waits for the workspace clone; the
+	// environment is RUNNING (and its preview reachable) before the repository
+	// is in place, so a tool that ran then would see an empty workspace.
+	cloneWait time.Duration
+	clonePoll time.Duration
 }
 
 // NewGroup resolves workspace tools against the active environment for ticketID.
@@ -41,7 +48,7 @@ type Group struct {
 // It no longer takes a pod.Operator. Executing inside a unit is the Ecosystems
 // service's job, and the host that uses this resolver already holds it.
 func NewGroup(ticketID string, envs output.EnvironmentRepository) *Group {
-	return &Group{ticketID: ticketID, envs: envs}
+	return &Group{ticketID: ticketID, envs: envs, cloneWait: 90 * time.Second, clonePoll: time.Second}
 }
 
 // Alias registers an alternate workspace key that resolves to the same
@@ -72,6 +79,7 @@ func (g *Group) EnvironmentID() ecosystem.EcosystemRef {
 
 // Unit resolves one workspace name to the unit ref stored for it.
 func (g *Group) Unit(name string) (ecosystem.UnitRef, bool) {
+	g.waitForClone(context.Background())
 	units := g.snapshot(context.Background())
 	ref, ok := units[name]
 	return ref, ok
@@ -86,6 +94,34 @@ func (g *Group) Names() []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// waitForClone holds a tool call while the active environment is still placing
+// the repository in the workspace (boot phases before "installing"). It gives up
+// after cloneWait and lets the call run against whatever is there.
+func (g *Group) waitForClone(ctx context.Context) {
+	if g == nil || g.cloneWait <= 0 {
+		return
+	}
+	deadline := time.Now().Add(g.cloneWait)
+	for {
+		row := g.activeRow(ctx)
+		if row == nil || !cloning(row) || !time.Now().Before(deadline) {
+			return
+		}
+		time.Sleep(g.clonePoll)
+	}
+}
+
+func cloning(row *domainenvironment.Environment) bool {
+	if row.AppStatus != domainenvironment.AppStatusStarting {
+		return false
+	}
+	switch row.Phase {
+	case domainenvironment.PhasePreparing, domainenvironment.PhaseProvisioning, domainenvironment.PhaseCloning:
+		return true
+	}
+	return false
 }
 
 func (g *Group) activeRow(ctx context.Context) *domainenvironment.Environment {

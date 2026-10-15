@@ -9,13 +9,17 @@ import (
 
 func (*Tool) ToHumanString(call output.LLMToolCall) string {
 	var a struct {
-		Ref string `json:"ref"`
+		Ref   string   `json:"ref"`
+		Paths []string `json:"paths"`
 	}
-	if err := core.DecodeArgs(call.Arguments, &a); err != nil {
+	if err := core.DecodeArgsLoose(call.Arguments, &a); err != nil {
 		return Name
 	}
 	if ref := core.TruncateHuman(strings.TrimSpace(a.Ref), core.MaxHumanLen); ref != "" {
 		return Name + ": " + ref
+	}
+	if len(a.Paths) > 0 {
+		return Name + ": selected paths"
 	}
 	return Name
 }

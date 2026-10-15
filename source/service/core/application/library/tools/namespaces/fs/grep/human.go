@@ -6,10 +6,8 @@ import (
 )
 
 func (*Tool) ToHumanString(call output.LLMToolCall) string {
-	var a struct {
-		Pattern string `json:"pattern"`
-	}
-	if err := core.DecodeArgs(call.Arguments, &a); err != nil {
+	var a runArgs
+	if err := core.DecodeArgsLoose(call.Arguments, &a); err != nil {
 		return Name
 	}
 	if pattern := core.TruncateHuman(a.Pattern, core.MaxHumanLen); pattern != "" {

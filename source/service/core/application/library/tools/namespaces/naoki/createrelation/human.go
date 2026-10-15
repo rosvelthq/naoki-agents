@@ -14,7 +14,7 @@ func (*Tool) ToHumanString(call output.LLMToolCall) string {
 		ToTicketID   string `json:"to_ticket_id"`
 		Type         string `json:"type"`
 	}
-	if err := core.DecodeArgs(call.Arguments, &a); err != nil {
+	if err := core.DecodeArgsLoose(call.Arguments, &a); err != nil {
 		return Name
 	}
 	relType := strings.TrimSpace(strings.ToUpper(a.Type))

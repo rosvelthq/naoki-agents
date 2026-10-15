@@ -20,13 +20,19 @@ func finishedPreview(out agentloopsvc.ToolOutput) string {
 }
 
 // toolCallStatus maps loop tool results to UI/SSE status.
-// Shell JSON may report exit 0 while stderr shows bind failures — treat as error.
+// Shell output may report exit 0 while stderr shows bind failures — treat as error.
 func toolCallStatus(content string, err error) string {
 	if err != nil {
 		return "error"
 	}
 	trimmed := strings.TrimSpace(content)
 	if trimmed == "" {
+		return "ok"
+	}
+	if ok, exit, timedOut, matched := shellrun.ParseOutput(trimmed); matched {
+		if !ok || timedOut || exit != 0 {
+			return "error"
+		}
 		return "ok"
 	}
 	var payload struct {

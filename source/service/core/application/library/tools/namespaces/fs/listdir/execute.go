@@ -36,6 +36,9 @@ func Run(ctx context.Context, env unit.Executor, raw json.RawMessage) (core.Resu
 	if err := core.DecodeArgs(raw, &a); err != nil {
 		return core.Feedback("%v", err)
 	}
+	if strings.TrimSpace(a.Path) == "" {
+		a.Path = "."
+	}
 	abs, err := core.ResolveWorkspacePath(a.Path)
 	if err != nil {
 		return core.Feedback("%v", err)

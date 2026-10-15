@@ -165,6 +165,22 @@ func TestRun_BusyBoxSafeFindArgs(t *testing.T) {
 	}
 }
 
+func TestRun_EmptyPathUsesWorkspaceRoot(t *testing.T) {
+	t.Parallel()
+	env := &scriptEnv{handlers: []execHandler{
+		{match: prefixMatch("sh -c test"), result: unit.Result{ExitCode: 0}},
+		{match: joinMatch("git", "-C", "/workspace", "rev-parse", "--show-toplevel"), result: unit.Result{ExitCode: 128}},
+		{match: func(cmd []string) bool { return len(cmd) > 0 && cmd[0] == "find" }, result: unit.Result{ExitCode: 0}},
+	}}
+	res, err := listdir.Run(context.Background(), env, json.RawMessage(`{"path":""}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(res.Content, "listed[0,") {
+		t.Fatalf("content=%s", res.Content)
+	}
+}
+
 func TestRun_PrefersPodTools(t *testing.T) {
 	t.Parallel()
 	env := &toolEnv{

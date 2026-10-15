@@ -15,6 +15,12 @@ func toolCallStatus(content string, err error) string {
 	if trimmed == "" {
 		return "ok"
 	}
+	if ok, exit, timedOut, matched := shellrun.ParseOutput(trimmed); matched {
+		if !ok || timedOut || exit != 0 {
+			return "error"
+		}
+		return "ok"
+	}
 	var payload struct {
 		OK         *bool  `json:"ok"`
 		Exit       *int   `json:"exit"`

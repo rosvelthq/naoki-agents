@@ -9,7 +9,7 @@ func (*Tool) ToHumanString(call output.LLMToolCall) string {
 	var a struct {
 		Message string `json:"message"`
 	}
-	if err := core.DecodeArgs(call.Arguments, &a); err != nil {
+	if err := core.DecodeArgsLoose(call.Arguments, &a); err != nil {
 		return Name
 	}
 	if msg := core.TruncateHuman(a.Message, core.MaxHumanLen); msg != "" {

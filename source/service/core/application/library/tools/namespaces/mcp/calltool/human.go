@@ -10,7 +10,7 @@ func (*Tool) ToHumanString(call output.LLMToolCall) string {
 		Server string `json:"server"`
 		Tool   string `json:"tool"`
 	}
-	if err := core.DecodeArgs(call.Arguments, &a); err != nil {
+	if err := core.DecodeArgsLoose(call.Arguments, &a); err != nil {
 		return Name
 	}
 	if a.Server != "" && a.Tool != "" {

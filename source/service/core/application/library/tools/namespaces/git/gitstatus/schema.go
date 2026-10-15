@@ -10,7 +10,7 @@ const Name = "git_status"
 func (*Tool) Schema() output.ToolSchema {
 	return definition.MustOutput(definition.ToolDefinition{
 		Name:        Name,
-		Description: "Run `git status --porcelain` inside a workspace.",
+		Description: "Show compact working-tree changes as TOON paths and states, with branch information when available.",
 		Parameters: definition.ToolSchema{
 			Type: definition.SchemaObject,
 			Properties: map[string]*definition.ToolSchema{

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"naokiagents/service/core/application/library/tools/internal/core"
 	"naokiagents/service/core/application/library/tools/namespaces/fs/writefile"
 	"naokiagents/service/core/application/unit"
 )
@@ -14,7 +15,9 @@ import (
 func TestRun_RefusesProtectedGitignore(t *testing.T) {
 	t.Parallel()
 	env := &memEnv{files: map[string]string{"/workspace/.gitignore": "node_modules/\n"}}
-	res, err := writefile.Run(context.Background(), env, json.RawMessage(`{
+	tools := &countTools{}
+	ctx := core.WithWorkspaceTools(context.Background(), tools)
+	res, err := writefile.Run(ctx, env, json.RawMessage(`{
 		"path":".gitignore",
 		"content":"node_modules/\n.naoki/\n"
 	}`))
@@ -26,6 +29,9 @@ func TestRun_RefusesProtectedGitignore(t *testing.T) {
 	}
 	if strings.Contains(env.files["/workspace/.gitignore"], ".naoki") {
 		t.Fatal("must not write")
+	}
+	if tools.calls != 0 {
+		t.Fatal("protected write reached pod before API gate")
 	}
 }
 
@@ -52,6 +58,13 @@ func TestRun_AllowsConfirmedProtectedGitignore(t *testing.T) {
 
 type memEnv struct {
 	files map[string]string
+}
+
+type countTools struct{ calls int }
+
+func (t *countTools) RunTool(context.Context, string, json.RawMessage) (unit.ToolResult, error) {
+	t.calls++
+	return unit.ToolResult{OK: true}, nil
 }
 
 func (*memEnv) Key() string       { return "mem" }

@@ -85,6 +85,15 @@ func TestResolveWorkspaceRefusesAnUnknownName(t *testing.T) {
 	}
 }
 
+func TestResolveWorkspaceAliasesAndSingleDefault(t *testing.T) {
+	h := New(&fakeSvc{}, UnitsFrom(map[string]ecosystem.UnitRef{"acme__widgets": "unit"}))
+	for _, alias := range []string{"", "acme/widgets", "widgets", "prefix__widgets"} {
+		if _, ok := h.ResolveWorkspace(alias); !ok {
+			t.Errorf("alias %q did not resolve", alias)
+		}
+	}
+}
+
 func TestWorkspaceNamesAreSortedAndComplete(t *testing.T) {
 	h := New(&fakeSvc{}, Snapshot(provisioned()))
 	got := h.WorkspaceNames()

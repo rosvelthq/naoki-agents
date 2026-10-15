@@ -7,13 +7,18 @@ import (
 
 func (*Tool) ToHumanString(call output.LLMToolCall) string {
 	var a struct {
-		Server string `json:"server"`
+		Server string   `json:"server"`
+		Names  []string `json:"names"`
 	}
-	if err := core.DecodeArgs(call.Arguments, &a); err != nil {
+	if err := core.DecodeArgsLoose(call.Arguments, &a); err != nil {
 		return Name
 	}
 	if a.Server != "" {
-		return Name + " " + core.TruncateHuman(a.Server, core.MaxHumanLen)
+		out := Name + " " + core.TruncateHuman(a.Server, core.MaxHumanLen)
+		if len(a.Names) > 0 {
+			out += " selected tools"
+		}
+		return out
 	}
 	return Name
 }

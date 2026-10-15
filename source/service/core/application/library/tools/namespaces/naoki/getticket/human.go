@@ -9,7 +9,7 @@ func (*Tool) ToHumanString(call output.LLMToolCall) string {
 	var a struct {
 		TicketID string `json:"ticket_id"`
 	}
-	if err := core.DecodeArgs(call.Arguments, &a); err != nil {
+	if err := core.DecodeArgsLoose(call.Arguments, &a); err != nil {
 		return Name
 	}
 	if id := core.TruncateHuman(a.TicketID, core.MaxHumanLen); id != "" {

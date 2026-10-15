@@ -2,7 +2,9 @@ package sessionworkspace
 
 import (
 	"context"
+	"sync"
 	"testing"
+	"time"
 
 	domainenvironment "naokiagents/service/core/domain/environment"
 	"naokiagents/service/core/ports/output"
@@ -143,5 +145,57 @@ func TestGroup_RereadsOnEveryCall(t *testing.T) {
 	}
 	if _, ok := g.Unit("web"); !ok {
 		t.Fatal("a workspace attached after construction was not visible")
+	}
+}
+
+type phasedEnvRepo struct {
+	fakeEnvRepo
+	mu    sync.Mutex
+	reads int
+}
+
+func (f *phasedEnvRepo) GetActiveByTicketID(context.Context, string) (*domainenvironment.Environment, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.reads++
+	row := *f.row
+	if f.reads >= 3 {
+		row.Phase = domainenvironment.PhaseInstalling
+	}
+	return &row, nil
+}
+
+// The environment is RUNNING before the clone finishes; a tool call must wait
+// for the repository instead of acting on an empty workspace.
+func TestGroup_UnitWaitsForClone(t *testing.T) {
+	repo := &phasedEnvRepo{fakeEnvRepo: fakeEnvRepo{
+		row: &domainenvironment.Environment{ID: "env-1", Status: domainenvironment.StatusRunning,
+			AppStatus: domainenvironment.AppStatusStarting, Phase: domainenvironment.PhaseCloning},
+		endpoints: []domainenvironment.Endpoint{{ContainerName: "web", ContainerRef: "ctr-1", HostPort: 5173, ContainerPort: 5173}},
+	}}
+	g := NewGroup("tkt-1", repo)
+	g.cloneWait, g.clonePoll = time.Second, time.Millisecond
+	ref, ok := g.Unit("web")
+	if !ok || ref != "ctr-1" {
+		t.Fatalf("Unit(web)=%q,%v want ctr-1,true", ref, ok)
+	}
+	repo.mu.Lock()
+	defer repo.mu.Unlock()
+	if repo.reads < 3 {
+		t.Fatalf("reads=%d: Unit did not wait for the clone to finish", repo.reads)
+	}
+}
+
+// A ready app never waits.
+func TestGroup_UnitDoesNotWaitWhenReady(t *testing.T) {
+	repo := &phasedEnvRepo{fakeEnvRepo: fakeEnvRepo{
+		row: &domainenvironment.Environment{ID: "env-1", Status: domainenvironment.StatusRunning,
+			AppStatus: domainenvironment.AppStatusReady, Phase: domainenvironment.PhaseCloning},
+		endpoints: []domainenvironment.Endpoint{{ContainerName: "web", ContainerRef: "ctr-1"}},
+	}}
+	g := NewGroup("tkt-1", repo)
+	g.cloneWait, g.clonePoll = time.Hour, time.Hour
+	if _, ok := g.Unit("web"); !ok {
+		t.Fatal("Unit(web) not resolved")
 	}
 }

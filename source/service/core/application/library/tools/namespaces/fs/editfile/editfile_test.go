@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"naokiagents/service/core/application/library/tools/internal/core"
 	"naokiagents/service/core/application/library/tools/namespaces/fs/editfile"
 	"naokiagents/service/core/application/unit"
 )
@@ -14,12 +15,14 @@ import (
 func TestRun_RefusesProtectedGitignoreEdit(t *testing.T) {
 	t.Parallel()
 	env := &memEnv{files: map[string]string{"/workspace/.gitignore": "node_modules/\n"}}
+	tools := &countTools{}
+	ctx := core.WithWorkspaceTools(context.Background(), tools)
 	payload, _ := json.Marshal(map[string]any{
 		"path":     ".gitignore",
 		"old_text": "node_modules/\n",
 		"new_text": "node_modules/\n.naoki/\n",
 	})
-	res, err := editfile.Run(context.Background(), env, payload)
+	res, err := editfile.Run(ctx, env, payload)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -29,10 +32,20 @@ func TestRun_RefusesProtectedGitignoreEdit(t *testing.T) {
 	if strings.Contains(env.files["/workspace/.gitignore"], ".naoki") {
 		t.Fatal("must not write")
 	}
+	if tools.calls != 0 {
+		t.Fatal("protected edit reached pod before API gate")
+	}
 }
 
 type memEnv struct {
 	files map[string]string
+}
+
+type countTools struct{ calls int }
+
+func (t *countTools) RunTool(context.Context, string, json.RawMessage) (unit.ToolResult, error) {
+	t.calls++
+	return unit.ToolResult{OK: true}, nil
 }
 
 func (*memEnv) Key() string       { return "mem" }

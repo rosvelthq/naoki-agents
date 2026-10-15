@@ -106,7 +106,36 @@ func (h *Host) unitRef(name string) (ecosystem.UnitRef, bool) {
 	if h == nil || h.svc == nil || h.units == nil {
 		return "", false
 	}
-	return h.units.Unit(name)
+	if ref, ok := h.units.Unit(name); ok {
+		return ref, true
+	}
+	names := h.units.Names()
+	if strings.TrimSpace(name) == "" && len(names) == 1 {
+		return h.units.Unit(names[0])
+	}
+	sanitized := strings.ReplaceAll(strings.TrimSpace(name), "/", "__")
+	repo := sanitized
+	if i := strings.LastIndex(repo, "__"); i >= 0 {
+		repo = repo[i+2:]
+	}
+	matched := ""
+	for _, candidate := range names {
+		candidateRepo := candidate
+		if i := strings.LastIndex(candidateRepo, "__"); i >= 0 {
+			candidateRepo = candidateRepo[i+2:]
+		}
+		if candidate != sanitized && candidateRepo != repo && !strings.HasSuffix(candidate, "__"+repo) {
+			continue
+		}
+		if matched != "" {
+			return "", false
+		}
+		matched = candidate
+	}
+	if matched == "" {
+		return "", false
+	}
+	return h.units.Unit(matched)
 }
 
 // WorkspaceTools returns the in-unit tool endpoint for name, or nil.

@@ -18,7 +18,10 @@ import (
 )
 
 func (t *Tool) Execute(ctx context.Context, call output.LLMToolCall) (agentloopsvc.ToolOutput, error) {
-	return core.ExecuteWorkspace(ctx, t.host, Name, call, RunCommand)
+	note := core.WaitForSetup(ctx, t.host)
+	out, err := core.ExecuteWorkspace(ctx, t.host, Name, call, RunCommand)
+	out.Content = core.WithSetupNote(out.Content, note)
+	return out, err
 }
 
 func RunCommand(ctx context.Context, env unit.Executor, raw json.RawMessage) (core.Result, error) {

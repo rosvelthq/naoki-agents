@@ -199,3 +199,67 @@ func TestGroup_UnitDoesNotWaitWhenReady(t *testing.T) {
 		t.Fatal("Unit(web) not resolved")
 	}
 }
+
+// scriptedEnvRepo walks the environment through phases, one per read; the last
+// phase repeats.
+type scriptedEnvRepo struct {
+	fakeEnvRepo
+	mu     sync.Mutex
+	phases []domainenvironment.Phase
+	reads  int
+}
+
+func (f *scriptedEnvRepo) GetActiveByTicketID(context.Context, string) (*domainenvironment.Environment, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	row := *f.row
+	row.Phase = f.phases[min(f.reads, len(f.phases)-1)]
+	f.reads++
+	return &row, nil
+}
+
+// Commands wait out the install too, the way Codex and Cursor cloud agents only
+// start once the setup script has run.
+func TestGroup_WaitForSetupWaitsForInstall(t *testing.T) {
+	repo := &scriptedEnvRepo{
+		fakeEnvRepo: fakeEnvRepo{row: &domainenvironment.Environment{ID: "env-1", Status: domainenvironment.StatusRunning,
+			AppStatus: domainenvironment.AppStatusStarting}},
+		phases: []domainenvironment.Phase{domainenvironment.PhaseCloning, domainenvironment.PhaseInstalling,
+			domainenvironment.PhaseInstalling, domainenvironment.PhaseBuilding},
+	}
+	g := NewGroup("tkt-1", repo)
+	g.installWait, g.clonePoll = time.Second, time.Millisecond
+	if _, still := g.WaitForSetup(context.Background()); still {
+		t.Fatal("WaitForSetup gave up before the install finished")
+	}
+	if repo.reads != 4 {
+		t.Fatalf("reads=%d want 4: stopped before the building phase", repo.reads)
+	}
+}
+
+func TestGroup_WaitForSetupGivesUp(t *testing.T) {
+	repo := &scriptedEnvRepo{
+		fakeEnvRepo: fakeEnvRepo{row: &domainenvironment.Environment{ID: "env-1", Status: domainenvironment.StatusRunning,
+			AppStatus: domainenvironment.AppStatusStarting}},
+		phases: []domainenvironment.Phase{domainenvironment.PhaseInstalling},
+	}
+	g := NewGroup("tkt-1", repo)
+	g.installWait, g.clonePoll = 20*time.Millisecond, time.Millisecond
+	if _, still := g.WaitForSetup(context.Background()); !still {
+		t.Fatal("WaitForSetup should report the install still running")
+	}
+}
+
+// A failed install is not waited on: the app is no longer starting.
+func TestGroup_WaitForSetupSkipsFailedInstall(t *testing.T) {
+	repo := &scriptedEnvRepo{
+		fakeEnvRepo: fakeEnvRepo{row: &domainenvironment.Environment{ID: "env-1", Status: domainenvironment.StatusRunning,
+			AppStatus: domainenvironment.AppStatusError}},
+		phases: []domainenvironment.Phase{domainenvironment.PhaseInstalling},
+	}
+	g := NewGroup("tkt-1", repo)
+	g.installWait, g.clonePoll = time.Hour, time.Hour
+	if waited, still := g.WaitForSetup(context.Background()); still || waited > time.Second {
+		t.Fatalf("waited=%v still=%v on a failed install", waited, still)
+	}
+}

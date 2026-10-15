@@ -21,7 +21,10 @@ func New(host core.Host) *Tool { return &Tool{host: host} }
 var _ agentlooptools.Tool = (*Tool)(nil)
 
 func (t *Tool) Execute(ctx context.Context, call output.LLMToolCall) (agentloopsvc.ToolOutput, error) {
-	return core.ExecuteWorkspace(ctx, t.host, Name, call, Run)
+	note := core.WaitForSetup(ctx, t.host)
+	out, err := core.ExecuteWorkspace(ctx, t.host, Name, call, Run)
+	out.Content = core.WithSetupNote(out.Content, note)
+	return out, err
 }
 
 func Run(ctx context.Context, env unit.Executor, raw json.RawMessage) (core.Result, error) {

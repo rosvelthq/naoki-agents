@@ -41,6 +41,8 @@ type Group struct {
 	// is in place, so a tool that ran then would see an empty workspace.
 	cloneWait time.Duration
 	clonePoll time.Duration
+	// installWait bounds how long a command waits for dependencies to install.
+	installWait time.Duration
 }
 
 // NewGroup resolves workspace tools against the active environment for ticketID.
@@ -48,7 +50,7 @@ type Group struct {
 // It no longer takes a pod.Operator. Executing inside a unit is the Ecosystems
 // service's job, and the host that uses this resolver already holds it.
 func NewGroup(ticketID string, envs output.EnvironmentRepository) *Group {
-	return &Group{ticketID: ticketID, envs: envs, cloneWait: 90 * time.Second, clonePoll: time.Second}
+	return &Group{ticketID: ticketID, envs: envs, cloneWait: 90 * time.Second, clonePoll: time.Second, installWait: 5 * time.Minute}
 }
 
 // Alias registers an alternate workspace key that resolves to the same
@@ -100,16 +102,44 @@ func (g *Group) Names() []string {
 // the repository in the workspace (boot phases before "installing"). It gives up
 // after cloneWait and lets the call run against whatever is there.
 func (g *Group) waitForClone(ctx context.Context) {
-	if g == nil || g.cloneWait <= 0 {
+	if g == nil {
 		return
 	}
-	deadline := time.Now().Add(g.cloneWait)
+	g.waitWhile(ctx, cloning, g.cloneWait)
+}
+
+// WaitForSetup holds a command while the active environment is still cloning or
+// installing dependencies, at most installWait. Commands run then race the
+// install (half-written node_modules, missing binaries) and the agent retries
+// them blindly; reads and edits only need the clone and do not wait for this.
+func (g *Group) WaitForSetup(ctx context.Context) (time.Duration, bool) {
+	if g == nil {
+		return 0, false
+	}
+	return g.waitWhile(ctx, settingUp, g.installWait)
+}
+
+// waitWhile polls the active environment until pending is false, the wait runs
+// out, or ctx ends. It reports how long it waited and whether pending still held.
+func (g *Group) waitWhile(ctx context.Context, pending func(*domainenvironment.Environment) bool, max time.Duration) (time.Duration, bool) {
+	if max <= 0 {
+		return 0, false
+	}
+	started := time.Now()
+	deadline := started.Add(max)
 	for {
 		row := g.activeRow(ctx)
-		if row == nil || !cloning(row) || !time.Now().Before(deadline) {
-			return
+		if row == nil || !pending(row) {
+			return time.Since(started), false
 		}
-		time.Sleep(g.clonePoll)
+		if !time.Now().Before(deadline) {
+			return time.Since(started), true
+		}
+		select {
+		case <-ctx.Done():
+			return time.Since(started), true
+		case <-time.After(g.clonePoll):
+		}
 	}
 }
 
@@ -122,6 +152,10 @@ func cloning(row *domainenvironment.Environment) bool {
 		return true
 	}
 	return false
+}
+
+func settingUp(row *domainenvironment.Environment) bool {
+	return cloning(row) || (row.AppStatus == domainenvironment.AppStatusStarting && row.Phase == domainenvironment.PhaseInstalling)
 }
 
 func (g *Group) activeRow(ctx context.Context) *domainenvironment.Environment {

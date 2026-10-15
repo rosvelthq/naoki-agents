@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"naokiagents/service/core/application/library/tools/internal/core"
 	"naokiagents/service/core/application/unit"
@@ -172,7 +173,23 @@ func (h *Host) Resolve(name string) (unit.Executor, bool) {
 	return h.ResolveWorkspace(name)
 }
 
-var _ core.Host = (*Host)(nil)
+// WaitForSetup waits while the units are still being set up, when the resolver
+// knows their boot phase. A boot-time Snapshot does not: its units are ready.
+func (h *Host) WaitForSetup(ctx context.Context) (time.Duration, bool) {
+	if h == nil {
+		return 0, false
+	}
+	w, ok := h.units.(core.SetupWaiter)
+	if !ok {
+		return 0, false
+	}
+	return w.WaitForSetup(ctx)
+}
+
+var (
+	_ core.Host        = (*Host)(nil)
+	_ core.SetupWaiter = (*Host)(nil)
+)
 
 // String describes bindings for error messages.
 func (h *Host) String() string {

@@ -190,6 +190,7 @@ func (*Save) Schema() output.ToolSchema {
 	return definition.MustOutput(definition.ToolDefinition{
 		Name: SaveName,
 		Description: "Save a lesson that would change your next action: where something lives after you had to search for it, a verified run, fix or check, or a project decision. " +
+			"Use it before finishing a turn that took 3 or more searches to find where something lives, or that fixed how the app runs or is checked. " +
 			"Never save secrets, repository docs, or an unsuccessful attempt without its fix. At most 3 saves per turn.",
 		Parameters: definition.ToolSchema{
 			Type: definition.SchemaObject,

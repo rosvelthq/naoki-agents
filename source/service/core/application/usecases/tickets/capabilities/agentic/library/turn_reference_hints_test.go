@@ -28,8 +28,13 @@ type referenceExecutorStub struct {
 }
 
 func (e *referenceExecutorStub) Exec(_ context.Context, argv []string, _ string) (unit.Result, error) {
-	e.queries = append(e.queries, argv[len(argv)-2])
-	if argv[len(argv)-2] == "Current heading" {
+	// git grep ends with "-e value"; rg/grep end with "-- value /workspace".
+	value := argv[len(argv)-2]
+	if argv[0] == "git" {
+		value = argv[len(argv)-1]
+	}
+	e.queries = append(e.queries, value)
+	if value == "Current heading" {
 		return unit.Result{Stdout: "/workspace/src/page.tsx:17:<h1>Current heading</h1>\n"}, nil
 	}
 	return unit.Result{ExitCode: 1}, nil

@@ -45,19 +45,19 @@ func (e *fakeExecutor) argv() [][]string {
 
 func TestResolverRanksQueriesAndPrefersEndpointService(t *testing.T) {
 	web := &fakeExecutor{run: func(_ context.Context, argv []string) (unit.Result, error) {
-		if argv[len(argv)-2] == "Personas que viven" {
+		if queryOf(argv) == "Personas que viven" {
 			return unit.Result{Stdout: "/workspace/src/landing.tsx:42:    <h1>PERSONAS QUE VIVEN</h1>\n"}, nil
 		}
 		return unit.Result{ExitCode: 1}, nil
 	}}
 	api := &fakeExecutor{run: func(_ context.Context, argv []string) (unit.Result, error) {
-		if argv[len(argv)-2] == "Personas que viven" {
+		if queryOf(argv) == "Personas que viven" {
 			return unit.Result{Stdout: "/workspace/templates/copy.go:9:const copy = \"Personas que viven\"\n"}, nil
 		}
 		return unit.Result{ExitCode: 1}, nil
 	}}
 	docs := &fakeExecutor{run: func(_ context.Context, argv []string) (unit.Result, error) {
-		if argv[len(argv)-2] == "function Hero" {
+		if queryOf(argv) == "function Hero" {
 			return unit.Result{Stdout: "/workspace/src/hero.tsx:8:function Hero() {\n"}, nil
 		}
 		return unit.Result{ExitCode: 1}, nil
@@ -89,9 +89,9 @@ func TestResolverRanksQueriesAndPrefersEndpointService(t *testing.T) {
 		t.Fatalf("calls: web=%#v api=%#v docs=%#v", web.argv(), api.argv(), docs.argv())
 	}
 	firstCall := web.argv()[0]
-	for _, required := range []string{"-F", "-i", "-n", "--max-count", "!**/node_modules/**", "!*.min.*", "!*.map", "!*.lock"} {
+	for _, required := range []string{"git", "safe.directory=*", "grep", "-F", "-i", "-n", "-I"} {
 		if !slices.Contains(firstCall, required) {
-			t.Fatalf("rg args %q do not contain %q", firstCall, required)
+			t.Fatalf("git grep args %q do not contain %q", firstCall, required)
 		}
 	}
 	if len([]rune(candidates[0].Snippet)) > 120 {
@@ -101,6 +101,9 @@ func TestResolverRanksQueriesAndPrefersEndpointService(t *testing.T) {
 
 func TestResolverFallsBackWhenRGIsMissing(t *testing.T) {
 	env := &fakeExecutor{run: func(_ context.Context, argv []string) (unit.Result, error) {
+		if argv[0] == "git" {
+			return unit.Result{ExitCode: 128, Stderr: "fatal: not a git repository"}, nil
+		}
 		if argv[0] == "rg" {
 			return unit.Result{ExitCode: 127, Stderr: "rg: not found"}, nil
 		}
@@ -115,10 +118,10 @@ func TestResolverFallsBackWhenRGIsMissing(t *testing.T) {
 		t.Fatalf("resolved = %#v", resolved)
 	}
 	calls := env.argv()
-	if len(calls) != 2 || calls[1][0] != "grep" {
+	if len(calls) != 3 || calls[0][0] != "git" || calls[2][0] != "grep" {
 		t.Fatalf("calls = %#v", calls)
 	}
-	joined := strings.Join(calls[1], " ")
+	joined := strings.Join(calls[2], " ")
 	for _, required := range []string{"--exclude-dir=node_modules", "--exclude=*.min.*", "--exclude=*.map", "--exclude=*.lock"} {
 		if !strings.Contains(joined, required) {
 			t.Fatalf("grep args %q do not contain %q", joined, required)
@@ -128,7 +131,7 @@ func TestResolverFallsBackWhenRGIsMissing(t *testing.T) {
 
 func TestResolverStopsTargetAfterFirstMatchingTier(t *testing.T) {
 	env := &fakeExecutor{run: func(_ context.Context, argv []string) (unit.Result, error) {
-		if argv[len(argv)-2] == "function Hero" {
+		if queryOf(argv) == "function Hero" {
 			return unit.Result{Stdout: "/workspace/src/hero.tsx:8:function Hero() {\n"}, nil
 		}
 		return unit.Result{ExitCode: 1}, nil
@@ -144,7 +147,7 @@ func TestResolverStopsTargetAfterFirstMatchingTier(t *testing.T) {
 		t.Fatalf("resolved = %#v", resolved)
 	}
 	calls := env.argv()
-	if len(calls) != 2 || calls[0][len(calls[0])-2] != "Heading" || calls[1][len(calls[1])-2] != "function Hero" {
+	if len(calls) != 2 || queryOf(calls[0]) != "Heading" || queryOf(calls[1]) != "function Hero" {
 		t.Fatalf("calls = %#v", calls)
 	}
 }
@@ -239,5 +242,41 @@ func TestResolverSuppressesPromptOnEmptyBudgetTimeout(t *testing.T) {
 	}
 	if !stats.TimedOut || resolved != nil || Prompt(resolved) != "" {
 		t.Fatalf("resolved = %#v, stats = %#v", resolved, stats)
+	}
+}
+
+// queryOf is the searched value in either command shape: git grep ends with
+// "-e value", rg/grep end with "-- value /workspace".
+func queryOf(argv []string) string {
+	if argv[0] == "git" {
+		return argv[len(argv)-1]
+	}
+	return argv[len(argv)-2]
+}
+
+func TestResolverAsksGitFirstAndTrustsItsNoMatch(t *testing.T) {
+	env := &fakeExecutor{run: func(_ context.Context, argv []string) (unit.Result, error) {
+		if argv[0] == "git" && queryOf(argv) == "INCLUYE IVA Y PROPINA" {
+			return unit.Result{Stdout: "src/components/items/TotalsSummary.tsx:57:  Incluye IVA y propina\n"}, nil
+		}
+		if argv[0] == "git" {
+			return unit.Result{ExitCode: 1}, nil
+		}
+		t.Fatalf("searched without git: %v", argv)
+		return unit.Result{}, nil
+	}}
+	host := fakeHost{names: []string{"web"}, envs: map[string]unit.Executor{"web": env}}
+	resolved, _, err := (Resolver{}).Resolve(context.Background(), host, []Ref{{Content: "INCLUYE IVA Y PROPINA", Label: "Other label"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(resolved) != 1 || len(resolved[0].Candidates) != 1 || resolved[0].Candidates[0].Path != "src/components/items/TotalsSummary.tsx" || resolved[0].Candidates[0].Line != 57 {
+		t.Fatalf("resolved = %#v", resolved)
+	}
+	for _, call := range env.argv() {
+		joined := strings.Join(call, " ")
+		if !strings.Contains(joined, "safe.directory=*") || !strings.Contains(joined, " -F ") || !strings.Contains(joined, " -i ") {
+			t.Fatalf("git grep args %q", joined)
+		}
 	}
 }

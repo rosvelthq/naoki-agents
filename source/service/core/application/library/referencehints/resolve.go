@@ -314,7 +314,33 @@ func endpointService(endpoint string) string {
 	return service
 }
 
+// search asks git first: every workspace is a clone, git is there even in
+// slim images (Alpine's BusyBox grep has no rg and no --exclude-dir), and it
+// only reads tracked files, so dependencies and build output never match.
+// "No match" from git is final; rg/grep only run when git cannot answer.
 func search(ctx context.Context, env unit.Executor, query Query) ([]Candidate, error) {
+	if res, err := env.Exec(ctx, gitGrepArgs(query.Value), rootDir); err == nil {
+		switch res.ExitCode {
+		case 0:
+			matches := parseMatches(res.Stdout, query)
+			if len(matches) > maxCandidatesPerRef {
+				matches = matches[:maxCandidatesPerRef]
+			}
+			return matches, nil
+		case 1:
+			return nil, nil
+		}
+	} else if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	return searchWithoutGit(ctx, env, query)
+}
+
+func gitGrepArgs(value string) []string {
+	return []string{"git", "-c", "safe.directory=*", "-C", rootDir, "grep", "-n", "-i", "-F", "-I", "--no-color", "-e", value}
+}
+
+func searchWithoutGit(ctx context.Context, env unit.Executor, query Query) ([]Candidate, error) {
 	res, err := env.Exec(ctx, rgArgs(query.Value), rootDir)
 	if err != nil {
 		if !binaryMissingError(err.Error()) {

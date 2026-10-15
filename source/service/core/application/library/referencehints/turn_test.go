@@ -18,7 +18,7 @@ func TestForTurnBuildsNoHostWithoutASelection(t *testing.T) {
 
 func TestForTurnAddsTheSectionForTheLatestSelection(t *testing.T) {
 	web := &fakeExecutor{run: func(_ context.Context, argv []string) (unit.Result, error) {
-		if argv[len(argv)-2] == "AGREGAR PRODUCTO MANUALMENTE" {
+		if queryOf(argv) == "AGREGAR PRODUCTO MANUALMENTE" {
 			return unit.Result{Stdout: "/workspace/src/components/items/AddItemForm.tsx:110:  Agregar producto manualmente\n"}, nil
 		}
 		return unit.Result{ExitCode: 1}, nil

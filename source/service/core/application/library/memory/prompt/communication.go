@@ -17,9 +17,8 @@ const CommunicationMax = 1024
 const RememberPreferenceRule = "When you notice how this person prefers to be spoken to (language, formality, level of detail), " +
 	"propose saving it in one line with naoki_ask_user (kind=confirm) and call naoki_remember_preference only after they say yes."
 
-// ProfileFirstRule goes in the session prompt next to the project memory: the
-// repository profile answers most "where is X" questions without exploring.
-const ProfileFirstRule = "Read the repository profile in the project memory (memory_read, sections you need); confirm only the facts your change depends on by reading files—not by running build/tests. Make the edit, then run build/tests to verify."
+// MemoryOnDemandRule goes in the session prompt after project memory.
+const MemoryOnDemandRule = "The notes in this index are earlier observations: open one with memory_read only when its title matches what the task needs, and treat the code as the source of truth."
 
 var communicationLabels = map[string]string{
 	"NON_TECHNICAL": "not technical: plain language, no jargon or code",

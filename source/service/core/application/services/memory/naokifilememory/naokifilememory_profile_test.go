@@ -22,7 +22,7 @@ func profileReq() interfaces.NaokifileRepositoryProfileRequest {
 		Tags: []string{"node", "next"},
 		Sections: []interfaces.NaokifileProfileSection{
 			{Title: "Conventions", Body: "Components in src/components, PascalCase files."},
-			{Title: "Design & colors", Body: "Theme tokens in src/styles/theme.css (--primary #0a84ff)."},
+			{Title: "Run, test, verify", Body: "go test ./... runs the unit tests."},
 		},
 	}
 }
@@ -53,7 +53,7 @@ func TestWantProfileWhenAbsentOrStale(t *testing.T) {
 	}
 
 	// The newest section decides.
-	org.add(profileNote(repo1, "Assets", "assets", "old", now.Add(-2*24*time.Hour)))
+	org.add(profileNote(repo1, "Run, test, verify", "run_test_verify", "old", now.Add(-2*24*time.Hour)))
 	if want, _ := svc.WantProfile(ctx, scopeA, "head"); want {
 		t.Fatal("a recent section keeps the profile current")
 	}
@@ -94,9 +94,9 @@ func TestRecordRepositoryProfileWritesTaggedSectionsAndTheMap(t *testing.T) {
 		}
 	}
 	conv := org.notes[res.Sections[0].Result.NoteID]
-	design := org.notes[res.Sections[1].Result.NoteID]
-	if conv.Tags[0] != "profile:conventions" || design.Tags[0] != "profile:design_colors" || design.Title != "Design & colors" {
-		t.Fatalf("conv=%+v design=%+v", conv, design)
+	run := org.notes[res.Sections[1].Result.NoteID]
+	if conv.Tags[0] != "profile:conventions" || run.Tags[0] != "profile:run_test_verify" || run.Title != "Run, test, verify" {
+		t.Fatalf("conv=%+v run=%+v", conv, run)
 	}
 	if org.notes[oldConv].Status != memory.NoteArchived || org.notes[oldConv].SupersededBy != conv.ID {
 		t.Fatalf("old section = %+v", org.notes[oldConv])
@@ -176,7 +176,7 @@ func TestRecordRepositoryProfileGates(t *testing.T) {
 		svc, _, _, org := newSvc()
 		req := profileReq()
 		req.Overview = ""
-		req.Sections = []interfaces.NaokifileProfileSection{{Title: "Secrets", Body: "x"}, {Title: "Assets", Body: " "}}
+		req.Sections = []interfaces.NaokifileProfileSection{{Title: "Secrets", Body: "x"}, {Title: "Run, test, verify", Body: " "}}
 		res, err := svc.RecordRepositoryProfile(context.Background(), req)
 		if err != nil || len(org.notes) != 0 || res.Sections[0].Result.Reason != ReasonUnknownSection ||
 			res.Sections[1].Result.Reason != ReasonIncomplete {
@@ -193,8 +193,8 @@ func TestProfileSectionsNeitherCountTowardNorEvictLessons(t *testing.T) {
 	svc, _, _, org := newSvc()
 	// The oldest notes are profile sections; then the repository is full of lessons.
 	var profile []string
-	for _, title := range []string{"Conventions", "Assets"} {
-		profile = append(profile, org.add(profileNote(repo1, title, "x", "a", time.Time{})))
+	for _, section := range []struct{ title, key string }{{"Conventions", "conventions"}, {"Run, test, verify", "run_test_verify"}} {
+		profile = append(profile, org.add(profileNote(repo1, section.title, section.key, "a", time.Time{})))
 	}
 	for i := 0; i < MaxActiveNotes-1; i++ {
 		org.add(memory.OrgNote{OrganizationID: orgA, RepositoryID: repo1, Kind: memory.NoteLesson, Title: fmt.Sprintf("lesson %d", i), Body: "b"})

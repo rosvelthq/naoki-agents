@@ -32,12 +32,6 @@ type Section struct {
 var Sections = []Section{
 	{Key: "conventions", Title: "Conventions",
 		Hint: "folder structure, naming, code style, how tests are organised, lint/format tools, commit conventions"},
-	{Key: "design_colors", Title: "Design & colors",
-		Hint: "where design tokens, theme, colors and fonts are defined; the main values; components with hard-coded colors"},
-	{Key: "important_logic", Title: "Where the important logic lives",
-		Hint: "entry points, routes/API, domain logic, data and models, state"},
-	{Key: "assets", Title: "Assets",
-		Hint: "images, icons, fonts and static files, and how the code references them"},
 	{Key: "run_test_verify", Title: "Run, test, verify",
 		Hint: "the real commands to install, run, test, lint, type-check and build; which check is quick and which is slow"},
 }
@@ -65,11 +59,26 @@ func ByKey(key string) (Section, bool) {
 // Tag is the tag a section's note carries.
 func (s Section) Tag() string { return TagPrefix + s.Key }
 
-// IsProfile reports whether tags mark a profile section.
+// IsProfile reports whether tags mark a current profile section.
 func IsProfile(tags []string) bool {
 	for _, t := range tags {
+		if key, ok := strings.CutPrefix(t, TagPrefix); ok {
+			if _, ok := ByKey(key); ok {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// IsObsolete reports whether tags mark a profile section outside the current
+// catalogue.
+func IsObsolete(tags []string) bool {
+	for _, t := range tags {
 		if strings.HasPrefix(t, TagPrefix) {
-			return true
+			if _, ok := ByKey(strings.TrimPrefix(t, TagPrefix)); !ok {
+				return true
+			}
 		}
 	}
 	return false

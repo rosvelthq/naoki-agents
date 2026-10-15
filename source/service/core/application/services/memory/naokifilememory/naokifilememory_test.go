@@ -218,6 +218,21 @@ func TestSectionWithoutTagsShowsNoPlatformBodies(t *testing.T) {
 	}
 }
 
+func TestSectionHidesObsoleteProfileNotes(t *testing.T) {
+	svc, agent, _, _ := newSvc()
+	agent.out = interfaces.AgentMemory{Org: []memory.NoteRef{
+		{ID: uid(1), Title: "Conventions", Tags: []string{"profile:conventions"}},
+		{ID: uid(2), Title: "Design & colors", Tags: []string{"profile:design_colors"}},
+	}}
+	got, err := svc.Section(context.Background(), scopeA, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(got, "Conventions") || strings.Contains(got, "Design & colors") {
+		t.Fatalf("section:\n%s", got)
+	}
+}
+
 func TestSectionEmptyAndErrors(t *testing.T) {
 	svc, agent, _, _ := newSvc()
 	if got, err := svc.Section(context.Background(), scopeA, []string{"node"}); err != nil || got != "" {

@@ -111,7 +111,7 @@ func (s *Service) Section(ctx context.Context, scope interfaces.NaokifileMemoryS
 			repoDoc = entry
 		}
 	}
-	return prompt.SectionWithRepository(entries, loaded.Org, repoDoc, repoMap), nil
+	return prompt.SectionWithRepository(entries, visibleRefs(loaded.Org), repoDoc, repoMap), nil
 }
 
 // PromptNoteIDs identifies the repository-owned bodies Section places in the
@@ -187,6 +187,7 @@ func (s *Service) Search(ctx context.Context, scope interfaces.NaokifileMemorySc
 	if err != nil {
 		return nil, fmt.Errorf("search org notes: %w", err)
 	}
+	org = visibleRefs(org)
 
 	// Alternate the two owners so a long list from one cannot hide the other.
 	var hits []interfaces.NaokifileMemoryHit
@@ -217,7 +218,7 @@ func (s *Service) Read(ctx context.Context, scope interfaces.NaokifileMemoryScop
 		return interfaces.NaokifileMemoryNote{}, fmt.Errorf("read org note: %w", err)
 	}
 	if n != nil {
-		if !visibleToRepository(*n, scope.RepositoryID) {
+		if repoprofile.IsObsolete(n.Tags) || !visibleToRepository(*n, scope.RepositoryID) {
 			return interfaces.NaokifileMemoryNote{}, memory.ErrNoteNotFound
 		}
 		return interfaces.NaokifileMemoryNote{ID: n.ID, Scope: interfaces.NaokifileScopeRepo, Title: n.Title, Body: n.Body, Tags: n.Tags}, nil
@@ -565,6 +566,16 @@ func (s *Service) RecordRepositoryProfile(ctx context.Context, req interfaces.Na
 
 func isProfileRef(r memory.NoteRef) bool {
 	return r.Kind == string(memory.NoteFact) && repoprofile.IsProfile(r.Tags)
+}
+
+func visibleRefs(refs []memory.NoteRef) []memory.NoteRef {
+	out := make([]memory.NoteRef, 0, len(refs))
+	for _, ref := range refs {
+		if !repoprofile.IsObsolete(ref.Tags) {
+			out = append(out, ref)
+		}
+	}
+	return out
 }
 
 func orgScope(scope interfaces.NaokifileMemoryScope) memory.OrgScope {

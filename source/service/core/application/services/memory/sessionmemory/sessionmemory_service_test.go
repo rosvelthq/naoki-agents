@@ -494,7 +494,7 @@ func TestToolsNeedAScope(t *testing.T) {
 	}
 }
 
-func TestSectionListsTheRepositoryProfileFirstWithItsRepository(t *testing.T) {
+func TestSectionListsCurrentProfileNotesAndHidesObsoleteOnes(t *testing.T) {
 	repo := memorytest.NewOrgNotes()
 	section := func(repoID, title, key string) memory.OrgNote {
 		n := active(org, title)
@@ -513,12 +513,14 @@ func TestSectionListsTheRepositoryProfileFirstWithItsRepository(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	header := strings.Index(got, "Repository profile (open the section you need with memory_read):")
+	header := strings.Index(got, "How to work in this repository (notes; open with memory_read when relevant):")
 	conv := strings.Index(got, "- ["+convA+"] Conventions (acme/api)")
-	design := strings.Index(got, "- ["+designB+"] Design & colors (acme/web)")
 	other := strings.Index(got, "Other notes that apply here")
-	if header < 0 || conv < header || design < header || other < 0 || other < conv || other < design {
+	if header < 0 || conv < header || other < 0 || other < conv {
 		t.Fatalf("profile not listed first:\n%s", got)
+	}
+	if strings.Contains(got, designB) || strings.Contains(got, "Design & colors") {
+		t.Fatalf("obsolete profile note is visible:\n%s", got)
 	}
 	if lines := strings.Count(got, "\n- ["); lines > sessionmemory.IndexMax {
 		t.Fatalf("index has %d lines, cap %d", lines, sessionmemory.IndexMax)

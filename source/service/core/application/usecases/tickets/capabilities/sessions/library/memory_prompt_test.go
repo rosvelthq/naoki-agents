@@ -73,38 +73,38 @@ func TestSystemPromptAddsPreferencesAndProjectMemory(t *testing.T) {
 	if strings.Contains(got, "OTHER ORG MAP") {
 		t.Fatal("another org's map reached the session prompt")
 	}
-	if !strings.Contains(got, memoryprompt.ProfileFirstRule) {
+	if strings.Count(got, memoryprompt.MemoryOnDemandRule) != 1 {
 		t.Fatalf("missing the profile rule in:\n%s", got)
 	}
 }
 
-func TestSystemPromptAsksForTheProfileOnlyWhenMemoryIsWired(t *testing.T) {
+func TestSystemPromptAddsMemoryRuleOnlyWhenMemoryIsAvailable(t *testing.T) {
 	ctx := context.Background()
 	without := Runtime{Links: linksTo(memRepo, "acme/api")}
-	if got := without.SystemPrompt(ctx, memAccount, memOrg, memProject, "ticket"); strings.Contains(got, "repository profile") {
-		t.Fatalf("profile rule without memory:\n%s", got)
+	if got := without.SystemPrompt(ctx, memAccount, memOrg, memProject, "ticket"); strings.Contains(got, memoryprompt.MemoryOnDemandRule) {
+		t.Fatalf("memory rule without memory:\n%s", got)
 	}
 	// Wired but empty, or failing: nothing to check, so no rule either.
 	empty := Runtime{Links: linksTo(memRepo, "acme/api"), SessionMemory: sessionmemory.NewService(memorytest.NewOrgNotes())}
-	if got := empty.SystemPrompt(ctx, memAccount, memOrg, memProject, "ticket"); strings.Contains(got, memoryprompt.ProfileFirstRule) {
-		t.Fatalf("profile rule with empty memory:\n%s", got)
+	if got := empty.SystemPrompt(ctx, memAccount, memOrg, memProject, "ticket"); strings.Contains(got, memoryprompt.MemoryOnDemandRule) {
+		t.Fatalf("memory rule with empty memory:\n%s", got)
 	}
 	failing := memorytest.NewOrgNotes()
 	failing.Err = errors.New("down")
 	empty.SessionMemory = sessionmemory.NewService(failing)
-	if got := empty.SystemPrompt(ctx, memAccount, memOrg, memProject, "ticket"); strings.Contains(got, memoryprompt.ProfileFirstRule) {
-		t.Fatalf("profile rule with failing memory:\n%s", got)
+	if got := empty.SystemPrompt(ctx, memAccount, memOrg, memProject, "ticket"); strings.Contains(got, memoryprompt.MemoryOnDemandRule) {
+		t.Fatalf("memory rule with failing memory:\n%s", got)
 	}
 
 	notes := memorytest.NewOrgNotes()
 	notes.Put(memory.OrgNote{
 		OrganizationID: memOrg, RepositoryID: memRepo, Kind: memory.NoteFact, Status: memory.NoteActive,
-		Origin: memory.OriginAgent, Title: "Design & colors", Body: "tokens in src/theme.css", ContentHash: "p",
-		Tags: []string{"profile:design_colors"},
+		Origin: memory.OriginAgent, Title: "Conventions", Body: "keep Go formatting", ContentHash: "p",
+		Tags: []string{"profile:conventions"},
 	})
 	wired := Runtime{Links: linksTo(memRepo, "acme/api"), SessionMemory: sessionmemory.NewService(notes)}
 	got := wired.SystemPrompt(ctx, memAccount, memOrg, memProject, "ticket")
-	if strings.Count(got, memoryprompt.ProfileFirstRule) != 1 || !strings.Contains(got, "] Design & colors (acme/api)") {
+	if strings.Count(got, memoryprompt.MemoryOnDemandRule) != 1 || !strings.Contains(got, "] Conventions (acme/api)") {
 		t.Fatalf("wired memory prompt:\n%s", got)
 	}
 }

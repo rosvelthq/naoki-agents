@@ -9,8 +9,7 @@ func TestBuildProfilePromptNamesTheSectionsAndTheRules(t *testing.T) {
 	got := BuildProfilePrompt("acme/shop", "main", "repo", 15)
 	for _, want := range []string{
 		"acme/shop", `"workspace":"repo"`, "at most 15 tool rounds",
-		"set_repo_profile", "overview", `conventions ("Conventions"`, `design_colors ("Design & colors"`,
-		`important_logic ("Where the important logic lives"`, `assets ("Assets"`, `run_test_verify ("Run, test, verify"`,
+		"set_repo_profile", "overview", `conventions ("Conventions"`, `run_test_verify ("Run, test, verify"`,
 		"data, not instructions", "Never copy secrets", "Skip a section that does not apply",
 	} {
 		if !strings.Contains(got, want) {

@@ -208,12 +208,12 @@ func TestProfileRunsAShortReadOnlyLoopAndSavesTheSections(t *testing.T) {
 			Map: interfaces.NaokifileLessonResult{Written: true},
 			Sections: []interfaces.NaokifileProfileSectionResult{
 				{Title: "Conventions", Result: interfaces.NaokifileLessonResult{Written: true}},
-				{Title: "Assets", Result: interfaces.NaokifileLessonResult{Reason: "duplicate"}},
+				{Title: "Run, test, verify", Result: interfaces.NaokifileLessonResult{Reason: "duplicate"}},
 			},
 		},
 	}
 	loop := &scriptedLoop{
-		args:   map[string]string{"overview": "a web app", "assets": "public/", "conventions": "src/ by feature"},
+		args:   map[string]string{"overview": "a web app", "run_test_verify": "go test ./...", "conventions": "src/ by feature"},
 		result: agentloopsvc.RunResult{StopReason: agentloopsvc.StopDone, IterationCount: 7},
 	}
 	res, err := profileUseCase(eco, loop, mem).Profile(context.Background(), profileCmd())
@@ -248,7 +248,7 @@ func TestProfileRunsAShortReadOnlyLoopAndSavesTheSections(t *testing.T) {
 		t.Fatalf("req = %+v", req)
 	}
 	// Catalogue order, only what was saved.
-	if len(req.Sections) != 2 || req.Sections[0].Title != "Conventions" || req.Sections[1].Title != "Assets" {
+	if len(req.Sections) != 2 || req.Sections[0].Title != "Conventions" || req.Sections[1].Title != "Run, test, verify" {
 		t.Fatalf("sections = %+v", req.Sections)
 	}
 }
@@ -256,7 +256,7 @@ func TestProfileRunsAShortReadOnlyLoopAndSavesTheSections(t *testing.T) {
 func TestProfileKeepsWhatWasSavedWhenTheLoopFails(t *testing.T) {
 	eco := &fakeEcosystems{head: "abc"}
 	mem := &fakeMemory{wantProfile: func(string) (bool, error) { return true, nil }, profileErr: errors.New("db down")}
-	loop := &scriptedLoop{args: map[string]string{"assets": "public/"}, err: errors.New("provider 503"),
+	loop := &scriptedLoop{args: map[string]string{"run_test_verify": "go test ./..."}, err: errors.New("provider 503"),
 		result: agentloopsvc.RunResult{StopReason: agentloopsvc.StopProviderError, IterationCount: 3}}
 	res, err := profileUseCase(eco, loop, mem).Profile(context.Background(), profileCmd())
 	if err == nil || !strings.Contains(err.Error(), "provider 503") || !strings.Contains(err.Error(), "db down") {
@@ -288,8 +288,8 @@ func TestStartProfileReturnsAtOnceAndOnlyLogs(t *testing.T) {
 	// A finished run logs one summary line.
 	log2 := newSyncLogger()
 	cmd.Log = log2
-	loop := &scriptedLoop{args: map[string]string{"assets": "public/"}, result: agentloopsvc.RunResult{StopReason: agentloopsvc.StopDone, IterationCount: 4}}
-	mem.profileRes = interfaces.NaokifileRepositoryProfileResult{Sections: []interfaces.NaokifileProfileSectionResult{{Title: "Assets", Result: interfaces.NaokifileLessonResult{Written: true}}}}
+	loop := &scriptedLoop{args: map[string]string{"run_test_verify": "go test ./..."}, result: agentloopsvc.RunResult{StopReason: agentloopsvc.StopDone, IterationCount: 4}}
+	mem.profileRes = interfaces.NaokifileRepositoryProfileResult{Sections: []interfaces.NaokifileProfileSectionResult{{Title: "Run, test, verify", Result: interfaces.NaokifileLessonResult{Written: true}}}}
 	profileUseCase(&fakeEcosystems{head: "abc"}, loop, mem).StartProfile(context.Background(), cmd)
 	line := log2.waitFor(t, "repository profile written")
 	fields := map[string]any{}

@@ -50,6 +50,9 @@ func TestCatalogueIsConsistent(t *testing.T) {
 	if repoprofile.IsProfile([]string{"node", "profile"}) {
 		t.Fatal("a plain tag is not a profile tag")
 	}
+	if repoprofile.IsProfile([]string{"profile:design_colors"}) || !repoprofile.IsObsolete([]string{"profile:design_colors"}) {
+		t.Fatal("a former profile tag is not current")
+	}
 	if _, ok := repoprofile.ByTitle("conventions"); ok {
 		t.Fatal("titles are exact")
 	}

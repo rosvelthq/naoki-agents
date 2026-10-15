@@ -16,7 +16,7 @@ func TestSetRepoProfileSchemaNamesEverySection(t *testing.T) {
 		t.Fatalf("name %q", s.Name)
 	}
 	raw := string(s.Schema)
-	for _, key := range []string{"overview", "conventions", "design_colors", "important_logic", "assets", "run_test_verify"} {
+	for _, key := range []string{"overview", "conventions", "run_test_verify"} {
 		if !strings.Contains(raw, `"`+key+`"`) {
 			t.Fatalf("schema misses %q: %s", key, raw)
 		}
@@ -32,14 +32,14 @@ func TestSetRepoProfileBuffersSectionsAcrossCalls(t *testing.T) {
 	}
 
 	out, _ := tool.Execute(ctx, call(t, map[string]string{"conventions": "first", "overview": "map"}))
-	if !strings.Contains(out.Content, "saved: conventions, overview") || !strings.Contains(out.Content, "design_colors") {
+	if !strings.Contains(out.Content, "saved: conventions, overview") || !strings.Contains(out.Content, "run_test_verify") {
 		t.Fatalf("out = %q", out.Content)
 	}
-	out, _ = tool.Execute(ctx, call(t, map[string]string{"conventions": "second", "assets": "public/ holds images"}))
-	if out.Abort || !strings.Contains(out.Content, "saved: assets, conventions") {
+	out, _ = tool.Execute(ctx, call(t, map[string]string{"conventions": "second", "run_test_verify": "go test ./..."}))
+	if out.Abort || !strings.Contains(out.Content, "saved: conventions, run_test_verify") {
 		t.Fatalf("out = %q", out.Content)
 	}
-	if buf.Overview != "map" || buf.Sections["Conventions"] != "second" || buf.Sections["Assets"] != "public/ holds images" || len(buf.Sections) != 2 {
+	if buf.Overview != "map" || buf.Sections["Conventions"] != "second" || buf.Sections["Run, test, verify"] != "go test ./..." || len(buf.Sections) != 2 {
 		t.Fatalf("buffer = %+v", buf)
 	}
 	// An empty value neither saves nor erases.
@@ -60,7 +60,8 @@ func TestSetRepoProfileValidates(t *testing.T) {
 		"bad json":     {nil, "invalid arguments"},
 		"nothing":      {map[string]string{}, "nothing to save"},
 		"unknown":      {map[string]string{"secrets": "x"}, "secrets is not a profile section"},
-		"too long":     {map[string]string{"assets": strings.Repeat("é", repoprofile.SectionMax+1)}, "assets must be at most 1500"},
+		"removed":      {map[string]string{"assets": "public/"}, "assets is not a profile section"},
+		"too long":     {map[string]string{"conventions": strings.Repeat("é", repoprofile.SectionMax+1)}, "conventions must be at most 1500"},
 		"long map":     {map[string]string{"overview": strings.Repeat("x", repoprofile.OverviewMax+1)}, "overview must be at most 2000"},
 		"looks secret": {map[string]string{"run_test_verify": "git clone with ghp_" + strings.Repeat("a1", 15)}, "secret"},
 	} {
@@ -78,8 +79,8 @@ func TestSetRepoProfileValidates(t *testing.T) {
 	}
 
 	// A valid section is kept even when another in the same call is refused.
-	out, _ := tool.Execute(ctx, call(t, map[string]string{"assets": "ok", "design_colors": strings.Repeat("x", 2000)}))
-	if !strings.Contains(out.Content, "saved: assets") || !strings.Contains(out.Content, "not saved: design_colors") || buf.Sections["Assets"] != "ok" {
+	out, _ := tool.Execute(ctx, call(t, map[string]string{"run_test_verify": "go test ./...", "secrets": "x"}))
+	if !strings.Contains(out.Content, "saved: run_test_verify") || !strings.Contains(out.Content, "not saved: secrets") || buf.Sections["Run, test, verify"] != "go test ./..." {
 		t.Fatalf("partial: %q %+v", out.Content, buf)
 	}
 }

@@ -1658,7 +1658,7 @@ func registerSessionUseCases(app *App, deps RegisterDeps) {
 		if err != nil {
 			return nil, err
 		}
-		return sendsessionmessage.NewUseCase(
+		uc := sendsessionmessage.NewUseCase(
 			di.MustGet[output.TicketRepository](r),
 			conversationHistory{deps.Conversations},
 			di.MustGet[output.TicketMemberRepository](r),
@@ -1679,7 +1679,11 @@ func registerSessionUseCases(app *App, deps RegisterDeps) {
 				PublicBaseURL:     deps.EnvironmentPublicBaseURL,
 			},
 		).WithAttachments(di.MustGet[interfaces.MessageAttachmentsService](r)).WithEntitlements(di.MustGet[interfaces.EntitlementsService](r)).WithMonthlyLLMLimits(di.MustGet[interfaces.MonthlyLLMLimitService](r)).WithBroadcast(deps.Broadcast).
-			WithMemory(di.MustGet[interfaces.UserMemoryService](r), di.MustGet[interfaces.SessionMemoryService](r), deps.Logger).WithModelPolicy(di.MustGet[interfaces.ModelPolicyService](r)), nil
+			WithMemory(di.MustGet[interfaces.UserMemoryService](r), di.MustGet[interfaces.SessionMemoryService](r), deps.Logger).WithModelPolicy(di.MustGet[interfaces.ModelPolicyService](r))
+		if deps.Ecosystem != nil {
+			uc.WithReferenceHints(deps.Ecosystem)
+		}
+		return uc, nil
 	})
 	AddScoped(app, func(r di.Resolver) (*answersessionmessage.UseCase, error) {
 		var envs output.EnvironmentRepository
@@ -1690,7 +1694,7 @@ func registerSessionUseCases(app *App, deps RegisterDeps) {
 		if err != nil {
 			return nil, err
 		}
-		return answersessionmessage.NewUseCase(
+		uc := answersessionmessage.NewUseCase(
 			di.MustGet[output.TicketRepository](r),
 			conversationHistory{deps.Conversations},
 			di.MustGet[output.TicketMemberRepository](r),
@@ -1711,7 +1715,11 @@ func registerSessionUseCases(app *App, deps RegisterDeps) {
 				PublicBaseURL:     deps.EnvironmentPublicBaseURL,
 			},
 		).WithAttachments(di.MustGet[interfaces.MessageAttachmentsService](r)).WithBroadcast(deps.Broadcast).
-			WithMemory(di.MustGet[interfaces.UserMemoryService](r), di.MustGet[interfaces.SessionMemoryService](r), deps.Logger).WithModelPolicy(di.MustGet[interfaces.ModelPolicyService](r)), nil
+			WithMemory(di.MustGet[interfaces.UserMemoryService](r), di.MustGet[interfaces.SessionMemoryService](r), deps.Logger).WithModelPolicy(di.MustGet[interfaces.ModelPolicyService](r))
+		if deps.Ecosystem != nil {
+			uc.WithReferenceHints(deps.Ecosystem)
+		}
+		return uc, nil
 	})
 	AddScoped(app, func(r di.Resolver) (*interruptsession.UseCase, error) {
 		return interruptsession.NewUseCase(

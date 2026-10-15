@@ -2,6 +2,7 @@ package answer
 
 import (
 	"context"
+	agentlooptools "naokiagents/service/core/application/library/tools"
 	"time"
 
 	"naokiagents/service/core/application/interfaces"
@@ -107,6 +108,13 @@ func NewUseCase(
 var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
 
 // WithModelPolicy applies the organization's model catalog copy (L5).
+// WithReferenceHints lets the session resolve a preview selection to source
+// locations before the turn, in workspaces that are already running.
+func (u *UseCase) WithReferenceHints(provider agentlooptools.Provisioner) *UseCase {
+	u.runtime.ReferenceProvider = provider
+	return u
+}
+
 func (u *UseCase) WithModelPolicy(models interfaces.ModelPolicyService) *UseCase {
 	u.models = models
 	return u

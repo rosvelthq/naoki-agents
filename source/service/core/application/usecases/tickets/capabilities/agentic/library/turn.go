@@ -109,43 +109,15 @@ func (r Runtime) PrepareTurn(ctx context.Context, tk *ticket.Ticket, agent *orga
 }
 
 func (r Runtime) applyReferenceHints(ctx context.Context, system string, history []output.LLMMessage, ticketID string) string {
-	latest := ""
-	for i := len(history) - 1; i >= 0; i-- {
-		if history[i].Role == output.LLMRoleUser {
-			latest = history[i].Content
-			break
+	return referencehints.ForTurn(ctx, func() referencehints.Host {
+		if r.referenceHost != nil {
+			return r.referenceHost(ticketID)
 		}
-	}
-	refs := referencehints.Parse(latest)
-	if len(refs) == 0 {
-		return system
-	}
-	var host referencehints.Host
-	if r.referenceHost != nil {
-		host = r.referenceHost(ticketID)
-	} else {
 		if r.Environments == nil || r.Provider == nil {
-			return system
+			return nil
 		}
-		host = agentlooptools.NewHost(r.Provider, sessionworkspace.NewGroup(ticketID, r.Environments))
-	}
-	resolved, stats, err := (referencehints.Resolver{}).Resolve(ctx, host, refs)
-	if r.Logger != nil {
-		r.Logger.Log(domainlog.NewInfo("reference hints resolved", domainlog.Fields(
-			"refs", stats.Refs,
-			"candidates", stats.Candidates,
-			"ms", stats.Duration.Milliseconds(),
-			"timed_out", stats.TimedOut,
-		)))
-	}
-	if err != nil {
-		return system
-	}
-	section := referencehints.Prompt(resolved)
-	if section == "" {
-		return system
-	}
-	return system + "\n\n" + section
+		return agentlooptools.NewHost(r.Provider, sessionworkspace.NewGroup(ticketID, r.Environments))
+	}, r.Logger, system, history)
 }
 
 func (r Runtime) RunTurn(ctx context.Context, in RunTurnInput) {

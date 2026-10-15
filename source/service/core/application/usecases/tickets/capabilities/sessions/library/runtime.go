@@ -14,8 +14,11 @@ import (
 	envshared "naokiagents/service/core/application/library/environments"
 	memoryprompt "naokiagents/service/core/application/library/memory/prompt"
 	"naokiagents/service/core/application/library/messageid"
+	"naokiagents/service/core/application/library/referencehints"
+	"naokiagents/service/core/application/library/sessionworkspace"
 	"naokiagents/service/core/application/library/threadprompt"
 	"naokiagents/service/core/application/library/threadturn"
+	agentlooptools "naokiagents/service/core/application/library/tools"
 	domainenvironment "naokiagents/service/core/domain/environment"
 	domainlog "naokiagents/service/core/domain/log"
 	"naokiagents/service/core/domain/ticket"
@@ -26,13 +29,15 @@ import (
 // Runtime holds explicit port deps shared by session send and answer.
 // Constructed by each leaf UseCase; not DI-registered.
 type Runtime struct {
-	Tickets           output.TicketRepository
-	Conversations     ConversationHistory
-	TicketMembers     output.TicketMemberRepository
-	SessionState      output.SessionStateRepository
-	Trackers          output.TicketTrackerRepository
-	Links             output.VCSRepositoryLinkRepository
-	Environments      output.EnvironmentRepository
+	Tickets       output.TicketRepository
+	Conversations ConversationHistory
+	TicketMembers output.TicketMemberRepository
+	SessionState  output.SessionStateRepository
+	Trackers      output.TicketTrackerRepository
+	Links         output.VCSRepositoryLinkRepository
+	Environments  output.EnvironmentRepository
+	// ReferenceProvider runs the selected-element search in already-running workspaces.
+	ReferenceProvider agentlooptools.Provisioner
 	SessionAgent      interfaces.SessionAgentService
 	Attachments       interfaces.MessageAttachmentsService
 	LLM               output.LLMClient
@@ -191,6 +196,13 @@ func (r Runtime) PrepareHistory(ctx context.Context, accountID, model string, tk
 	// Where the session stands survives what the window lost: compaction,
 	// truncation, an undo.
 	systemPrompt += r.SessionStateBlock(ctx, tk.OrganizationID, *state.ChatThreadID)
+	// A preview selection (⟦ctx⟧ in the latest message) arrives with where it lives in the code.
+	systemPrompt = referencehints.ForTurn(ctx, func() referencehints.Host {
+		if r.Environments == nil || r.ReferenceProvider == nil {
+			return nil
+		}
+		return agentlooptools.NewHost(r.ReferenceProvider, sessionworkspace.NewGroup(tk.ID, r.Environments))
+	}, r.Logger, systemPrompt, historyRows)
 	historyRows = append([]output.LLMMessage{{Role: output.LLMRoleSystem, Content: systemPrompt}}, historyRows...)
 
 	return PreparedRun{

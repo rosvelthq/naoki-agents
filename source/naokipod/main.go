@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
+	"fmt"
 	"log"
 	"net/http"
+	"os"
 	"os/exec"
 	"strings"
 
@@ -50,6 +52,16 @@ func handleExec(w http.ResponseWriter, r *http.Request) {
 	workdir := strings.TrimSpace(req.WorkDir)
 	if workdir == "" {
 		workdir = "/"
+	}
+	// A non-existent cmd.Dir makes exec fail with "fork/exec <argv0>: no such file
+	// or directory" — the child's chdir fails and the error names argv0, not the
+	// missing directory. Surface the real cause so callers don't chase a phantom
+	// missing /bin/sh. Callers that want the dir created (image WORKDIR) create it first.
+	if workdir != "/" {
+		if fi, statErr := os.Stat(workdir); statErr != nil || !fi.IsDir() {
+			http.Error(w, fmt.Sprintf("workdir %q does not exist in the image", workdir), http.StatusBadRequest)
+			return
+		}
 	}
 	cmd := exec.CommandContext(r.Context(), req.Argv[0], req.Argv[1:]...)
 	configureExecCancel(cmd)

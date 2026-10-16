@@ -445,6 +445,29 @@ func (s *server) verifyImageBuildStep(ctx context.Context, pend *pendingImageBui
 	if v == nil {
 		return errors.New("verify vm missing after boot")
 	}
+	// IMAGE.WORKDIR (e.g. /workspace/repo) is created at BUILD time on the job
+	// bridge mount, not on the rootfs, so the verify VM — a clone of the rootfs —
+	// does not have it. Without this, chdir into it fails and surfaces as the
+	// misleading "fork/exec /bin/sh: no such file or directory". Docker's `-w`
+	// creates the workdir; mirror that, like the BUILD path already does.
+	if workdir != "" && workdir != "/" {
+		mkdirCtx, mkdirCancel := context.WithTimeout(ctx, 2*time.Minute)
+		mk, err := podExec(mkdirCtx, v.podIP, ecosystem.WirePodExecRequest{
+			Argv:           []string{"/bin/sh", "-c", "mkdir -p -- " + shellQuote(workdir)},
+			TimeoutSeconds: 60,
+		})
+		mkdirCancel()
+		if err != nil {
+			return fmt.Errorf("workdir mkdir: %w", err)
+		}
+		if mk.ExitCode != 0 {
+			msg := strings.TrimSpace(mk.Stderr)
+			if msg == "" {
+				msg = strings.TrimSpace(mk.Stdout)
+			}
+			return fmt.Errorf("workdir mkdir exit %d: %s", mk.ExitCode, msg)
+		}
+	}
 	result, err := podExec(ctx, v.podIP, ecosystem.WirePodExecRequest{
 		Argv:           []string{"/bin/sh", "-c", step},
 		WorkDir:        workdir,

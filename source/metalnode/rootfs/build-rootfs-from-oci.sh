@@ -43,10 +43,25 @@ MOUNT_HELPER_HASH=""
 if [[ -n "$MOUNT_EXT4_BIN" && -f "$MOUNT_EXT4_BIN" ]]; then
   MOUNT_HELPER_HASH="$(sha256sum "$MOUNT_EXT4_BIN" | awk '{print $1}')"
 fi
-command -v docker >/dev/null 2>&1 || command -v nerdctl >/dev/null 2>&1 || { echo "docker or nerdctl required" >&2; exit 1; }
+OCI_BACKEND="${NAOKI_OCI_BACKEND:-docker}"
+case "$OCI_BACKEND" in
+  nknode)
+    [[ -n "${NAOKI_NKNODE_BIN:-}" && -x "$NAOKI_NKNODE_BIN" ]] || { echo "NAOKI_NKNODE_BIN executable required" >&2; exit 1; }
+    ;;
+  docker)
+    command -v docker >/dev/null 2>&1 || command -v nerdctl >/dev/null 2>&1 || { echo "docker or nerdctl required" >&2; exit 1; }
+    ;;
+  *)
+    echo "unknown NAOKI_OCI_BACKEND: $OCI_BACKEND" >&2
+    exit 1
+    ;;
+esac
 command -v mkfs.ext4 >/dev/null 2>&1 || { echo "mkfs.ext4 required (e2fsprogs)" >&2; exit 1; }
 
 pull() {
+  if [[ "$OCI_BACKEND" == "nknode" ]]; then
+    return 0
+  fi
   # Prefer local cache only when the registry content digest is really present.
   # docker inspect can resolve host/repo@sha256:<Image.Id> against a local config
   # id — that is NOT a pullable registry manifest digest. Never treat that as a hit.
@@ -66,6 +81,10 @@ pull() {
 }
 
 image_id() {
+  if [[ "$OCI_BACKEND" == "nknode" ]]; then
+    "$NAOKI_NKNODE_BIN" oci config-digest "$1"
+    return
+  fi
   if command -v docker >/dev/null 2>&1; then
     if docker info >/dev/null 2>&1; then
       docker image inspect --format '{{.Id}}' "$1"
@@ -81,6 +100,9 @@ image_id() {
 # - tag/name refs: any successful inspect
 # - @sha256: refs: RepoDigests must list that exact digest (not merely Image.Id)
 registry_digest_present_locally() {
+  if [[ "$OCI_BACKEND" == "nknode" ]]; then
+    return 1
+  fi
   local ref="$1"
   local digest=""
   case "$ref" in
@@ -108,6 +130,10 @@ registry_digest_present_locally() {
 
 # Prints Entrypoint, ---, Cmd, ---, WorkingDir, ---, then Env lines (KEY=VAL).
 image_start_config() {
+  if [[ "$OCI_BACKEND" == "nknode" ]]; then
+    "$NAOKI_NKNODE_BIN" oci start-config "$1"
+    return
+  fi
   local fmt='{{range .Config.Entrypoint}}{{println .}}{{end}}---
 {{range .Config.Cmd}}{{println .}}{{end}}---
 {{println .Config.WorkingDir}}---
@@ -124,6 +150,10 @@ image_start_config() {
 }
 
 create_container() {
+  if [[ "$OCI_BACKEND" == "nknode" ]]; then
+    printf '%s\n' "$1"
+    return
+  fi
   if command -v docker >/dev/null 2>&1; then
     if docker info >/dev/null 2>&1; then
       docker create --entrypoint /bin/true "$1"
@@ -136,6 +166,10 @@ create_container() {
 }
 
 export_container() {
+  if [[ "$OCI_BACKEND" == "nknode" ]]; then
+    "$NAOKI_NKNODE_BIN" oci export "$1"
+    return
+  fi
   if command -v docker >/dev/null 2>&1; then
     if docker info >/dev/null 2>&1; then
       docker export "$1"
@@ -148,6 +182,9 @@ export_container() {
 }
 
 remove_container() {
+  if [[ "$OCI_BACKEND" == "nknode" ]]; then
+    return 0
+  fi
   if command -v docker >/dev/null 2>&1; then
     if docker info >/dev/null 2>&1; then
       docker rm -f "$1"
@@ -221,7 +258,10 @@ apply_pod_runtime_contract() {
   local root="$1"
   local oci_config="$2"
 
-  mkdir -p "$root/tmp" "$root/var/tmp" "$root/run" "$root/dev/shm" \
+  # proc/sys/dev are init's mount points. docker export always carried them;
+  # an image flattened straight from its layers often does not.
+  mkdir -p "$root/proc" "$root/sys" "$root/dev" \
+    "$root/tmp" "$root/var/tmp" "$root/run" "$root/dev/shm" \
     "$root/usr/local/bin" "$root/usr/local/lib/naoki" "$root/sbin"
 
   chmod 1777 "$root/tmp" "$root/var/tmp"

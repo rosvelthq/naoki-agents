@@ -70,12 +70,16 @@ func buildTemplateRootfs(ctx context.Context, scripts, image, template, nkpodBin
 	if err := os.MkdirAll(filepath.Dir(template), 0o755); err != nil {
 		return err
 	}
+	nknodeBin, err := os.Executable()
+	if err != nil {
+		return fmt.Errorf("find nknode binary: %w", err)
+	}
 	mountBin := filepath.Join(filepath.Dir(nkpodBin), "naoki-mount-ext4")
 	args := []string{image, template, nkpodBin}
 	if _, err := os.Stat(mountBin); err == nil {
 		args = append(args, mountBin)
 	}
-	if err := runScript(ctx, filepath.Join(scripts, "build-rootfs-from-oci.sh"), args...); err != nil {
+	if err := runScriptWithEnv(ctx, filepath.Join(scripts, "build-rootfs-from-oci.sh"), []string{"NAOKI_NKNODE_BIN=" + nknodeBin}, args...); err != nil {
 		return fmt.Errorf("rootfs template: %w", err)
 	}
 	return nil

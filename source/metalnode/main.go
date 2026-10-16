@@ -1092,8 +1092,12 @@ func goArch() string {
 }
 
 func runScript(ctx context.Context, script string, args ...string) error {
+	return runScriptWithEnv(ctx, script, nil, args...)
+}
+
+func runScriptWithEnv(ctx context.Context, script string, extraEnv []string, args ...string) error {
 	cmd := exec.CommandContext(ctx, "bash", append([]string{script}, args...)...)
-	cmd.Env = os.Environ()
+	cmd.Env = append(os.Environ(), extraEnv...)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		// Keep the tail: tar/docker failures can dump multi-MB logs. Embedding

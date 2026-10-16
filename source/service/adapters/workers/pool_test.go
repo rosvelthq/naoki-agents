@@ -281,9 +281,11 @@ func TestPool_ToolErrorCompletesFailed(t *testing.T) {
 	}
 }
 
-func TestPool_CancelledJobFailsForRetry(t *testing.T) {
-	q := &fakeQueue{jobs: []job.Job{{ID: "j-cancel", Kind: job.KindEvaluation}}}
-	h := &stubHandler{kind: job.KindEvaluation, err: context.Canceled}
+// A deploy cancels the worker mid-run. The job goes back without spending an
+// attempt: ENVIRONMENT_BOOT has one, and a Fail here finished it for good.
+func TestPool_ShutdownRequeuesWithoutSpendingAttempt(t *testing.T) {
+	q := &fakeQueue{jobs: []job.Job{{ID: "j-cancel", Kind: job.KindEnvironmentBoot}}}
+	h := &stubHandler{kind: job.KindEnvironmentBoot, err: context.Canceled}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	h.onCall = func(job.Job) { cancel() }
@@ -293,11 +295,49 @@ func TestPool_CancelledJobFailsForRetry(t *testing.T) {
 	p.sleep = func(context.Context, time.Duration) {}
 	p.Run(ctx)
 
+	if len(q.snoozes) != 1 || q.snoozes[0].ID != "j-cancel" {
+		t.Errorf("snoozes = %+v, want [{j-cancel}]", q.snoozes)
+	}
+	if len(q.fails) != 0 || len(q.completes) != 0 {
+		t.Errorf("shutdown must Snooze, not Fail or Complete; fails = %v completes = %v", q.fails, q.completes)
+	}
+}
+
+// A handler that reports context.Canceled while the worker is still running
+// was not interrupted by a shutdown: it keeps spending attempts.
+func TestPool_CancelledJobWithoutShutdownFailsForRetry(t *testing.T) {
+	q := &fakeQueue{jobs: []job.Job{{ID: "j-cancel", Kind: job.KindEvaluation}}}
+	h := &stubHandler{kind: job.KindEvaluation, err: context.Canceled}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan struct{})
+	h.onCall = func(job.Job) { close(done) }
+
+	p := NewPool(q, PoolConfig{IdleBackoff: time.Millisecond}, nil, nil)
+	p.Register(h, 1)
+	p.sleep = func(context.Context, time.Duration) {}
+	go p.Run(ctx)
+	<-done
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		q.mu.Lock()
+		n := len(q.fails) + len(q.snoozes)
+		q.mu.Unlock()
+		if n > 0 || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	cancel()
+
+	q.mu.Lock()
+	defer q.mu.Unlock()
 	if len(q.fails) != 1 || q.fails[0].ID != "j-cancel" {
 		t.Errorf("fails = %+v, want [{j-cancel}]", q.fails)
 	}
-	if len(q.completes) != 0 {
-		t.Errorf("shutdown cancel must Fail (requeue), not Complete; completes = %v", q.completes)
+	if len(q.snoozes) != 0 {
+		t.Errorf("no shutdown, so no Snooze; snoozes = %v", q.snoozes)
 	}
 }
 

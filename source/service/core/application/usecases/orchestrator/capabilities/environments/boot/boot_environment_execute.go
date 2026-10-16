@@ -43,6 +43,9 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 			return Response{}, fmt.Errorf("list endpoints: %w", err)
 		}
 		if len(existing) > 0 {
+			if appSetupInterrupted(row) {
+				return u.resumeApp(ctx, row)
+			}
 			return Response{EnvironmentID: row.ID, Status: string(row.Status)}, nil
 		}
 	}
@@ -73,6 +76,13 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	}
 
 	_, bootErr := u.bootEnvironment(ctx, row, workspaces, execlib.BranchName(row.TicketID), runMode, target)
+	if bootErr != nil && ctx.Err() != nil {
+		// The worker is shutting down (a deploy), not the boot failing: record
+		// nothing as an error and let the job come back. Clearing the phase is
+		// what marks the app as interrupted for the next attempt.
+		envshared.ClearBootPhase(ctx, u.environments, row.ID)
+		return Response{}, fmt.Errorf("boot interrupted: %w", ctx.Err())
+	}
 	if bootErr != nil {
 		var appErr *applicationBootError
 		if errors.As(bootErr, &appErr) {
@@ -88,6 +98,39 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	envshared.ClearBootPhase(ctx, u.environments, row.ID)
 
 	row.Status = domainenvironment.StatusRunning
+	row.AppStatus = domainenvironment.AppStatusReady
+	row.AppError = ""
+	row.LastError = ""
+	if err := u.environments.Update(ctx, *row); err != nil {
+		return Response{}, fmt.Errorf("mark running: %w", err)
+	}
+	envshared.PublishEnvironmentAppChanged(ctx, u.broadcast, row.TicketID, row.ID, string(row.Status), row.AppStatus, "")
+	return Response{EnvironmentID: row.ID, Status: string(row.Status)}, nil
+}
+
+// appSetupInterrupted is an environment whose units came up but whose app
+// phases stopped without an outcome: the worker running them was shut down.
+// A live boot always has a phase; a finished one is ready or error.
+func appSetupInterrupted(row *domainenvironment.Environment) bool {
+	return row.Status == domainenvironment.StatusRunning &&
+		row.AppStatus == domainenvironment.AppStatusStarting &&
+		row.Phase == ""
+}
+
+// resumeApp finishes an interrupted boot in the units it already has: SETUP may
+// have stopped mid-install and RUN never started, so the app phases run again.
+func (u *UseCase) resumeApp(ctx context.Context, row *domainenvironment.Environment) (Response, error) {
+	if err := u.RetryApp(ctx, row.ID); err != nil {
+		if ctx.Err() != nil {
+			envshared.ClearBootPhase(ctx, u.environments, row.ID)
+			return Response{}, fmt.Errorf("boot interrupted: %w", ctx.Err())
+		}
+		if err := u.markAppError(ctx, row, err.Error()); err != nil {
+			return Response{}, err
+		}
+		return Response{EnvironmentID: row.ID, Status: string(domainenvironment.StatusRunning)}, nil
+	}
+	envshared.ClearBootPhase(ctx, u.environments, row.ID)
 	row.AppStatus = domainenvironment.AppStatusReady
 	row.AppError = ""
 	row.LastError = ""

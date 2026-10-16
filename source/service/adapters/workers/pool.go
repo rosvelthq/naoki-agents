@@ -252,7 +252,17 @@ func (p *Pool) process(ctx context.Context, workerID string, j job.Job, lease jo
 	defer writeCancel()
 
 	// Worker/process cancel (ECS drain, SIGTERM) is not [output.JobQueue.Cancel].
-	// Fail is a no-op if Cancel already FINISHED the row (WHERE status=RUNNING).
+	// The job did nothing wrong, so it goes back without spending an attempt:
+	// single-attempt kinds (ENVIRONMENT_BOOT) were otherwise FINISHED by every
+	// deploy that landed mid-run, leaving their environment half set up. Snooze
+	// is a no-op if Cancel already FINISHED the row (the lease no longer holds).
+	if errors.Is(runErr, context.Canceled) && ctx.Err() != nil {
+		logger.Log(domainlog.NewInfo("job interrupted by worker shutdown; requeueing"))
+		if err := p.queue.Snooze(writeCtx, lease, "interrupted by worker shutdown", time.Now()); err != nil {
+			logTerminalWriteErr(logger, "queue.Snooze returned error", writeCtx, err)
+		}
+		return
+	}
 	if errors.Is(runErr, context.Canceled) {
 		logger.Log(domainlog.NewInfo("job cancelled mid-run; requeueing"))
 		if err := p.queue.Fail(writeCtx, lease, runErr.Error(), time.Now()); err != nil {

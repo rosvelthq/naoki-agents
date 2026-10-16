@@ -4,6 +4,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"flag"
 	"log"
 	"net/http"
@@ -50,7 +51,8 @@ func handleExec(w http.ResponseWriter, r *http.Request) {
 	if workdir == "" {
 		workdir = "/"
 	}
-	cmd := exec.Command(req.Argv[0], req.Argv[1:]...)
+	cmd := exec.CommandContext(r.Context(), req.Argv[0], req.Argv[1:]...)
+	configureExecCancel(cmd)
 	cmd.Dir = workdir
 	// Always set Env so LookPath sees PATH even when Firecracker init left
 	// nkpod with an empty process environment.
@@ -59,7 +61,15 @@ func handleExec(w http.ResponseWriter, r *http.Request) {
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	err := cmd.Run()
+	if r.Context().Err() != nil {
+		return
+	}
 	exitCode := 0
+	// A command that exited 0 but left a background child holding its output
+	// open is done; WaitDelay just stopped waiting for that child.
+	if errors.Is(err, exec.ErrWaitDelay) {
+		err = nil
+	}
 	if err != nil {
 		var exitErr *exec.ExitError
 		if ok := asExitError(err, &exitErr); ok {

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/user"
 	"runtime"
 	"strings"
 
@@ -47,7 +48,29 @@ func insecureOCIRegistry(host string) bool {
 }
 
 func runOCI(args []string) int {
+	ensureDockerConfigHome(currentUserHome)
 	return runOCIWithIO(context.Background(), args, os.Stdout, os.Stderr)
+}
+
+// ensureDockerConfigHome lets the keychain find ~/.docker/config.json when the
+// process has no HOME: nknode runs under systemd, which sets none, and the
+// keychain then reads no config at all and pulls anonymously (ECR answers 401).
+// The Docker CLI falls back to the user database the same way.
+func ensureDockerConfigHome(lookup func() (string, error)) {
+	if os.Getenv("DOCKER_CONFIG") != "" || os.Getenv("HOME") != "" {
+		return
+	}
+	if home, err := lookup(); err == nil && home != "" {
+		_ = os.Setenv("HOME", home)
+	}
+}
+
+func currentUserHome() (string, error) {
+	u, err := user.Current()
+	if err != nil {
+		return "", err
+	}
+	return u.HomeDir, nil
 }
 
 func runOCIWithIO(ctx context.Context, args []string, stdout, stderr io.Writer) int {

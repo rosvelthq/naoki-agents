@@ -7,6 +7,7 @@ import (
 	"io"
 	"math/rand"
 	"net/http/httptest"
+	"os"
 	"reflect"
 	"runtime"
 	"strings"
@@ -143,5 +144,23 @@ func ociTarFiles(t *testing.T, r io.Reader) map[string]string {
 			t.Fatal(err)
 		}
 		files[header.Name] = string(contents)
+	}
+}
+
+func TestEnsureDockerConfigHomeFillsAMissingHome(t *testing.T) {
+	t.Setenv("DOCKER_CONFIG", "")
+	t.Setenv("HOME", "")
+	ensureDockerConfigHome(func() (string, error) { return "/root", nil })
+	if got := os.Getenv("HOME"); got != "/root" {
+		t.Fatalf("HOME = %q, want /root", got)
+	}
+}
+
+func TestEnsureDockerConfigHomeKeepsWhatIsSet(t *testing.T) {
+	t.Setenv("DOCKER_CONFIG", "")
+	t.Setenv("HOME", "/home/me")
+	ensureDockerConfigHome(func() (string, error) { return "/root", nil })
+	if got := os.Getenv("HOME"); got != "/home/me" {
+		t.Fatalf("HOME = %q, want it untouched", got)
 	}
 }

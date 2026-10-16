@@ -50,11 +50,13 @@ type PoolConfig struct {
 	ActivityHeartbeatInterval time.Duration
 
 	// ExecutionTotalCount is the instance-wide RUNNING cap passed to
-	// [output.JobQueue.ClaimCapped]. Zero disables capped claim.
+	// [output.JobQueue.ClaimCapped]. Capped claim is used only when both this and
+	// ExecutionPerOrganizationCount are > 0; otherwise execution falls back to
+	// uncapped Claim.
 	ExecutionTotalCount int
 
 	// ExecutionPerOrganizationCount is the per-org RUNNING cap for execution
-	// workers. Zero disables capped claim.
+	// workers. See ExecutionTotalCount: both must be > 0 to enable capped claim.
 	ExecutionPerOrganizationCount int
 }
 

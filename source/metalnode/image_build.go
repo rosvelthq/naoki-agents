@@ -95,10 +95,7 @@ func (s *server) handleImageBuild(w http.ResponseWriter, r *http.Request) {
 	buildTimeout := 30 * time.Minute
 	if req.StepTimeoutMinutes > 0 {
 		// Allow long steps (supabase start) without the handler cutting the request first.
-		n := len(req.Steps) + 2 // ensureGit + buffer
-		if n < 1 {
-			n = 1
-		}
+		n := len(req.Steps) + 2 // ensureGit + buffer (always >= 2)
 		need := time.Duration(req.StepTimeoutMinutes*n)*time.Minute + 15*time.Minute
 		if need > buildTimeout {
 			buildTimeout = need

@@ -353,13 +353,16 @@ func (u *UseCase) bootEnvironment(ctx context.Context, row *domainenvironment.En
 	provisioned, err := u.ecosystems.Provision(ctx, spec)
 	if err != nil {
 		// A ref can come back on a failure nobody could observe, and then it is the
-		// only handle to what may still be running.
+		// only handle to what may still be running. Tear it down even when ctx is
+		// already cancelled (shutdown) — otherwise the microVMs leak until their TTL.
 		if provisioned.Ref != "" {
-			_ = u.ecosystems.Destroy(ctx, provisioned.Ref)
+			_ = u.ecosystems.Destroy(context.WithoutCancel(ctx), provisioned.Ref)
 		}
 		return nil, err
 	}
-	destroy := func() { _ = u.ecosystems.Destroy(ctx, provisioned.Ref) }
+	// Teardown must survive a cancelled ctx: these error paths fire during drain too,
+	// and the matching endpoint cleanup below already uses context.WithoutCancel.
+	destroy := func() { _ = u.ecosystems.Destroy(context.WithoutCancel(ctx), provisioned.Ref) }
 	bootedUnits := make([]ecosystem.ProvisionedUnit, len(plans))
 	var entry ecosystem.ProvisionedUnit
 	entryFound := false

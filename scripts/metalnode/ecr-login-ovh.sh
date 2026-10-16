@@ -33,12 +33,35 @@ docker_login() {
     AWS_ACCESS_KEY_ID="$access_key" AWS_SECRET_ACCESS_KEY="$secret_key" \
       aws ecr get-login-password --region "$AWS_DEFAULT_REGION"
   )"
-  if docker info >/dev/null 2>&1; then
+  if ! command -v docker >/dev/null 2>&1; then
+    write_registry_auth "$registry" "$password"
+  elif docker info >/dev/null 2>&1; then
     echo "$password" | docker login --username AWS --password-stdin "$registry"
   else
     echo "$password" | sudo docker login --username AWS --password-stdin "$registry"
   fi
   echo "ecr login ok: $registry"
+}
+
+# write_registry_auth stores the login the way `docker login` does without a
+# credential store: base64("AWS:<token>") under .auths in config.json. nknode
+# reads that file for its pulls, so the node needs no Docker for ECR auth.
+# systemd sets no HOME, so the directory falls back to the user database.
+write_registry_auth() {
+  local registry="$1" password="$2" dir home cfg tmp auth
+  home="${HOME:-$(getent passwd "$(id -un)" | cut -d: -f6)}"
+  dir="${DOCKER_CONFIG:-$home/.docker}"
+  cfg="$dir/config.json"
+  command -v jq >/dev/null 2>&1 || { echo "jq required to write $cfg" >&2; return 1; }
+  mkdir -p "$dir" && chmod 700 "$dir"
+  auth="$(printf 'AWS:%s' "$password" | base64 | tr -d '\n')"
+  tmp="$(mktemp "$dir/.config.json.XXXXXX")"
+  if [[ -s "$cfg" ]]; then
+    jq --arg r "$registry" --arg a "$auth" '.auths = (.auths // {}) | .auths[$r] = {auth: $a}' "$cfg" >"$tmp"
+  else
+    jq -n --arg r "$registry" --arg a "$auth" '{auths: {($r): {auth: $a}}}' >"$tmp"
+  fi
+  chmod 600 "$tmp" && mv -f "$tmp" "$cfg"
 }
 
 # Legacy single-registry path (stage default historically).

@@ -115,10 +115,18 @@ sudo sh -c "awk '/^[A-Z_][A-Z0-9_]*=/ { split(\$0, kv, \"=\"); last[kv[1]] = NR;
   cat /etc/naoki/nknode.env.dedup > /etc/naoki/nknode.env && rm -f /etc/naoki/nknode.env.dedup"
 
 sudo install -m 644 /opt/naoki/metalnode/systemd/nknode.service /etc/systemd/system/nknode.service
+# Docker no longer feeds rootfs templates; keep what is left of it from growing.
+if command -v docker >/dev/null 2>&1; then
+  sudo install -m 644 /opt/naoki/metalnode/systemd/naoki-docker-gc.service /etc/systemd/system/naoki-docker-gc.service
+  sudo install -m 644 /opt/naoki/metalnode/systemd/naoki-docker-gc.timer /etc/systemd/system/naoki-docker-gc.timer
+fi
 # Point EnvironmentFile correctly (already in unit); remove legacy unit files if present.
 sudo rm -f /etc/systemd/system/naoki-node-agent.service /etc/systemd/system/wspnode.service
 sudo systemctl daemon-reload
 sudo systemctl enable nknode
+if [[ -f /etc/systemd/system/naoki-docker-gc.timer ]]; then
+  sudo systemctl enable --now naoki-docker-gc.timer
+fi
 sudo systemctl restart nknode
 sleep 1
 sudo systemctl --no-pager --full status nknode | head -25 || true # head closes the pipe early (SIGPIPE under pipefail)

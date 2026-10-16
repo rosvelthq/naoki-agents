@@ -1,0 +1,12 @@
+[Unit]
+Description=Naoki node: drop unused Docker images older than a day
+# Rootfs templates no longer come from Docker (NAOKI_OCI_BACKEND=nknode); what is
+# left are image builds that never got published. Nothing pruned them: the OVH
+# node reached 159 images / ~200 GB before the first manual prune (2026-10-16).
+ConditionPathExists=/usr/bin/docker
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/docker image prune --all --force --filter until=24h
+ExecStart=/usr/bin/docker builder prune --all --force --filter until=24h

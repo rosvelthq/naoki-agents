@@ -1,0 +1,10 @@
+[Unit]
+Description=Prune unused Docker images on the Naoki node every day
+
+[Timer]
+OnBootSec=15min
+OnUnitActiveSec=24h
+Persistent=true
+
+[Install]
+WantedBy=timers.target

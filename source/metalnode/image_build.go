@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -21,7 +22,6 @@ const (
 	defaultBuildMemMiB   = 8192 // supabase local stack is heavy
 	defaultBuildVCPU     = 2
 	defaultBuildRootfsMB = 32768 // 4GiB templates fill up pulling supabase images
-	localImageBuildRepo  = "naoki-microvm-build"
 )
 
 // ensureGitScript matches localregistry/codebuild: inject git for worker tools.
@@ -35,10 +35,12 @@ const ensureGitScript = `set -e; if command -v git >/dev/null 2>&1; then exit 0;
 	`else echo "naoki: no supported package manager" >&2; exit 1; fi`
 
 type pendingImageBuild struct {
-	fp       string
-	localRef string
-	digest   string
-	workdir  string
+	fp        string
+	ext4Path  string
+	layoutDir string
+	digest    string
+	cmd       []string
+	workdir   string
 }
 
 type imageBuildRequest struct {
@@ -123,7 +125,7 @@ func (s *server) handleImageVerify(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	pend := s.imageBuilds[fp]
 	s.mu.Unlock()
-	if pend == nil || pend.localRef == "" {
+	if pend == nil || pend.ext4Path == "" {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "no pending build for fingerprint"})
 		return
 	}
@@ -138,12 +140,7 @@ func (s *server) handleImageVerify(w http.ResponseWriter, r *http.Request) {
 		if step == "" {
 			continue
 		}
-		args := []string{"run", "--rm"}
-		if workdir != "" {
-			args = append(args, "-w", workdir)
-		}
-		args = append(args, pend.localRef, "/bin/sh", "-c", step)
-		if err := dockerRun(ctx, args...); err != nil {
+		if err := s.verifyImageBuildStep(ctx, pend, workdir, step, i); err != nil {
 			writeJSON(w, http.StatusBadGateway, map[string]string{
 				"error": fmt.Sprintf("verify step %d: %v", i, err),
 			})
@@ -170,7 +167,7 @@ func (s *server) handleImagePublish(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	pend := s.imageBuilds[fp]
 	s.mu.Unlock()
-	if pend == nil || pend.localRef == "" {
+	if pend == nil || pend.layoutDir == "" {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "no pending build for fingerprint"})
 		return
 	}
@@ -179,19 +176,12 @@ func (s *server) handleImagePublish(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 
 	dest := fmt.Sprintf("%s/%s:%s", host, repo, tag)
-	if err := dockerRun(ctx, "tag", pend.localRef, dest); err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": fmt.Sprintf("docker tag: %v", err)})
-		return
-	}
-	if err := dockerRun(ctx, "push", dest); err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": fmt.Sprintf("docker push: %v", err)})
-		return
-	}
-	dgst, err := dockerRepoDigest(ctx, dest)
+	digest, err := pushOCIImage(ctx, pend.layoutDir, dest)
 	if err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": fmt.Sprintf("push image: %v", err)})
 		return
 	}
+	dgst := digest.String()
 	adv := strings.TrimSpace(req.AdvertisedHost)
 	if adv == "" {
 		adv = host
@@ -336,39 +326,63 @@ func (s *server) materializeImageBuild(ctx context.Context, fp string, req image
 	// Give the kernel time to release the loop/disk after Firecracker exits.
 	time.Sleep(2 * time.Second)
 
-	localRef := localImageBuildRepo + ":" + tag
-	cmdJSON := `["/bin/bash"]`
-	if len(req.Cmd) > 0 {
-		encoded, err := json.Marshal(req.Cmd)
-		if err != nil {
-			return fail(fmt.Errorf("encode IMAGE.CMD: %w", err))
-		}
-		cmdJSON = string(encoded)
+	cmd := append([]string(nil), req.Cmd...)
+	if len(cmd) == 0 {
+		cmd = []string{"/bin/bash"}
 	}
-	if err := runScript(ctx, filepath.Join(s.scripts, "export-rootfs-to-oci.sh"), rootfs, localRef, cmdJSON); err != nil {
+	cmdJSON, err := json.Marshal(cmd)
+	if err != nil {
+		return fail(fmt.Errorf("encode IMAGE.CMD: %w", err))
+	}
+
+	buildsDir := filepath.Join(dataDir, "image-builds")
+	if err := os.MkdirAll(buildsDir, 0o755); err != nil {
+		return fail(fmt.Errorf("create image builds dir: %w", err))
+	}
+	stagingDir, err := os.MkdirTemp(buildsDir, "."+sanitizeID(tag)+"-")
+	if err != nil {
+		return fail(fmt.Errorf("create image build staging dir: %w", err))
+	}
+	keepStaging := false
+	defer func() {
+		if !keepStaging {
+			_ = os.RemoveAll(stagingDir)
+		}
+	}()
+	ext4Path := filepath.Join(stagingDir, "template.ext4")
+	if err := cloneRootfsForVM(rootfs, ext4Path); err != nil {
+		return fail(fmt.Errorf("keep built rootfs: %w", err))
+	}
+	layoutDir := filepath.Join(stagingDir, "layout")
+	digest, err := exportRootfsToOCI(ctx, filepath.Join(s.scripts, "export-rootfs-to-oci.sh"), ext4Path, layoutDir, string(cmdJSON))
+	if err != nil {
 		return fail(fmt.Errorf("export rootfs: %w", err))
 	}
 
-	digest, err := dockerImageID(ctx, localRef)
-	if err != nil {
-		return fail(err)
-	}
-
 	_ = s.destroyProjectLocked(projectID, p)
+	finalDir := filepath.Join(buildsDir, sanitizeID(tag))
+	if err := os.RemoveAll(finalDir); err != nil {
+		return imageBuildResponse{}, fmt.Errorf("replace image build: %w", err)
+	}
+	if err := os.Rename(stagingDir, finalDir); err != nil {
+		return imageBuildResponse{}, fmt.Errorf("install image build: %w", err)
+	}
+	keepStaging = true
+	ext4Path = filepath.Join(finalDir, "template.ext4")
+	layoutDir = filepath.Join(finalDir, "layout")
 
 	s.mu.Lock()
-	if prev := s.imageBuilds[fp]; prev != nil && prev.localRef != "" && prev.localRef != localRef {
-		_ = dockerRun(context.Background(), "rmi", "-f", prev.localRef)
-	}
 	s.imageBuilds[fp] = &pendingImageBuild{
-		fp:       fp,
-		localRef: localRef,
-		digest:   digest,
-		workdir:  workdir,
+		fp:        fp,
+		ext4Path:  ext4Path,
+		layoutDir: layoutDir,
+		digest:    digest,
+		cmd:       cmd,
+		workdir:   workdir,
 	}
 	s.mu.Unlock()
 
-	return imageBuildResponse{Digest: digest, LocalRef: localRef}, nil
+	return imageBuildResponse{Digest: digest}, nil
 }
 
 func (s *server) purgeImageBuild(fp string) {
@@ -376,8 +390,8 @@ func (s *server) purgeImageBuild(fp string) {
 	pend := s.imageBuilds[fp]
 	delete(s.imageBuilds, fp)
 	s.mu.Unlock()
-	if pend != nil && pend.localRef != "" {
-		_ = dockerRun(context.Background(), "rmi", "-f", pend.localRef)
+	if pend != nil && pend.ext4Path != "" {
+		_ = os.RemoveAll(filepath.Dir(pend.ext4Path))
 	}
 }
 
@@ -397,101 +411,80 @@ func fingerprintTag(fp string) (string, error) {
 	return fp, nil
 }
 
-func dockerRun(ctx context.Context, args ...string) error {
-	cmd := exec.CommandContext(ctx, "docker", args...)
-	out, err := cmd.CombinedOutput()
+func (s *server) verifyImageBuildStep(ctx context.Context, pend *pendingImageBuild, workdir, step string, index int) error {
+	tag, err := fingerprintTag(pend.fp)
 	if err != nil {
-		if !dockerInfoOK() {
-			cmd = exec.CommandContext(ctx, "sudo", append([]string{"docker"}, args...)...)
-			out, err = cmd.CombinedOutput()
-		}
+		return err
 	}
+	projectID := fmt.Sprintf("iv-%s-%d-%d", tag[:12], time.Now().UnixNano(), index)
+	p, _, err := s.lockProjectForCreate(projectID)
 	if err != nil {
-		return fmt.Errorf("%w: %s", err, strings.TrimSpace(string(out)))
+		return err
+	}
+	defer p.opMu.Unlock()
+	defer func() { _ = s.destroyProjectLocked(projectID, p) }()
+
+	if err := ensureJobBridge(ctx, p); err != nil {
+		return fmt.Errorf("bridge: %w", err)
+	}
+	env := ecosystem.WireUnitSpec{
+		Name:           imageBuildEnvName,
+		RootfsTemplate: pend.ext4Path,
+		CPU:            defaultBuildVCPU,
+		Memory:         defaultBuildMemMiB * 1024 * 1024,
+		Ports:          []ecosystem.WirePort{{Port: 8022}},
+	}
+	if _, err := s.bootEnv(ctx, p, env); err != nil {
+		return fmt.Errorf("boot image: %w", err)
+	}
+	if err := refreshJobDNS(ctx, p); err != nil {
+		return fmt.Errorf("dns: %w", err)
+	}
+	configureJobHosts(ctx, p)
+
+	p.mu.RLock()
+	v := p.vms[imageBuildEnvName]
+	p.mu.RUnlock()
+	if v == nil {
+		return errors.New("verify vm missing after boot")
+	}
+	result, err := podExec(ctx, v.podIP, ecosystem.WirePodExecRequest{
+		Argv:           []string{"/bin/sh", "-c", step},
+		WorkDir:        workdir,
+		TimeoutSeconds: int((15 * time.Minute).Seconds()),
+	})
+	if err != nil {
+		return err
+	}
+	if result.ExitCode != 0 {
+		msg := strings.TrimSpace(strings.TrimSpace(result.Stderr) + "\n" + strings.TrimSpace(result.Stdout))
+		if msg == "" {
+			msg = result.Error
+		}
+		return fmt.Errorf("exit %d: %s", result.ExitCode, msg)
 	}
 	return nil
 }
 
-func dockerInfoOK() bool {
-	return exec.Command("docker", "info").Run() == nil
-}
-
-func dockerImageID(ctx context.Context, ref string) (string, error) {
-	out, err := dockerOutput(ctx, "image", "inspect", ref, "--format", `{{.Id}}`)
+func exportRootfsToOCI(ctx context.Context, script, rootfs, layoutDir, cmdJSON string) (string, error) {
+	nknodeBin, err := os.Executable()
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("find nknode binary: %w", err)
 	}
-	id := strings.TrimSpace(out)
-	id = strings.TrimPrefix(id, "sha256:")
-	if id == "" {
-		return "", errors.New("docker inspect returned empty Id")
+	cmd := exec.CommandContext(ctx, "bash", script, rootfs, layoutDir, cmdJSON)
+	cmd.Env = append(os.Environ(), "NAOKI_NKNODE_BIN="+nknodeBin)
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		output := append(stderr.Bytes(), stdout.Bytes()...)
+		return "", fmt.Errorf("%s: %w: %s", script, err, trimRunOutput(output, 8<<10))
 	}
-	return "sha256:" + id, nil
-}
-
-func dockerRepoDigest(ctx context.Context, ref string) (string, error) {
-	// Prefer a RepoDigest that matches this named ref's registry/repo.
-	// Never fall back to docker Image.Id — that is a local config digest and is
-	// not pullable via registry@sha256:… (smoke can mask it via local inspect).
-	wantPrefix := ""
-	if i := strings.LastIndex(ref, ":"); i > 0 && !strings.Contains(ref[i:], "/") {
-		// ref is host/repo:tag — RepoDigests look like host/repo@sha256:…
-		wantPrefix = ref[:i] + "@"
+	digest := strings.TrimSpace(stdout.String())
+	if !strings.HasPrefix(digest, "sha256:") || len(digest) != len("sha256:")+64 || strings.ContainsAny(digest, " \t\r\n") {
+		return "", fmt.Errorf("%s: invalid config digest %q", script, digest)
 	}
-	var first string
-	for attempt := 0; attempt < 5; attempt++ {
-		if attempt > 0 {
-			select {
-			case <-ctx.Done():
-				return "", ctx.Err()
-			case <-time.After(time.Duration(attempt) * 200 * time.Millisecond):
-			}
-		}
-		out, err := dockerOutput(ctx, "image", "inspect", ref, "--format", `{{range .RepoDigests}}{{println .}}{{end}}`)
-		if err != nil {
-			return "", fmt.Errorf("inspect after push: %w", err)
-		}
-		first = ""
-		for _, line := range strings.Split(out, "\n") {
-			line = strings.TrimSpace(line)
-			i := strings.LastIndex(line, "@")
-			if i < 0 {
-				continue
-			}
-			d := line[i+1:]
-			if !strings.HasPrefix(d, "sha256:") || len(d) != len("sha256:")+64 {
-				continue
-			}
-			if wantPrefix != "" && strings.HasPrefix(line, wantPrefix) {
-				return d, nil
-			}
-			if first == "" {
-				first = d
-			}
-		}
-		if first != "" && wantPrefix == "" {
-			return first, nil
-		}
-		if first != "" && wantPrefix != "" {
-			// Tagged push sometimes records RepoDigests under a different host
-			// alias; accept any registry digest rather than inventing Image.Id.
-			return first, nil
-		}
-	}
-	return "", fmt.Errorf("inspect after push: empty RepoDigests for %s (refusing local Image.Id)", ref)
-}
-
-func dockerOutput(ctx context.Context, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "docker", args...)
-	out, err := cmd.CombinedOutput()
-	if err != nil && !dockerInfoOK() {
-		cmd = exec.CommandContext(ctx, "sudo", append([]string{"docker"}, args...)...)
-		out, err = cmd.CombinedOutput()
-	}
-	if err != nil {
-		return "", fmt.Errorf("%w: %s", err, strings.TrimSpace(string(out)))
-	}
-	return string(out), nil
+	return digest, nil
 }
 
 // shellQuote wraps s for /bin/sh single-quoted use.

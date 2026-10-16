@@ -20,11 +20,187 @@ import (
 	"github.com/google/go-containerregistry/pkg/registry"
 	"github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/empty"
+	"github.com/google/go-containerregistry/pkg/v1/layout"
 	"github.com/google/go-containerregistry/pkg/v1/mutate"
 	"github.com/google/go-containerregistry/pkg/v1/random"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/google/go-containerregistry/pkg/v1/types"
 )
+
+func TestOCIBuildCreatesStableSingleLayerLayout(t *testing.T) {
+	tarBytes := ociBuildTestTar(t)
+	build := func(out string) (string, v1.Image) {
+		t.Helper()
+		var stdout, stderr bytes.Buffer
+		code := runOCIBuildWithIO(
+			[]string{"--cmd", `["/bin/sh"]`, "--out", out},
+			bytes.NewReader(tarBytes),
+			&stdout,
+			&stderr,
+		)
+		if code != 0 {
+			t.Fatalf("oci-build code=%d stderr=%s", code, stderr.String())
+		}
+		return strings.TrimSpace(stdout.String()), readOCITestLayoutImage(t, out)
+	}
+
+	firstDigest, first := build(filepath.Join(t.TempDir(), "first"))
+	layers, err := first.Layers()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(layers) != 1 {
+		t.Fatalf("layers=%d, want 1", len(layers))
+	}
+	wantFiles := map[string]string{
+		"etc/message":  "hello\n",
+		"usr/bin/tool": "tool bytes",
+	}
+	if got := ociImageFiles(t, first); !reflect.DeepEqual(got, wantFiles) {
+		t.Fatalf("files=%v, want %v", got, wantFiles)
+	}
+	config, err := first.ConfigFile()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(config.Config.Cmd, []string{"/bin/sh"}) {
+		t.Fatalf("Config.Cmd=%v, want [/bin/sh]", config.Config.Cmd)
+	}
+	if config.Config.WorkingDir != "" {
+		t.Fatalf("Config.WorkingDir=%q, want empty", config.Config.WorkingDir)
+	}
+	if config.OS != "linux" || config.Architecture != runtime.GOARCH {
+		t.Fatalf("platform=%s/%s, want linux/%s", config.OS, config.Architecture, runtime.GOARCH)
+	}
+	configDigest, err := first.ConfigName()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if firstDigest != configDigest.String() {
+		t.Fatalf("printed digest=%q, want %q", firstDigest, configDigest)
+	}
+
+	secondDigest, _ := build(filepath.Join(t.TempDir(), "second"))
+	if secondDigest != firstDigest {
+		t.Fatalf("same input digest=%q, want stable %q", secondDigest, firstDigest)
+	}
+}
+
+func TestOCIPushPublishesLayoutManifestDigest(t *testing.T) {
+	server := httptest.NewServer(registry.New())
+	defer server.Close()
+	host := strings.TrimPrefix(server.URL, "http://")
+	t.Setenv("NAOKI_OCI_INSECURE_REGISTRIES", host)
+
+	img, err := random.Image(128, 2, random.WithSource(rand.NewSource(30)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	layoutDir := filepath.Join(t.TempDir(), "layout")
+	writeOCITestLayout(t, layoutDir, img)
+	dest := host + "/test/oci-push:latest"
+	var stdout, stderr bytes.Buffer
+	if code := runOCIPushWithIO(context.Background(), []string{"--layout", layoutDir, "--dest", dest}, &stdout, &stderr); code != 0 {
+		t.Fatalf("oci-push code=%d stderr=%s", code, stderr.String())
+	}
+	wantDigest, err := img.Digest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(stdout.String()); got != wantDigest.String() {
+		t.Fatalf("printed digest=%q, want %q", got, wantDigest)
+	}
+	ref, err := name.ParseReference(dest, name.Insecure)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pulled, err := remote.Image(ref)
+	if err != nil {
+		t.Fatalf("pull pushed image: %v", err)
+	}
+	pulledDigest, err := pulled.Digest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pulledDigest != wantDigest {
+		t.Fatalf("pulled digest=%s, want %s", pulledDigest, wantDigest)
+	}
+}
+
+func TestOCIPushUsesPlainHTTPForConfiguredInsecureRegistry(t *testing.T) {
+	requests := make(chan struct{}, 1)
+	registryHandler := registry.New()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case requests <- struct{}{}:
+		default:
+		}
+		registryHandler.ServeHTTP(w, r)
+	}))
+	defer server.Close()
+	host := strings.TrimPrefix(server.URL, "http://")
+	t.Setenv("NAOKI_OCI_INSECURE_REGISTRIES", host)
+
+	img, err := random.Image(64, 1, random.WithSource(rand.NewSource(31)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	layoutDir := filepath.Join(t.TempDir(), "layout")
+	writeOCITestLayout(t, layoutDir, img)
+	if _, err := pushOCIImage(context.Background(), layoutDir, host+"/test/plain-http:latest"); err != nil {
+		t.Fatalf("push to insecure registry: %v", err)
+	}
+	select {
+	case <-requests:
+	default:
+		t.Fatal("insecure HTTP registry received no request")
+	}
+}
+
+func ociBuildTestTar(t *testing.T) []byte {
+	t.Helper()
+	var contents bytes.Buffer
+	w := tar.NewWriter(&contents)
+	for _, file := range []struct {
+		name string
+		body string
+	}{
+		{name: "etc/message", body: "hello\n"},
+		{name: "usr/bin/tool", body: "tool bytes"},
+	} {
+		header := &tar.Header{Name: file.name, Mode: 0o644, Size: int64(len(file.body))}
+		if err := w.WriteHeader(header); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := io.WriteString(w, file.body); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return contents.Bytes()
+}
+
+func writeOCITestLayout(t *testing.T, dir string, img v1.Image) {
+	t.Helper()
+	layoutPath, err := layout.Write(dir, empty.Index)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := layoutPath.AppendImage(img); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func readOCITestLayoutImage(t *testing.T, dir string) v1.Image {
+	t.Helper()
+	img, err := singleOCILayoutImage(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return img
+}
 
 func TestOCICommandsUseRequestedPlatformOverHTTP(t *testing.T) {
 	if runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64" {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -20,8 +21,11 @@ import (
 	"github.com/google/go-containerregistry/pkg/name"
 	"github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/cache"
+	"github.com/google/go-containerregistry/pkg/v1/empty"
+	"github.com/google/go-containerregistry/pkg/v1/layout"
 	"github.com/google/go-containerregistry/pkg/v1/mutate"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
+	"github.com/google/go-containerregistry/pkg/v1/tarball"
 )
 
 const (
@@ -107,6 +111,161 @@ func currentUserHome() (string, error) {
 		return "", err
 	}
 	return u.HomeDir, nil
+}
+
+func runOCIBuild(args []string) int {
+	return runOCIBuildWithIO(args, os.Stdin, os.Stdout, os.Stderr)
+}
+
+func runOCIBuildWithIO(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	flags := flag.NewFlagSet("oci-build", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	cmdJSON := flags.String("cmd", `["/bin/bash"]`, "JSON array for image Config.Cmd")
+	out := flags.String("out", "", "output OCI layout directory")
+	if err := flags.Parse(args); err != nil {
+		return 2
+	}
+	if flags.NArg() != 0 || strings.TrimSpace(*out) == "" {
+		fmt.Fprintln(stderr, "usage: nknode oci-build --out <layout-dir> [--cmd <json-array>]")
+		return 2
+	}
+	var cmd []string
+	if err := json.Unmarshal([]byte(*cmdJSON), &cmd); err != nil {
+		fmt.Fprintf(stderr, "oci-build: parse --cmd: %v\n", err)
+		return 2
+	}
+	if cmd == nil {
+		fmt.Fprintln(stderr, "oci-build: --cmd must be a JSON array")
+		return 2
+	}
+	digest, err := buildOCIImage(stdin, *out, cmd)
+	if err != nil {
+		fmt.Fprintf(stderr, "oci-build: %v\n", err)
+		return 1
+	}
+	_, _ = fmt.Fprintln(stdout, digest)
+	return 0
+}
+
+func buildOCIImage(rootfsTar io.Reader, out string, cmd []string) (v1.Hash, error) {
+	temporary, err := os.CreateTemp("", "naoki-oci-layer-*.tar")
+	if err != nil {
+		return v1.Hash{}, fmt.Errorf("create layer buffer: %w", err)
+	}
+	temporaryPath := temporary.Name()
+	defer func() { _ = os.Remove(temporaryPath) }()
+	if _, err := io.Copy(temporary, rootfsTar); err != nil {
+		_ = temporary.Close()
+		return v1.Hash{}, fmt.Errorf("buffer rootfs layer: %w", err)
+	}
+	if err := temporary.Close(); err != nil {
+		return v1.Hash{}, fmt.Errorf("close rootfs layer: %w", err)
+	}
+
+	layer, err := tarball.LayerFromFile(temporaryPath)
+	if err != nil {
+		return v1.Hash{}, fmt.Errorf("read rootfs layer: %w", err)
+	}
+	img, err := mutate.AppendLayers(empty.Image, layer)
+	if err != nil {
+		return v1.Hash{}, fmt.Errorf("append rootfs layer: %w", err)
+	}
+	config, err := img.ConfigFile()
+	if err != nil {
+		return v1.Hash{}, fmt.Errorf("read image config: %w", err)
+	}
+	config = config.DeepCopy()
+	config.OS = "linux"
+	config.Architecture = runtime.GOARCH
+	config.Config.Cmd = append([]string(nil), cmd...)
+	img, err = mutate.ConfigFile(img, config)
+	if err != nil {
+		return v1.Hash{}, fmt.Errorf("set image config: %w", err)
+	}
+
+	layoutPath, err := layout.Write(out, empty.Index)
+	if err != nil {
+		return v1.Hash{}, fmt.Errorf("create OCI layout: %w", err)
+	}
+	if err := layoutPath.AppendImage(img, layout.WithPlatform(v1.Platform{OS: "linux", Architecture: runtime.GOARCH})); err != nil {
+		return v1.Hash{}, fmt.Errorf("write OCI image: %w", err)
+	}
+	digest, err := img.ConfigName()
+	if err != nil {
+		return v1.Hash{}, fmt.Errorf("image config digest: %w", err)
+	}
+	return digest, nil
+}
+
+func runOCIPush(args []string) int {
+	return runOCIPushWithIO(context.Background(), args, os.Stdout, os.Stderr)
+}
+
+func runOCIPushWithIO(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	flags := flag.NewFlagSet("oci-push", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	layoutDir := flags.String("layout", "", "source OCI layout directory")
+	dest := flags.String("dest", "", "destination registry reference")
+	if err := flags.Parse(args); err != nil {
+		return 2
+	}
+	if flags.NArg() != 0 || strings.TrimSpace(*layoutDir) == "" || strings.TrimSpace(*dest) == "" {
+		fmt.Fprintln(stderr, "usage: nknode oci-push --layout <layout-dir> --dest <registry-ref>")
+		return 2
+	}
+	digest, err := pushOCIImage(ctx, *layoutDir, *dest)
+	if err != nil {
+		fmt.Fprintf(stderr, "oci-push: %v\n", err)
+		return 1
+	}
+	_, _ = fmt.Fprintln(stdout, digest)
+	return 0
+}
+
+func pushOCIImage(ctx context.Context, layoutDir, dest string) (v1.Hash, error) {
+	ensureDockerConfigHome(currentUserHome)
+	img, err := singleOCILayoutImage(layoutDir)
+	if err != nil {
+		return v1.Hash{}, err
+	}
+	ref, err := parseOCIReference(dest)
+	if err != nil {
+		return v1.Hash{}, err
+	}
+	if err := remote.Write(ref, img,
+		remote.WithContext(ctx),
+		remote.WithAuthFromKeychain(authn.DefaultKeychain),
+	); err != nil {
+		return v1.Hash{}, fmt.Errorf("push image %q: %w", dest, err)
+	}
+	digest, err := img.Digest()
+	if err != nil {
+		return v1.Hash{}, fmt.Errorf("image manifest digest: %w", err)
+	}
+	return digest, nil
+}
+
+func singleOCILayoutImage(dir string) (v1.Image, error) {
+	layoutPath, err := layout.FromPath(dir)
+	if err != nil {
+		return nil, fmt.Errorf("open OCI layout: %w", err)
+	}
+	index, err := layoutPath.ImageIndex()
+	if err != nil {
+		return nil, fmt.Errorf("read OCI layout index: %w", err)
+	}
+	manifest, err := index.IndexManifest()
+	if err != nil {
+		return nil, fmt.Errorf("read OCI layout manifest: %w", err)
+	}
+	if len(manifest.Manifests) != 1 {
+		return nil, fmt.Errorf("OCI layout contains %d images, want 1", len(manifest.Manifests))
+	}
+	img, err := index.Image(manifest.Manifests[0].Digest)
+	if err != nil {
+		return nil, fmt.Errorf("read OCI layout image: %w", err)
+	}
+	return img, nil
 }
 
 func runOCIWithIO(ctx context.Context, args []string, stdout, stderr io.Writer) int {

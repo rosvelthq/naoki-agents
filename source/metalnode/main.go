@@ -679,8 +679,9 @@ func (p *project) refreshRunningStatus() {
 func (s *server) bootEnv(ctx context.Context, p *project, env ecosystem.WireUnitSpec) (ecosystem.WireUnit, error) {
 	name := strings.TrimSpace(env.Name)
 	image := strings.TrimSpace(env.Image)
-	if name == "" || image == "" {
-		return ecosystem.WireUnit{}, errors.New("name and image required")
+	rootfsTemplate := strings.TrimSpace(env.RootfsTemplate)
+	if name == "" || (image == "" && rootfsTemplate == "") {
+		return ecosystem.WireUnit{}, errors.New("name and image or rootfs template required")
 	}
 	memMiB := env.Memory / (1024 * 1024)
 	if memMiB <= 0 {
@@ -709,14 +710,21 @@ func (s *server) bootEnv(ctx context.Context, p *project, env ecosystem.WireUnit
 	if err := os.MkdirAll(vmDir, 0o755); err != nil {
 		return ecosystem.WireUnit{}, err
 	}
-	if err := withTemplateRootfs(ctx, s.scripts, image, nkpodBin, func(template string) error {
+	cloneTemplate := func(template string) error {
 		if err := cloneRootfsForVM(template, rootfs); err != nil {
 			return fmt.Errorf("rootfs clone: %w", err)
 		}
 		return nil
-	}); err != nil {
+	}
+	var rootfsErr error
+	if rootfsTemplate != "" {
+		rootfsErr = cloneTemplate(rootfsTemplate)
+	} else {
+		rootfsErr = withTemplateRootfs(ctx, s.scripts, image, nkpodBin, cloneTemplate)
+	}
+	if rootfsErr != nil {
 		_ = os.RemoveAll(vmDir)
-		return ecosystem.WireUnit{}, err
+		return ecosystem.WireUnit{}, rootfsErr
 	}
 
 	tap := tapName(p.jobID, name)

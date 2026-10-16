@@ -63,6 +63,10 @@ type WireUnitSpec struct {
 	WorkingDir string            `json:"workingDir,omitempty"`
 	Mounts     []WireMount       `json:"mounts,omitempty"`
 
+	// RootfsTemplate is an nknode-local ext4 template. It is used internally
+	// for short-lived image verification VMs instead of resolving Image.
+	RootfsTemplate string `json:"rootfsTemplate,omitempty"`
+
 	// RootfsSizeMB grows the unit's disk, in whole MiB despite the name
 	// (source/metalnode/rootfs.go: sizeMB * 1024 * 1024). It is a floor, not a
 	// cap: growRootfs never shrinks below the template, so a smaller value is

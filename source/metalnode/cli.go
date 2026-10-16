@@ -25,6 +25,10 @@ func runCLI(args []string) int {
 		return cmdList()
 	case "oci":
 		return runOCI(args[1:])
+	case "oci-build":
+		return runOCIBuild(args[1:])
+	case "oci-push":
+		return runOCIPush(args[1:])
 	case "help", "-h", "--help":
 		printUsage(os.Stdout)
 		return 0
@@ -43,7 +47,9 @@ Usage:
   nknode version            Print version
   nknode status             Show durable runtime map + summary (read-only)
   nknode list               List projects from durable state (read-only)
-  nknode oci <command>     OCI image helper for rootfs construction
+  nknode oci <command>      OCI image helper for rootfs construction
+  nknode oci-build <flags>  Build an OCI layout from a rootfs tar on stdin
+  nknode oci-push <flags>   Push the single image in an OCI layout
   nknode help               Show this help
 
 Read-only commands never run cleanup or mutate host networking.

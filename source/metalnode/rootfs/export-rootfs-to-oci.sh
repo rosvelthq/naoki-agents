@@ -1,23 +1,25 @@
 #!/usr/bin/env bash
-# Export a stopped microVM rootfs.ext4 into a local OCI image via docker import.
+# Export a stopped microVM rootfs.ext4 into a local OCI image layout.
 # Run on the Node (Lima/OVH), not on the Mac host.
 #
-# usage: $0 <rootfs.ext4> <local-image-ref> [cmd-json-array]
+# usage: $0 <rootfs.ext4> <layout-out-dir> [cmd-json-array]
 #   cmd-json-array defaults to ["/bin/bash"] — pass IMAGE.CMD as JSON, e.g.
 #   '["/usr/bin/dockerd","--host=unix:///var/run/docker.sock"]'
 set -euo pipefail
 
 if [[ $# -lt 2 ]]; then
-  echo "usage: $0 <rootfs.ext4> <local-image-ref> [cmd-json-array]" >&2
+  echo "usage: $0 <rootfs.ext4> <layout-out-dir> [cmd-json-array]" >&2
   exit 1
 fi
 
 ROOTFS="$1"
-LOCAL_REF="$2"
-CMD_JSON="${3:-["/bin/bash"]}"
+LAYOUT_DIR="$2"
+CMD_JSON="${3:-[\"/bin/bash\"]}"
 
-command -v docker >/dev/null 2>&1 || { echo "docker required" >&2; exit 1; }
-command -v mkfs.ext4 >/dev/null 2>&1 || true
+if [[ -z "${NAOKI_NKNODE_BIN:-}" ]]; then
+  echo "export-rootfs-to-oci: NAOKI_NKNODE_BIN required" >&2
+  exit 1
+fi
 
 if [[ "$(uname -s)" != "Linux" ]]; then
   echo "export-rootfs-to-oci: Linux mount required (run inside Lima/OVH)" >&2
@@ -44,14 +46,6 @@ if ! mount "$ROOTFS" "$WORKDIR/mnt"; then
   mount "$ROOTFS" "$WORKDIR/mnt"
 fi
 
-docker_cmd() {
-  if docker info >/dev/null 2>&1; then
-    docker "$@"
-  else
-    sudo docker "$@"
-  fi
-}
-
 # Flatten filesystem into an OCI image. Guest-agent/init stay in the layer;
 # later rootfs template builds re-inject the current nkpod binary.
 # CMD comes from IMAGE.CMD (or default) so the next boot's oci-start runs it.
@@ -62,6 +56,4 @@ tar -C "$WORKDIR/mnt" \
   --exclude=./run \
   --exclude=./tmp \
   --exclude=./lost+found \
-  -cf - . | docker_cmd import -c "CMD ${CMD_JSON}" - "$LOCAL_REF"
-
-echo "exported $ROOTFS -> $LOCAL_REF (CMD ${CMD_JSON})"
+  -cf - . | "$NAOKI_NKNODE_BIN" oci-build --cmd "$CMD_JSON" --out "$LAYOUT_DIR"

@@ -41,6 +41,7 @@ type pendingImageBuild struct {
 	digest    string
 	cmd       []string
 	workdir   string
+	env       map[string]string
 }
 
 type imageBuildRequest struct {
@@ -376,6 +377,7 @@ func (s *server) materializeImageBuild(ctx context.Context, fp string, req image
 		digest:    digest,
 		cmd:       cmd,
 		workdir:   workdir,
+		env:       req.Env,
 	}
 	s.mu.Unlock()
 
@@ -430,6 +432,11 @@ func (s *server) verifyImageBuildStep(ctx context.Context, pend *pendingImageBui
 		CPU:            defaultBuildVCPU,
 		Memory:         defaultBuildMemMiB * 1024 * 1024,
 		Ports:          []ecosystem.WirePort{{Port: 8022}},
+		// IMAGE.ENV is process-level at BUILD, not written to the rootfs, so the
+		// verify VM (a rootfs clone) loses it. Boot with the same env so a step
+		// that reads an IMAGE.ENV var behaves as it did at BUILD — Docker bakes
+		// ENV into the image config; mirror that for parity.
+		Env: pend.env,
 	}
 	if _, err := s.bootEnv(ctx, p, env); err != nil {
 		return fmt.Errorf("boot image: %w", err)
@@ -468,11 +475,11 @@ func (s *server) verifyImageBuildStep(ctx context.Context, pend *pendingImageBui
 			return fmt.Errorf("workdir mkdir exit %d: %s", mk.ExitCode, msg)
 		}
 	}
-	result, err := podExec(ctx, v.podIP, ecosystem.WirePodExecRequest{
+	result, err := podExec(ctx, v.podIP, attachBootEnv(ecosystem.WireExecRequest{
 		Argv:           []string{"/bin/sh", "-c", step},
 		WorkDir:        workdir,
 		TimeoutSeconds: int((15 * time.Minute).Seconds()),
-	})
+	}, v.env))
 	if err != nil {
 		return err
 	}

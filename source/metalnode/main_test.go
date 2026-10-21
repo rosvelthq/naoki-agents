@@ -34,8 +34,10 @@ func TestHandleCreateAddsToExistingProject(t *testing.T) {
 		subnetOctet: 1,
 	}
 	s := &server{
-		projects:    map[string]*project{"job-1": p},
-		imageBuilds: make(map[string]*pendingImageBuild),
+		hostRAM:        fakeHostRAM,
+		statFilesystem: fakeNodeFilesystem,
+		projects:       map[string]*project{"job-1": p},
+		imageBuilds:    make(map[string]*pendingImageBuild),
 		bootEnvironment: func(_ context.Context, p *project, env ecosystem.WireUnitSpec) (ecosystem.WireUnit, error) {
 			v := &vm{name: env.Name, podIP: "10.57.1.3", containerPorts: []int{8080}}
 			p.mu.Lock()

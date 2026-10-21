@@ -3,30 +3,45 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
+	"time"
 )
 
 // No environment values: those already live in the private ext4. New metadata
 // records the workdir omitted by the legacy export's OCI config.
 type imageBuildMetadata struct {
-	Version     int    `json:"version"`
-	Fingerprint string `json:"fingerprint"`
-	Workdir     string `json:"workdir"`
+	BuiltAt     time.Time `json:"builtAt,omitempty"`
+	Version     int       `json:"version"`
+	Fingerprint string    `json:"fingerprint"`
+	Workdir     string    `json:"workdir"`
 }
 
 func saveImageBuildMetadata(dir, fp, workdir string) error {
-	raw, err := json.Marshal(imageBuildMetadata{1, fp, workdir})
+	return saveImageBuildMetadataAt(dir, fp, workdir, time.Now().UTC())
+}
+
+func saveImageBuildMetadataAt(dir, fp, workdir string, builtAt time.Time) error {
+	raw, err := json.Marshal(imageBuildMetadata{Version: 1, Fingerprint: fp, Workdir: workdir, BuiltAt: builtAt})
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(dir, "pending.json"), raw, 0o600)
+	path := filepath.Join(dir, "pending.json")
+	if err := os.WriteFile(path+".tmp", raw, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(path+".tmp", path)
 }
 
 func (s *server) pendingBuild(fp string) *pendingImageBuild {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.pendingBuildLocked(fp)
+}
+
+func (s *server) pendingBuildLocked(fp string) *pendingImageBuild {
 	if p := s.imageBuilds[fp]; p != nil {
 		return p
 	}
@@ -59,20 +74,7 @@ func (s *server) restoreImageBuilds() error {
 		if info, err := os.Lstat(disk); err != nil || !info.Mode().IsRegular() {
 			continue
 		}
-		img, err := singleOCILayoutImage(filepath.Join(path, "layout"))
-		if err != nil {
-			log.Printf("pending image %s: %v", tag, err)
-			continue
-		}
-		digest, err := img.ConfigName()
-		if err != nil {
-			continue
-		}
-		config, err := img.ConfigFile()
-		if err != nil {
-			continue
-		}
-		metadata := imageBuildMetadata{1, tag, config.Config.WorkingDir}
+		metadata := imageBuildMetadata{Version: 1, Fingerprint: tag}
 		raw, err := os.ReadFile(filepath.Join(path, "pending.json"))
 		if err == nil {
 			if len(raw) > int(diskMaxMetadata) || json.Unmarshal(raw, &metadata) != nil || metadata.Version != 1 {
@@ -88,7 +90,45 @@ func (s *server) restoreImageBuilds() error {
 		} else {
 			log.Printf("pending image %s: legacy build restored; verify should supply workdir", tag)
 		}
-		s.imageBuilds[metadata.Fingerprint] = &pendingImageBuild{fp: metadata.Fingerprint, ext4Path: disk, layoutDir: filepath.Join(path, "layout"), digest: digest.String(), cmd: config.Config.Cmd, workdir: metadata.Workdir, restored: true}
+		if metadata.BuiltAt.IsZero() {
+			// Legacy builds receive the original artifact mtime, never a fresh TTL
+			// on restart. Persist it before admitting any verify or publish.
+			info, err := os.Stat(disk)
+			if err != nil {
+				return err
+			}
+			metadata.BuiltAt = info.ModTime().UTC()
+			if err := saveImageBuildMetadataAt(path, metadata.Fingerprint, metadata.Workdir, metadata.BuiltAt); err != nil {
+				return err
+			}
+		}
+		if !time.Now().Before(metadata.BuiltAt.Add(pendingBuildTTL())) {
+			if err := os.RemoveAll(path); err != nil {
+				return err
+			}
+			continue
+		}
+		img, err := singleOCILayoutImage(filepath.Join(path, "layout"))
+		if err != nil {
+			log.Printf("pending image %s: %v", tag, err)
+			continue
+		}
+		digest, err := img.ConfigName()
+		if err != nil {
+			continue
+		}
+		config, err := img.ConfigFile()
+		if err != nil {
+			continue
+		}
+
+		if metadata.Workdir == "" {
+			metadata.Workdir = config.Config.WorkingDir
+		}
+		if s.imageBuilds == nil {
+			s.imageBuilds = make(map[string]*pendingImageBuild)
+		}
+		s.imageBuilds[tag] = &pendingImageBuild{builtAt: metadata.BuiltAt, diskBytes: directoryAllocatedBytes(path), fp: metadata.Fingerprint, ext4Path: disk, layoutDir: filepath.Join(path, "layout"), digest: digest.String(), cmd: config.Config.Cmd, workdir: metadata.Workdir, restored: true}
 	}
 	return nil
 }
@@ -97,4 +137,28 @@ func restoredBuildStep(step string) string {
 	// Execute only inside the workload VM, using the environment delivered to
 	// tmpfs for this boot. Retained build disks do not carry boot secrets.
 	return fmt.Sprintf("if [ -f /run/naoki/runtime.env ]; then set -a; . /run/naoki/runtime.env; set +a; fi\n%s", step)
+}
+
+// Pending disks/layouts remain physical usage even while no VM is running.
+// Record allocated blocks; statfs includes these bytes in admission as well.
+func directoryAllocatedBytes(dir string) uint64 {
+	var total uint64
+	err := filepath.WalkDir(dir, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.Type().IsRegular() {
+			allocated, err := allocatedFileBytes(path)
+			if err != nil {
+				return err
+			}
+			total = addResource(total, allocated)
+		}
+		return nil
+	})
+	if err != nil {
+		log.Printf("pending image allocation measurement unavailable")
+		return 0
+	}
+	return total
 }

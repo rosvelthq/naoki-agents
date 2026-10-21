@@ -35,8 +35,10 @@ func nodeUnderTest(t *testing.T, projectID string, boot func(ecosystem.WireUnitS
 	// A pre-existing project skips ensureJobBridge, which shells out to ip(8).
 	p := &project{jobID: projectID, vms: make(map[string]*vm), subnetOctet: 7}
 	s := &server{
-		projects:    map[string]*project{projectID: p},
-		imageBuilds: make(map[string]*pendingImageBuild),
+		hostRAM:        fakeHostRAM,
+		statFilesystem: fakeNodeFilesystem,
+		projects:       map[string]*project{projectID: p},
+		imageBuilds:    make(map[string]*pendingImageBuild),
 		bootEnvironment: func(_ context.Context, proj *project, env ecosystem.WireUnitSpec) (ecosystem.WireUnit, error) {
 			unit, err := boot(env)
 			if err != nil {

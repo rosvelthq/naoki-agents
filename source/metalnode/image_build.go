@@ -34,6 +34,10 @@ const ensureGitScript = `set -e; if command -v git >/dev/null 2>&1; then exit 0;
 	`else echo "naoki: no supported package manager" >&2; exit 1; fi`
 
 type pendingImageBuild struct {
+	builtAt   time.Time
+	active    int
+	retired   bool
+	diskBytes uint64
 	restored  bool
 	fp        string
 	ext4Path  string
@@ -107,6 +111,11 @@ func (s *server) handleImageBuild(w http.ResponseWriter, r *http.Request) {
 
 	resp, err := s.materializeImageBuild(ctx, fp, req)
 	if err != nil {
+		var admission *admissionError
+		if errors.As(err, &admission) {
+			writeErr(w, http.StatusServiceUnavailable, ecosystem.CodeExhausted, admission.Error())
+			return
+		}
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return
 	}
@@ -120,11 +129,12 @@ func (s *server) handleImageVerify(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	pend := s.pendingBuild(fp)
+	pend := s.acquirePendingBuild(fp)
 	if pend == nil || pend.ext4Path == "" {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "no pending build for fingerprint"})
 		return
 	}
+	defer s.releasePendingBuild(pend, false)
 	workdir := strings.TrimSpace(req.Workdir)
 	if workdir == "" {
 		workdir = pend.workdir
@@ -160,11 +170,14 @@ func (s *server) handleImagePublish(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "registryHost, repository, and tag required"})
 		return
 	}
-	pend := s.pendingBuild(fp)
+	pend := s.acquirePendingBuild(fp)
 	if pend == nil || pend.layoutDir == "" {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "no pending build for fingerprint"})
 		return
 	}
+
+	published := false
+	defer func() { s.releasePendingBuild(pend, published) }()
 
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Minute)
 	defer cancel()
@@ -181,7 +194,7 @@ func (s *server) handleImagePublish(w http.ResponseWriter, r *http.Request) {
 		adv = host
 	}
 	imageRef := fmt.Sprintf("%s/%s@%s", adv, repo, dgst)
-	s.purgeImageBuild(fp)
+	published = true
 	writeJSON(w, http.StatusOK, imagePublishResponse{ImageRef: imageRef, Digest: dgst})
 }
 
@@ -190,6 +203,10 @@ func (s *server) materializeImageBuild(ctx context.Context, fp string, req image
 	if err != nil {
 		return imageBuildResponse{}, err
 	}
+	if err := s.startImageBuild(tag); err != nil {
+		return imageBuildResponse{}, err
+	}
+	defer s.finishImageBuild(tag)
 	projectID := "ib-" + tag[:16]
 	_ = s.destroyProject(context.Background(), projectID)
 
@@ -217,14 +234,11 @@ func (s *server) materializeImageBuild(ctx context.Context, fp string, req image
 		return imageBuildResponse{}, err
 	}
 	defer p.opMu.Unlock()
+	p.buildLimited = true
 
 	fail := func(err error) (imageBuildResponse, error) {
 		_ = s.destroyProjectLocked(projectID, p)
 		return imageBuildResponse{}, err
-	}
-
-	if err := ensureJobBridge(ctx, p); err != nil {
-		return fail(fmt.Errorf("bridge: %w", err))
 	}
 
 	env := ecosystem.WireUnitSpec{
@@ -236,6 +250,14 @@ func (s *server) materializeImageBuild(ctx context.Context, fp string, req image
 		Ports:        []ecosystem.WirePort{{Port: 8022}},
 		RootfsSizeMB: rootfsMB,
 	}
+	if err := s.reserveResources(p, []ecosystem.WireUnitSpec{env}); err != nil {
+		return fail(err)
+	}
+	defer s.releaseResources(p)
+	if err := ensureJobBridge(ctx, p); err != nil {
+		return fail(fmt.Errorf("bridge: %w", err))
+	}
+
 	if _, err := s.bootEnv(ctx, p, env); err != nil {
 		return fail(fmt.Errorf("boot base: %w", err))
 	}
@@ -326,6 +348,14 @@ func (s *server) materializeImageBuild(ctx context.Context, fp string, req image
 	// Give the kernel time to release the loop/disk after Firecracker exits.
 	time.Sleep(2 * time.Second)
 
+	disks, err := buildVMDisks(v)
+	if err != nil {
+		return fail(err)
+	}
+	if err := checkBuildDisks(disks...); err != nil {
+		return fail(err)
+	}
+
 	cmd := append([]string(nil), req.Cmd...)
 	if len(cmd) == 0 {
 		cmd = []string{"/bin/bash"}
@@ -333,6 +363,10 @@ func (s *server) materializeImageBuild(ctx context.Context, fp string, req image
 	cmdJSON, err := json.Marshal(cmd)
 	if err != nil {
 		return fail(fmt.Errorf("encode IMAGE.CMD: %w", err))
+	}
+
+	if err := s.reserveBuildOutput(p, rootfs); err != nil {
+		return fail(err)
 	}
 
 	buildsDir := filepath.Join(dataDir, "image-builds")
@@ -359,13 +393,23 @@ func (s *server) materializeImageBuild(ctx context.Context, fp string, req image
 		return fail(fmt.Errorf("export rootfs: %w", err))
 	}
 
-	if err := saveImageBuildMetadata(stagingDir, fp, workdir); err != nil {
+	builtAt := time.Now().UTC()
+	if err := saveImageBuildMetadataAt(stagingDir, fp, workdir, builtAt); err != nil {
 		return fail(err)
 	}
 	_ = s.destroyProjectLocked(projectID, p)
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	finalDir := filepath.Join(buildsDir, sanitizeID(tag))
 	if err := os.RemoveAll(finalDir); err != nil {
 		return imageBuildResponse{}, fmt.Errorf("replace image build: %w", err)
+	}
+	if old := s.pendingBuildLocked(fp); old != nil {
+		for key, entry := range s.imageBuilds {
+			if entry == old {
+				delete(s.imageBuilds, key)
+			}
+		}
 	}
 	if err := os.Rename(stagingDir, finalDir); err != nil {
 		return imageBuildResponse{}, fmt.Errorf("install image build: %w", err)
@@ -374,8 +418,13 @@ func (s *server) materializeImageBuild(ctx context.Context, fp string, req image
 	ext4Path = filepath.Join(finalDir, "template.ext4")
 	layoutDir = filepath.Join(finalDir, "layout")
 
-	s.mu.Lock()
-	s.imageBuilds[fp] = &pendingImageBuild{
+	if s.imageBuilds == nil {
+		s.imageBuilds = make(map[string]*pendingImageBuild)
+	}
+	delete(s.reservations, p) // transfer the retained disks to the pending record atomically
+	s.imageBuilds[tag] = &pendingImageBuild{
+		builtAt:   builtAt,
+		diskBytes: directoryAllocatedBytes(finalDir),
 		fp:        fp,
 		ext4Path:  ext4Path,
 		layoutDir: layoutDir,
@@ -384,25 +433,15 @@ func (s *server) materializeImageBuild(ctx context.Context, fp string, req image
 		workdir:   workdir,
 		env:       req.Env,
 	}
-	s.mu.Unlock()
 
 	return imageBuildResponse{Digest: digest}, nil
 }
 
 func (s *server) purgeImageBuild(fp string) {
-	pend := s.pendingBuild(fp)
-	if pend == nil {
-		return
-	}
 	s.mu.Lock()
-	for key, p := range s.imageBuilds {
-		if p == pend {
-			delete(s.imageBuilds, key)
-		}
-	}
-	s.mu.Unlock()
-	if pend.ext4Path != "" {
-		_ = os.RemoveAll(filepath.Dir(pend.ext4Path))
+	defer s.mu.Unlock()
+	if pend := s.pendingBuildLocked(fp); pend != nil {
+		s.removeImageBuildLocked(pend)
 	}
 }
 
@@ -438,9 +477,6 @@ func (s *server) verifyImageBuildStep(ctx context.Context, pend *pendingImageBui
 	defer p.opMu.Unlock()
 	defer func() { _ = s.destroyProjectLocked(projectID, p) }()
 
-	if err := ensureJobBridge(ctx, p); err != nil {
-		return fmt.Errorf("bridge: %w", err)
-	}
 	env := ecosystem.WireUnitSpec{
 		Name:           imageBuildEnvName,
 		RootfsTemplate: pend.ext4Path,
@@ -449,6 +485,13 @@ func (s *server) verifyImageBuildStep(ctx context.Context, pend *pendingImageBui
 		Ports:          []ecosystem.WirePort{{Port: 8022}},
 		// Reapply the BUILD environment to the verification clone.
 		Env: pend.env,
+	}
+	if err := s.reserveResources(p, []ecosystem.WireUnitSpec{env}); err != nil {
+		return err
+	}
+	defer s.releaseResources(p)
+	if err := ensureJobBridge(ctx, p); err != nil {
+		return fmt.Errorf("bridge: %w", err)
 	}
 	if _, err := s.bootEnvWithControlUpgrade(ctx, p, env, pend.restored); err != nil {
 		return fmt.Errorf("boot image: %w", err)

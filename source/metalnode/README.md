@@ -43,6 +43,53 @@ and re-attaches from live discovery + gate overlay.
 
 Lab: `.context/.development/scripts/`.
 
+## Limits
+
+Admission is shared by all control planes using this node. Provision, image
+build and verification VMs reserve capacity atomically before boot; adopted VMs
+count too. Rejections return HTTP 503 with the existing `EXHAUSTED` error code
+and log only the capacity reason.
+
+| Knob | Default | Limit |
+|------|---------|-------|
+| `NAOKI_NODE_MAX_VMS` | `64` | Live and reserved VMs |
+| `NAOKI_NODE_MEMORY_BUDGET_PCT` | `85` | Percent of total host RAM committed to guests plus VMM overhead |
+| `NAOKI_NODE_DISK_BUDGET_PCT` | `80` | Percent of data filesystem capacity allowed for physical disk usage and in-flight estimates |
+| `NAOKI_NODE_BUILD_MAX_BYTES` | `21474836480` (20 GiB) | Used ext4 blocks per build, including base image and BUILD output |
+| `NAOKI_NODE_BUILD_MAX_FILES` | `2000000` | Used ext4 inodes per build |
+| `NAOKI_NODE_PENDING_BUILD_TTL` | `6h` | Time from build completion to pending-build expiry (Go duration) |
+
+Admission memory overhead is a fixed 128 MiB per VM, including adopted VMs.
+Disk admission uses `statfs` physical usage plus in-flight reservations and the
+new request's estimate: the template's allocated blocks (`st.Blocks * 512`)
+plus 256 MiB per ephemeral mount (including the default `/workspace`). Sparse
+holes, apparent disk sizes and requested `RootfsSizeMB` growth do not consume
+the physical budget. Uncached templates are remeasured before cloning. Pending
+build disks/layouts already count in filesystem usage; build export staging is
+reserved using allocated bytes. The expanded-byte build cap remains separate.
+Free filesystem inodes must remain at least 5% (fixed).
+
+An unreadable VM config/disk counts as one VM with its known guest memory (or
+1 GiB if unknown), plus 128 MiB overhead and zero disk, with one warning per VM.
+Unknown host capacity rejects admission. After adoption/restoration, startup
+logs numeric VM/memory commitments and physical disk usage against each budget.
+Invalid knob values use defaults
+(percentages must be 1–100, other numeric limits must be positive).
+
+Build usage is checked on the extracted template before cloning and across the
+stopped build VM's rootfs and ephemeral disks before export. Over-limit builds
+fail and discard their VM disks. Measurement reads ext4 superblock counters
+without host mounts, including when extraction runs in the disk helper.
+
+Pending expiry is checked every minute and before verify/publish. In-flight
+verify/publish operations pin their artifacts until completion. Completion time
+is persisted in `pending.json`; restarts preserve the original deadline, and
+legacy builds use the disk's mtime. Successful publish removes artifacts once
+all users finish. VMM CPU/memory cgroup enforcement requires
+`NAOKI_FIRECRACKER_JAILER=1`; with the jailer disabled the node logs one startup
+warning and preserves the existing launch behavior. The fixed H3 helper limits
+below remain in effect.
+
 ## Guest control over vsock
 
 New VMs always have a vsock device (CID 3, guest port 9090). Host HTTP and PTY

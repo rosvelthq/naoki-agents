@@ -52,6 +52,10 @@ func dataDirFromEnv() string {
 
 type server struct {
 	mu                 sync.Mutex
+	reservations       map[*project]map[string]resourceCommitment
+	hostRAM            func() (uint64, error)
+	statFilesystem     func(string) (nodeFilesystem, error)
+	building           map[string]bool
 	projects           map[string]*project
 	imageBuilds        map[string]*pendingImageBuild
 	scripts            string
@@ -62,6 +66,7 @@ type server struct {
 }
 
 type project struct {
+	buildLimited  bool
 	mu            sync.RWMutex
 	opMu          sync.Mutex
 	jobID         string
@@ -79,6 +84,8 @@ type project struct {
 }
 
 type vm struct {
+	resources        resourceCommitment
+	resourceWarning  sync.Once
 	controlTransport string
 	jail             *vmJail
 	name             string
@@ -130,6 +137,8 @@ func runServe() {
 		}
 	}
 
+	logVMMIsolation()
+
 	if err := recoverDiskHelpers(); err != nil {
 		log.Fatal(err)
 	}
@@ -159,6 +168,10 @@ func runServe() {
 	if err := s.restoreImageBuilds(); err != nil {
 		log.Printf("restore pending image builds: %v", err)
 	}
+	s.logResourceHeadroom()
+	shutdownCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	go s.expireImageBuildsLoop(shutdownCtx)
 	mux := s.routes()
 
 	addr := os.Getenv("NAOKI_METALNODE_ADDR")
@@ -172,8 +185,6 @@ func runServe() {
 		serverErr <- httpServer.ListenAndServe()
 	}()
 
-	shutdownCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 	select {
 	case err := <-serverErr:
 		if !errors.Is(err, http.ErrServerClosed) {
@@ -347,20 +358,6 @@ func (s *server) handleCreate(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
 	defer cancel()
 
-	if created {
-		if err := ensureJobBridge(ctx, p); err != nil {
-			_ = s.destroyProjectLocked(projectID, p)
-			writeJSON(w, http.StatusAccepted, ecosystem.WireEcosystem{
-				ID:        projectID,
-				Namespace: projectID + ".naoki.local",
-				Status:    ecosystem.WireStatusFailed,
-				Error:     err.Error(),
-				Code:      ecosystem.CodeInternal,
-			})
-			return
-		}
-	}
-
 	existing := p.environmentNames()
 	wanted := make(map[string]struct{}, len(req.Units))
 	pending := make([]ecosystem.WireUnitSpec, 0, len(req.Units))
@@ -390,6 +387,29 @@ func (s *server) handleCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if err := s.reserveResources(p, pending); err != nil {
+		s.rollbackCreate(projectID, p, created, nil)
+		if !created {
+			s.resetProjectTTL(projectID, p, req.TTLMinutes)
+		}
+		writeErr(w, http.StatusServiceUnavailable, ecosystem.CodeExhausted, err.Error())
+		return
+	}
+	defer s.releaseResources(p)
+	if created {
+		if err := ensureJobBridge(ctx, p); err != nil {
+			_ = s.destroyProjectLocked(projectID, p)
+			writeJSON(w, http.StatusAccepted, ecosystem.WireEcosystem{
+				ID:        projectID,
+				Namespace: projectID + ".naoki.local",
+				Status:    ecosystem.WireStatusFailed,
+				Error:     err.Error(),
+				Code:      ecosystem.CodeInternal,
+			})
+			return
+		}
+	}
+
 	responses := make([]ecosystem.WireUnit, 0, len(pending))
 	added := make([]string, 0, len(pending))
 	for _, env := range pending {
@@ -403,6 +423,11 @@ func (s *server) handleCreate(w http.ResponseWriter, r *http.Request) {
 			}
 			responses = append(responses, resp)
 			s.rollbackCreate(projectID, p, created, added)
+			var admission *admissionError
+			if errors.As(bootErr, &admission) {
+				writeErr(w, http.StatusServiceUnavailable, ecosystem.CodeExhausted, admission.Error())
+				return
+			}
 			writeJSON(w, http.StatusAccepted, ecosystem.WireEcosystem{
 				ID:        projectID,
 				Namespace: projectID + ".naoki.local",
@@ -778,6 +803,14 @@ func (s *server) bootEnvWithControlUpgrade(ctx context.Context, p *project, env 
 		return ecosystem.WireUnit{}, err
 	}
 	cloneTemplate := func(template string) error {
+		if err := s.reserveActualRootfs(p, name, template); err != nil {
+			return err
+		}
+		if p.buildLimited {
+			if err := checkBuildDisks(template); err != nil {
+				return err
+			}
+		}
 		if err := cloneRootfsForVM(template, rootfs); err != nil {
 			return fmt.Errorf("rootfs clone: %w", err)
 		}
@@ -1013,8 +1046,12 @@ func (s *server) destroyProjectLocked(projectID string, p *project) error {
 		s.mu.Unlock()
 		return errors.New("not found")
 	}
+	releaseAfterCleanup := s.reserveTeardownLocked(p)
 	delete(s.projects, projectID)
 	s.mu.Unlock()
+	if releaseAfterCleanup {
+		defer s.releaseResources(p)
+	}
 
 	p.mu.Lock()
 	p.ttlGeneration++

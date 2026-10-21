@@ -140,6 +140,10 @@ func runServe() {
 		}
 	}
 	initNetworkConfig()
+	// Rebuilt on every start; on failure new bridges retry and refuse.
+	if err := ensureGuestFirewall(context.Background(), true); err != nil {
+		log.Printf("guest firewall: %v", err)
+	}
 	scripts := metalnodeRootfsDir()
 	s := &server{
 		projects:    make(map[string]*project),
@@ -1030,7 +1034,7 @@ func (s *server) destroyProjectLocked(projectID string, p *project) error {
 	}
 	// Drop any leftover per-VM disks for this job (failed boots, races).
 	_ = os.RemoveAll(filepath.Join(dataDir, "vms", sanitizeID(projectID)))
-	teardownJobBridge(p.bridge)
+	teardownJobBridge(p.bridge, fmt.Sprintf("%s%d.0/24", subnetPrefix(), p.subnetOctet))
 	s.persistState()
 	return nil
 }

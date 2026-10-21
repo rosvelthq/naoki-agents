@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-func TestOCIStartQuotesValuesAndRejectsInvalidNames(t *testing.T) {
+func TestOCIStartQuotesValuesAndDropsInvalidNames(t *testing.T) {
 	script, err := os.ReadFile("rootfs/build-rootfs-from-oci.sh")
 	if err != nil {
 		t.Fatal(err)
@@ -32,7 +32,7 @@ func TestOCIStartQuotesValuesAndRejectsInvalidNames(t *testing.T) {
 			value := "' quotes $HOME $(touch " + shellQuote(marker) + ") `false`"
 			entry := "VALUE=" + value
 			if invalid {
-				entry = "X;false=value"
+				entry += "\nX;false=private-invalid-value\n1BAD=another-private-value"
 			}
 			config := filepath.Join(dir, "config")
 			writeTestFile(t, config, "/bin/sh\n---\n-c\nprintf '%s' \"$VALUE\"\n---\n/\n---\n"+entry+"\n", 0o600)
@@ -41,19 +41,19 @@ func TestOCIStartQuotesValuesAndRejectsInvalidNames(t *testing.T) {
 			cmd := exec.Command("bash", generator, root, config)
 			cmd.Dir = dir
 			out, err := cmd.CombinedOutput()
-			if invalid {
-				if err == nil {
-					t.Fatal("invalid image variable name accepted")
-				}
-				return
-			}
 			if err != nil {
 				t.Fatalf("generate launcher: %v: %s", err, out)
+			}
+			if invalid && (!strings.Contains(string(out), "warning:") || !strings.Contains(string(out), "X") || !strings.Contains(string(out), "1BAD") || strings.Contains(string(out), "private")) {
+				t.Fatalf("missing name-only warning: %s", out)
 			}
 			launcher := filepath.Join(root, "usr/local/lib/naoki/oci-start.sh")
 			contents, err := os.ReadFile(launcher)
 			if err != nil {
 				t.Fatal(err)
+			}
+			if bytes.Contains(contents, []byte("private")) || bytes.Contains(contents, []byte("1BAD")) {
+				t.Fatal("invalid image variable reached launcher")
 			}
 			// The fixture must not consult a real host runtime.env.
 			contents = bytes.ReplaceAll(contents, []byte("/usr/local/lib/naoki/runtime.env"), []byte(filepath.Join(dir, "absent.env")))
@@ -68,6 +68,26 @@ func TestOCIStartQuotesValuesAndRejectsInvalidNames(t *testing.T) {
 				t.Fatal("image value was executed")
 			}
 		})
+	}
+}
+
+func TestOCIStartRejectsNULBeforeParsing(t *testing.T) {
+	script, err := os.ReadFile("rootfs/build-rootfs-from-oci.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := bytes.Index(script, []byte("quote_sh()"))
+	end := bytes.Index(script, []byte("# apply_pod_runtime_contract"))
+	for _, entry := range []string{"VALUE=private\x00value", "BAD-NAME=private\x00value", "NA\x00ME=value"} {
+		dir := t.TempDir()
+		config := filepath.Join(dir, "config")
+		writeTestFile(t, config, "/bin/true\n---\n---\n/\n---\n"+entry+"\n", 0o600)
+		generator := filepath.Join(dir, "generate.sh")
+		writeTestFile(t, generator, "set -eu\n"+string(script[start:end])+"\nwrite_oci_start \"$1\" \"$2\"\n", 0o755)
+		out, err := exec.Command("bash", generator, dir, config).CombinedOutput()
+		if err == nil || !strings.Contains(string(out), "NUL byte") || strings.Contains(string(out), "private") {
+			t.Fatalf("NUL was not rejected safely: %v: %s", err, out)
+		}
 	}
 }
 

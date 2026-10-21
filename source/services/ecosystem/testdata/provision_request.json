@@ -34,7 +34,6 @@
           "readOnly": true
         }
       ],
-      "rootfsTemplate": "/var/lib/naoki/image-builds/example/template.ext4",
       "rootfsSizeMB": 20480
     }
   ],

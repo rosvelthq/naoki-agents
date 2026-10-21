@@ -60,6 +60,7 @@ func (s *server) reconcileRuntime() error {
 	merged := buildFromLiveWithOverlay(live, st)
 
 	keepBridges := map[string]struct{}{}
+	keepSubnets := map[string]struct{}{}
 	keepTaps := map[string]struct{}{}
 	keepVMDirs := map[string]struct{}{}
 	keepPorts := map[int]struct{}{}
@@ -80,6 +81,7 @@ func (s *server) reconcileRuntime() error {
 		s.mu.Unlock()
 		readopted++
 		trackProjectKeeps(p, keepBridges, keepTaps, keepVMDirs, keepPorts)
+		keepSubnets[fmt.Sprintf("%s%d.0/24", subnetPrefix(), p.subnetOctet)] = struct{}{}
 		_ = s.refreshProjectNetwork(context.Background(), p)
 		s.configureProjectHosts(context.Background(), p)
 		p.refreshRunningStatus()
@@ -87,6 +89,9 @@ func (s *server) reconcileRuntime() error {
 
 	// Anything still live but not adopted must stay out of GC.
 	for _, v := range live {
+		if octet := subnetOctetFromGateway(v.Gateway); octet > 0 {
+			keepSubnets[fmt.Sprintf("%s%d.0/24", subnetPrefix(), octet)] = struct{}{}
+		}
 		if v.Bridge != "" {
 			keepBridges[v.Bridge] = struct{}{}
 		}
@@ -102,6 +107,7 @@ func (s *server) reconcileRuntime() error {
 		log.Printf("reconcile: skipping orphan GC after discovery failure")
 	} else {
 		gcOrphanNetwork(keepBridges, keepTaps)
+		cleanupStaleBridgeEgress(context.Background(), keepBridges, keepSubnets)
 		gcOrphanDNS(keepBridges)
 		gcOrphanJails(keepVMDirs)
 		gcOrphanVMDirs(keepVMDirs)
@@ -393,7 +399,7 @@ func cleanupDurableProjectResources(dp durableProject) {
 	for _, pid := range findDNSByGateway(dp.Gateway) {
 		killDNS(pid)
 	}
-	teardownJobBridge(dp.Bridge)
+	teardownJobBridge(dp.Bridge, fmt.Sprintf("%s%d.0/24", subnetPrefix(), dp.SubnetOctet))
 	if dp.JobID != "" {
 		_ = os.RemoveAll(filepath.Join(dataDir, "vms", sanitizeID(dp.JobID)))
 	}
@@ -432,7 +438,7 @@ func gcOrphanNetwork(keepBridges, keepTaps map[string]struct{}) {
 			if _, keep := keepBridges[name]; keep {
 				continue
 			}
-			_ = runCmd(context.Background(), "sudo", "ip", "link", "delete", name)
+			teardownJobBridge(name, "")
 		case isNaokiTap(name):
 			if _, keep := keepTaps[name]; keep {
 				continue

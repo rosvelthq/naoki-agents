@@ -28,7 +28,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-HOST="${NAOKI_OVH_HOST:-ubuntu@node.example.com}"
+HOST="${NAOKI_OVH_HOST:-ubuntu@naoki-node-1}"
 SSH_KEY="${NAOKI_OVH_SSH_KEY:-$HOME/.ssh/id_ed25519_example_stage_ca}"
 
 PROBE_BASE=/opt/naoki-probe

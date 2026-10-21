@@ -189,7 +189,9 @@ func TestJailerFlagOffParity(t *testing.T) {
 	}
 	defer stopFirecracker(pid)
 	var raw []byte
-	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+	// Generous: a fresh script's first exec waits on the OS's malware
+	// assessment on macOS, seconds under load. Success breaks out early.
+	for deadline := time.Now().Add(15 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
 		raw, err = os.ReadFile(capture)
 		if err == nil && len(raw) > 0 {
 			break

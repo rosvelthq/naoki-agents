@@ -48,8 +48,7 @@ func goldenCases() []goldenCase {
 						{Path: "/workspace", Ephemeral: true},
 						{Path: "/opt/cache", ReadOnly: true},
 					},
-					RootfsTemplate: "/var/lib/naoki/image-builds/example/template.ext4",
-					RootfsSizeMB:   20480,
+					RootfsSizeMB: 20480,
 				}},
 			},
 			empty: func() any { return &WireProvisionRequest{} },
@@ -225,5 +224,17 @@ func TestGoldenFixtures_CoverEveryMessage(t *testing.T) {
 		if !covered[name] {
 			t.Errorf("%s crosses the network and has no golden fixture", name)
 		}
+	}
+}
+
+// A host path from a caller must never pick the disk a VM boots from.
+func TestProvisionIgnoresCallerRootfsTemplate(t *testing.T) {
+	var req WireProvisionRequest
+	body := `{"environments":[{"name":"web","rootfsTemplate":"/etc/shadow"}]}`
+	if err := json.Unmarshal([]byte(body), &req); err != nil {
+		t.Fatal(err)
+	}
+	if len(req.Units) != 1 || req.Units[0].RootfsTemplate != "" {
+		t.Fatalf("rootfsTemplate decoded from the wire: %#v", req.Units)
 	}
 }

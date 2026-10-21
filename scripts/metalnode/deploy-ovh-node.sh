@@ -3,7 +3,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-HOST="${NAOKI_OVH_HOST:-ubuntu@node.example.com}"
+HOST="${NAOKI_OVH_HOST:-ubuntu@naoki-node-1}"
 SSH_KEY="${NAOKI_OVH_SSH_KEY:-$HOME/.ssh/id_ed25519_example_stage_ca}"
 REMOTE_BASE="${NAOKI_OVH_REMOTE_BASE:-/opt/naoki}"
 MODE="${1:-cloud}" # cloud | spike
@@ -164,7 +164,28 @@ echo "--- env ---"
 sudo grep -E '^(NAOKI_METALNODE_|NAOKI_NAOKIPOD_|NAOKI_NODE_PUBLISH)' /etc/naoki/nknode.env || true
 echo "--- healthz ---"
 ADDR="$(sudo grep '^NAOKI_METALNODE_ADDR=' /etc/naoki/nknode.env | tail -1 | cut -d= -f2-)"
-curl -fsS --connect-timeout 3 "http://${ADDR}/healthz" || curl -fsS --connect-timeout 3 http://127.0.0.1:8090/healthz
+HEALTHZ_DEADLINE=$((SECONDS + 60))
+while true; do
+  HEALTHZ_REMAINING=$((HEALTHZ_DEADLINE - SECONDS))
+  if (( HEALTHZ_REMAINING <= 0 )); then
+    echo "nknode healthz did not become ready within 60 seconds" >&2
+    exit 1
+  fi
+  if (( HEALTHZ_REMAINING > 3 )); then HEALTHZ_REMAINING=3; fi
+  if curl -fsS --connect-timeout 3 --max-time "$HEALTHZ_REMAINING" "http://${ADDR}/healthz"; then
+    break
+  fi
+  HEALTHZ_REMAINING=$((HEALTHZ_DEADLINE - SECONDS))
+  if (( HEALTHZ_REMAINING > 3 )); then HEALTHZ_REMAINING=3; fi
+  if (( HEALTHZ_REMAINING > 0 )) && curl -fsS --connect-timeout 3 --max-time "$HEALTHZ_REMAINING" http://127.0.0.1:8090/healthz; then
+    break
+  fi
+  if (( SECONDS < HEALTHZ_DEADLINE )); then
+    HEALTHZ_REMAINING=$((HEALTHZ_DEADLINE - SECONDS))
+    if (( HEALTHZ_REMAINING > 2 )); then HEALTHZ_REMAINING=2; fi
+    sleep "$HEALTHZ_REMAINING"
+  fi
+done
 echo
 echo "--- layout ---"
 ls -la /opt/naoki/

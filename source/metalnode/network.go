@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"fmt"
+	"log"
 	"net"
 	"os"
 	"os/exec"
@@ -73,6 +74,10 @@ func ensureJobBridge(ctx context.Context, p *project) error {
 	}
 	if p.subnetOctet <= 0 || p.subnetOctet > 250 {
 		return fmt.Errorf("job subnet not allocated")
+	}
+	// No bridge comes up without the guest firewall in front of it.
+	if err := ensureGuestFirewall(ctx, false); err != nil {
+		return err
 	}
 	p.gateway = fmt.Sprintf("%s%d.1", subnetPrefix(), p.subnetOctet)
 	p.bridge = bridgeName(p.jobID)
@@ -313,9 +318,10 @@ func refreshJobDNS(ctx context.Context, p *project) error {
 	}
 	stopJobDNS(p)
 	_ = runCmd(ctx, "sudo", "systemctl", "stop", "dnsmasq")
-	// Forward unknown names to upstream DNS so Pods can reach package registries
+	// Forward unknown names to public DNS so Pods can reach package registries
 	// (npm, etc.). Service names still win via --address= below. Inbound stays on
 	// the job bridge only — this is egress resolution, not opening the host.
+	// Never the host's resolver: it answers tailnet names.
 	args := []string{
 		"dnsmasq",
 		"--keep-in-foreground",
@@ -323,7 +329,7 @@ func refreshJobDNS(ctx context.Context, p *project) error {
 		"--except-interface=lo",
 		"--interface=" + p.bridge,
 		"--listen-address=" + p.gateway,
-		"--resolv-file=/etc/resolv.conf",
+		"--no-resolv",
 		"--server=1.1.1.1",
 		"--server=8.8.8.8",
 		"--port=53",
@@ -590,9 +596,35 @@ func teardownVMNetwork(v *vm) {
 	}
 }
 
-func teardownJobBridge(bridge string) {
+func teardownJobBridge(bridge, subnet string) {
 	if bridge == "" {
 		return
 	}
-	_ = runCmd(context.Background(), "sudo", "ip", "link", "delete", bridge)
+	ctx := context.Background()
+	// Orphan GC may have no durable subnet. Read it before deleting the link.
+	if subnet == "" {
+		interfaces, err := egressInterfaces(ctx)
+		if err != nil {
+			log.Printf("bridge %s: read egress subnet: %v", bridge, err)
+		}
+		for _, iface := range interfaces {
+			if iface.Name != bridge {
+				continue
+			}
+			for _, addr := range iface.Addresses {
+				_, network, err := net.ParseCIDR(fmt.Sprintf("%s/%d", addr.Local, addr.PrefixLen))
+				if err == nil && allocatedSubnet(network.String()) {
+					subnet = network.String()
+					break
+				}
+			}
+		}
+	}
+	removed, err := removeBridgeEgress(ctx, func(ruleBridge, ruleSubnet string) bool {
+		return ruleBridge == bridge || (subnet != "" && ruleSubnet == subnet)
+	})
+	log.Printf("bridge %s: egress removed=%d err=%v", bridge, removed, err)
+	if err := runCmd(ctx, "sudo", "ip", "link", "delete", bridge); err != nil {
+		log.Printf("bridge %s: delete: %v", bridge, err)
+	}
 }

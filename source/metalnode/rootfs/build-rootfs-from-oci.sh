@@ -224,6 +224,12 @@ write_oci_start() {
   local -a entrypoint=() cmd=() envvars=()
   local workdir="/" line
 
+  # Bash variables cannot retain NUL bytes; reject before read can discard them.
+  if IFS= read -r -d '' line <"$config_file"; then
+    echo "invalid image config: NUL byte" >&2
+    return 1
+  fi
+
   while IFS= read -r line || [[ -n "$line" ]]; do
     if [[ "$line" == "---" ]]; then
       case "$section" in
@@ -255,8 +261,8 @@ write_oci_start() {
       key="${ev%%=*}"
       val="${ev#*=}"
       if [[ ! "$key" =~ ^[a-zA-Z_][a-zA-Z0-9_]*$ ]]; then
-        echo "invalid image environment name" >&2
-        return 1
+        printf 'warning: dropping invalid image environment name %q\n' "$key" >&2
+        continue
       fi
       printf 'export %s=' "$key"
       quote_sh "$val"

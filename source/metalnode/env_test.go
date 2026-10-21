@@ -63,3 +63,19 @@ func TestAttachBootEnvUsesBootEnv(t *testing.T) {
 		t.Fatalf("PORT=%q", got.Env["PORT"])
 	}
 }
+
+func TestOwnEnvironmentStillRejectsInvalidNamesAndNUL(t *testing.T) {
+	for _, env := range []map[string]string{
+		{"BAD-NAME": "value"}, {"1BAD": "value"}, {"": "value"},
+		{"VALUE": "nul\x00value"}, {"BAD-NAME": "nul\x00value"}, {"NA\x00ME": "value"},
+	} {
+		if err := validateUnitInputs(ecosystem.WireUnitSpec{Name: "app", Env: env}); err == nil {
+			t.Fatal("API environment accepted invalid input")
+		}
+		for key := range env {
+			if _, err := runtimeEnvContents([]string{key}, env); err == nil {
+				t.Fatal("runtime environment accepted invalid input")
+			}
+		}
+	}
+}

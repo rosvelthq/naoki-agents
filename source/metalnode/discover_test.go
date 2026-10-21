@@ -134,6 +134,18 @@ func TestDiscoverLiveVMs(t *testing.T) {
 	if got[0].FcPID != pid || got[0].Bridge != "br-ntest" {
 		t.Fatalf("%+v", got[0])
 	}
+	if got[0].ControlTransport != "" {
+		t.Fatal("legacy VM marked vsock")
+	}
+	cfg["vsock"] = vsockConfig(vmDir)
+	if err := writeJSONFile(cfgPath, cfg); err != nil {
+		t.Fatal(err)
+	}
+	got, err = discoverLiveVMs(root)
+	if err != nil || len(got) != 1 || got[0].ControlTransport != controlVsock {
+		t.Fatalf("vsock discovery: %+v %v", got, err)
+	}
+
 }
 
 func TestBuildFromLiveWithOverlayEmptyGate(t *testing.T) {

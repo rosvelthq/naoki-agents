@@ -10,7 +10,7 @@
 
 ```text
 naoki-agents ──HTTP──► nknode serve ──► Firecracker Pod
-                              └── :9090/exec ──► nkpod
+                              └── vmDir/vsock.sock ──vsock:9090──► nkpod
 ```
 
 ## Runtime map (SoT vs publish gate)
@@ -42,3 +42,297 @@ Never run a bare `nknode` expecting a safe CLI — use an explicit subcommand.
 and re-attaches from live discovery + gate overlay.
 
 Lab: `.context/.development/scripts/`.
+
+## Guest control over vsock
+
+New VMs always have a vsock device (CID 3, guest port 9090). Host HTTP and PTY
+connections use `<vmDir>/vsock.sock` and the Firecracker `CONNECT 9090` handshake.
+The guest agent defaults to AF_VSOCK only. For local development, explicitly run
+`nkpod -tcp-listen 127.0.0.1:9090`; the node's thin init never supplies that flag.
+OCI template layout revision 14 refreshes both nkpod and its launcher. Explicit
+rootfs templates must also contain the new agent/launcher; an old TCP-only
+snapshot cannot boot successfully through the new control channel.
+
+`controlTransport: "vsock"` is persisted per VM. Discovery also recognizes the
+vsock device in `config.json`, including when state is missing. Only VMs with no
+vsock marker in either source retain legacy TCP control. A vsock connection error
+never retries the VM's IP. Application networking and published ports are unchanged.
+
+Manual node validation (not covered by unit tests):
+
+1. Keep a pre-upgrade VM alive and record its project/name and Firecracker PID.
+   Deploy the updated node, guest sources and rootfs builder together. Create a
+   disposable VM from an OCI image using the normal provision API.
+2. Check its `config.json` for `vsock`, `nknode status` for
+   `controlTransport: "vsock"`, and `test -S <vmDir>/vsock.sock`. With jailer on,
+   confirm `readlink <vmDir>/vsock.sock` targets that VM's jail `run/vsock.sock`,
+   and `stat -c '%u:%g %a' <jail-root>/run` matches its reserved UID/GID and 700.
+3. Through the normal exec API, run `ss -lntp` inside the guest: nkpod must have
+   no TCP listener, including :9090. Without `ss`, check `/proc/net/tcp` and
+   `/proc/net/tcp6` for LISTEN entries (state `0A`) on hex port `2382`.
+   Execute `printf vsock-ok`; open a PTY, run a command and resize the terminal.
+4. Verify exec and PTY on the legacy VM too. Restart nknode, confirm both PIDs
+   survive and both transports still work. Repeat the disposable-VM check with
+   jailer off/on, then delete disposable projects through the normal API.
+5. Rollback: stop new provisioning and drain/delete **all vsock VMs** across
+   stage and prod while this binary can still control them. Then restore the
+   previous node, nkpod source/binary and rootfs builder together and restart.
+   Rebuild templates with that version. Do not run a TCP-only node against live
+   vsock VMs; its adoption health check cannot reach them. Keep jail reservations
+   and use a jailer-aware rollback binary while any jailed legacy VM remains.
+
+Protocol reference: [Firecracker v1.11.0 vsock](https://github.com/firecracker-microvm/firecracker/blob/v1.11.0/docs/vsock.md).
+
+## Firecracker jailer (opt-in)
+
+`NAOKI_FIRECRACKER_JAILER=1` or `true` makes **new** VMs use the official
+Firecracker v1.11.0 jailer. Unset/other values retain the legacy launch command,
+host config paths, socket and root-owned TAP. There is no fallback to an
+unjailed launch when an enabled jailer fails. Existing VMs keep their launch
+mode. Discovery handles both modes even when the flag is subsequently disabled.
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `NAOKI_JAILER_BINARY` | `jailer` on PATH | Official jailer matching Firecracker |
+| `NAOKI_JAILER_CHROOT_BASE` | `${NAOKI_METALNODE_DATA_DIR:-/var/lib/naoki}/jailer` | Must share a filesystem with VM disks and kernel |
+| `NAOKI_JAILER_UID_MIN` | `200000` | First UID and GID of a dedicated, unused host range |
+| `NAOKI_JAILER_UID_COUNT` | `10000` | Number of paired UID/GID identities |
+
+Reserve this UID/GID range for nknode; do not assign it to host accounts or
+another node instance. Root and zero-sized/invalid ranges are rejected. Each
+boot reserves the first available pair under a mutex in
+`<dataDir>/jailer-state/<id>.json` before creating VM resources. The ID is a
+128-bit hash of the absolute VM directory. Reservations include the actual
+chroot base, executable and cgroup parent, are published atomically, and remain
+until cleanup succeeds. Duplicate IDs, duplicate UIDs and malformed records
+fail closed. Thus concurrent boots, restart adoption and a changed range do not
+reuse an occupied identity. `state.json` also carries the jail metadata, but
+cannot invent a live VM. Keep the reservation directory across deployments.
+
+The jail layout is `<base>/<firecracker executable basename>/<id>/root/`:
+
+- `resources/vmlinux`, `resources/config.json`: root-owned, readable hard links.
+- `resources/rootfs.ext4`, `resources/ephemeral-N.ext4`: hard links to per-VM
+  writable disks, owned by the VM UID/GID with mode 0600. Shared templates are
+  never chowned or linked into a jail.
+- `run/firecracker.sock`: API socket. `run/vsock.sock`: guest control socket.
+  `run/` is private to the VM UID; `<vmDir>/vsock.sock` is a host-side symlink
+  to the latter socket. The VMM config uses `/run/vsock.sock` inside the jail.
+- The official jailer copies the VMM and creates/owns its required device nodes
+  and directories. No recursive chown of the kernel or jail assets is used.
+
+Base directories and binaries must be root-controlled and not writable by
+unprivileged users. Nonregular resource files are rejected. Hard-link failures
+(e.g. a separate filesystem) fail the boot. Firecracker stays in the host network
+namespace, with the existing TAP/bridge policy; only TAP ownership changes.
+Neither `--daemonize` nor `--new-pid-ns` is passed, so jailer execs Firecracker
+without changing the tracked PID. Discovery checks the exact VMM executable
+name, ID, config argument, `/proc/<pid>/root`, UID/GID and cgroup membership.
+Ambiguous jail discovery preserves files/state and stops daemon startup for repair.
+
+### Cgroup v2 under systemd
+
+The supplied unit requires **systemd >=254** for `DelegateSubgroup=supervisor`
+when enabling jailer. `Delegate=yes` exposes controllers within the service;
+`KillMode=process` remains unchanged. The subtree is:
+
+```text
+system.slice/nknode.service/          (empty; cpu and memory enabled)
+├── supervisor/                     (nknode, helpers, legacy VMs; unbounded)
+└── microvms/                       (empty; cpu and memory enabled)
+    └── <id>/                       (one jailed Firecracker)
+```
+
+On the first flag-on start, nknode moves any surviving legacy processes from
+the service root to `supervisor` without signalling them, then enables the
+controllers. This satisfies cgroup v2's no-internal-process rule. Subsequent
+starts are placed directly in `supervisor` by systemd. The parent is derived
+from `/proc/self/cgroup`, not assumed to be a global `/firecracker` cgroup.
+
+Each jailer gets `--cgroup-version 2 --parent-cgroup <service>/microvms` and:
+
+- `cpu.max = vcpu_count * 100000` with a 100000 µs period (quota, not CPU pinning).
+- `memory.max = (guest MiB + max(128 MiB, guest MiB / 4)) * 1048576`.
+  The margin covers VMM overhead and charged disk cache; it is not guest RAM.
+- `memory.swap.max = 0`.
+
+Explicit deletion, TTL, failed boot and startup orphan GC remove the jail and
+its cgroup. Cleanup retries a busy cgroup briefly after killing an adopted VM;
+if removal fails, it logs the error and keeps the UID reserved for a later GC.
+Do not remove live reservations or chroots manually.
+
+The deploy script downloads the release archive and its published
+`.sha256.txt` over HTTPS, verifies SHA-256 before extraction, and installs only
+the matching jailer beside the existing Firecracker. It checks both versions
+and leaves the service stop/restart sequence unchanged. The checksum is fetched
+from the same official release; it is not an independently pinned signature.
+
+Before enabling: confirm systemd version, cgroup v2, both binary versions, an
+unused UID/GID range and shared device IDs (`stat -c %d`) for data/chroot paths.
+Keep a legacy VM alive, enable the flag in a systemd drop-in, restart nknode and
+create two disposable VMs. Check distinct nonzero users with `ps`, root and
+ownership via `/proc/<pid>/root`, `/run/firecracker.sock`, and the three cgroup
+limit files. For a 2-vCPU/512-MiB VM expect `200000 100000`, `671088640`, `0`.
+Restart nknode again and verify both legacy and jailed VMs retain their PIDs
+and endpoints. Delete disposable VMs and check that their jail, cgroup and
+reservation disappear. A missing jailer or invalid resource must fail boot
+without leaving a TAP, jail or reservation.
+
+Rollback: set `NAOKI_FIRECRACKER_JAILER=0` and restart **this jailer-aware binary**;
+existing jailed VMs remain adopted and new VMs use the legacy launch path.
+Keep delegation and reservations while any jailed VM exists. Reverting to an
+older binary requires draining the jailed VMs first. Linux/KVM execution,
+controller enforcement and mixed-population restart must be validated on the
+node; the portable unit tests do not emulate the kernel or systemd.
+
+References: [Firecracker v1.11.0 jailer](https://github.com/firecracker-microvm/firecracker/blob/v1.11.0/docs/jailer.md),
+[systemd delegation](https://www.freedesktop.org/software/systemd/man/latest/systemd.resource-control.html#DelegateSubgroup=).
+
+## H3: disposable disk helper
+
+`NAOKI_DISK_HELPER=1` (or `true`) enables the new path; the default is **OFF**.
+OFF retains the existing host disk/image pipeline. ON requires H1's jailer;
+missing assets, errors or limits reject the operation, with **no host fallback**.
+Existing tenant VMs are neither restarted nor rewritten. H2's recorded transport
+continues to control live legacy TCP and vsock VMs independently of this flag.
+
+The helper boots a separate, operator-built trusted root image, pinned by
+`NAOKI_DISK_HELPER_IMAGE_SHA256`, at the absolute `NAOKI_DISK_HELPER_IMAGE` path.
+The image must be root-owned, regular, at most 2 GiB and not group/world writable;
+its directories must be root-controlled, as must the kernel and jailer assets.
+No customer image is ever booted as a helper. Each operation clones that trusted
+image, gets a fresh 128-GiB sparse scratch disk, and uses the existing H1 UID/GID
+allocator, jail, cgroup and H2 vsock transport. There is **no NIC, TAP, network
+configuration, registry credential, host filesystem share or general exec API**
+in a helper. `nkpod -disk-helper` exposes only health and a single-use disk job;
+normal nkpod does not expose the disk endpoint. Helper disks are never reused.
+
+The host resolves registry credentials and downloads **compressed** OCI blobs.
+It streams those blobs and bounded metadata to the helper without tar extraction
+or decompression. The helper verifies blobs and DiffIDs, flattens/extracts layers,
+applies the existing confined runtime overlay, formats disks, repairs/resizes
+ext4, injects `runtime.env`, and exports OCI. Export retains the existing runtime
+environment exclusions. Preparation upgrades the cloned disk's nkpod from the
+trusted helper image, so an old pending build can start over H2 vsock when ON.
+No code from the customer disk is executed during preparation. The helper may
+still be compromised by a filesystem parser bug; it is always treated as an
+untrusted producer by the host and destroyed after the job.
+
+The return protocol is fixed-name, length-prefixed files with SHA256 trailers,
+not tar extraction. The host rejects unknown paths, links, duplicates, truncated
+streams, extra trailing bytes, oversized frames and incorrect hashes. OCI output
+also requires blob hashes matching filenames, a complete single-image descriptor
+graph with matching sizes, supported media types and no external URLs. Raw disks
+remain opaque bytes: hashes do **not** establish that their filesystems are safe.
+Private staging is installed only after complete validation and helper shutdown.
+Failed preparation preserves the original disk; failed exports are not published.
+
+Limits are deliberately fixed for this first version: one helper at a time per
+node daemon (shared stage/prod), 2 vCPUs, 2048 MiB guest RAM / 2560 MiB VMM cgroup,
+no swap, a 2-minute boot deadline within a 30-minute job deadline, 32 GiB per raw
+customer disk, 64 GiB aggregate transfer in each direction, 1024 files, 4 KiB frame
+headers and 1 MiB request/OCI metadata documents. Scratch ENOSPC, cgroup OOM and
+oversized images fail the job. Admission waits observe request cancellation.
+Templates use a separate `-helper.ext4` cache namespace and a stamp covering the
+resolved OCI manifest, trusted helper image pin and configured rootfs size.
+`NAOKI_ROOTFS_SIZE_MB` is honored up to 32768. ON bypasses Docker and the host
+uncompressed OCI layer cache; it needs registry access even if a Docker-only
+local image exists. Turn OFF for images outside these limits; there is no silent
+compatibility bypass when ON.
+
+Helpers live under `dataDir/disk-helpers/op-*/vm`, outside tenant discovery.
+Before normal reconciliation, startup finds helper reservations, verifies process
+identity using H1, kills abandoned helpers and removes their scratch/jails. This
+also runs with the flag OFF. Ambiguous identity or failed cleanup retains the
+reservation and fails startup rather than risking a tenant process. Completed
+artifacts use ordinary ext4/OCI formats, with no dependency on a live helper.
+
+Pending builds are recovered from the existing `image-builds/<fingerprint>`
+artifacts on restart, with or without the flag. New builds add `pending.json`
+containing only version, fingerprint and workdir; no environment values are added
+to host metadata. Verification of recovered builds sources their existing boot
+environment **inside the workload VM**. Legacy artifacts did not record the build
+workdir: callers must supply `workdir` to verify those builds (otherwise `/` is
+used). Both bare and `sha256:` fingerprints resolve. Incomplete staging directories
+are ignored. For recovered pending builds, VERIFY upgrades only its disposable clone's nkpod
+before boot: inside the helper when ON, with the existing confined host mount
+pattern when OFF. Thus pre-H2 completed builds remain verifiable with H3 OFF too.
+Their original disk and running tenant VMs are untouched. Other explicit rootfs
+templates retain H2's requirement for a vsock-capable agent.
+
+Limitations: registry metadata parsing, authentication, hashing and writing opaque
+blobs remain on the host. This does not eliminate Firecracker/jailer vulnerabilities,
+provide registry signatures, or solve general build concurrency/leases. Sparse disk
+limits are not a shared filesystem quota: reserve capacity for up to 128 GiB helper
+scratch + 2 GiB boot disk + 64 GiB received output, on top of tenant disks and cache.
+Raw disk transfers currently send zero ranges too (receivers retain all-zero
+chunks as sparse holes), so preparation time can increase substantially. The trusted
+helper image must be rebuilt/pinned with every relevant nknode, nkpod, mount helper
+or runtime-script update. In-flight jobs interrupted by a daemon restart must be
+retried; completed pending builds and running workload VMs remain available.
+
+### H3 node runbook (operator actions, not performed by this change)
+
+1. On a **Linux provisioning machine**, prepare a trusted root tree for the node's
+   architecture with GNU bash/tar/coreutils, util-linux (including loop mounts),
+   rsync and e2fsprogs. Do not use a customer image or a tree containing credentials.
+   Build static matching binaries with `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build`
+   from `source/metalnode`, `source/naokipod` and `source/metalnode/rootfs/naoki-mount-ext4`
+   (`-o` to separate output files). Package using:
+   ```sh
+   sudo source/metalnode/rootfs/build-disk-helper.sh \
+     /trusted/root /artifacts/disk-helper.ext4 \
+     /artifacts/nknode /artifacts/nkpod /artifacts/naoki-mount-ext4
+   ```
+   Keep its printed SHA256. The script uses `mkfs.ext4 -d` on trusted input and never
+   mounts a customer disk. Install the image root-owned, mode 0600, on the node.
+   Verify the guest kernel has built-in EXT4_FS, BLK_DEV_LOOP, DEVTMPFS,
+   VIRTIO_BLK and VIRTIO_VSOCKETS; a stock kernel lacking loop devices is insufficient.
+   The helper init accepts `/dev` already mounted by CONFIG_DEVTMPFS_MOUNT;
+   otherwise it mounts devtmpfs before preparing scratch. Images built before
+   this check must be rebuilt and their SHA256 pin updated: the original init
+   failed with `mount: /dev: devtmpfs already mounted on /dev.`, then
+   `Kernel panic - not syncing: Attempted to kill init! exitcode=0x00002000`
+   on the node's 6.1.102 kernel, before nkpod could listen on vsock.
+   Verify H1's systemd/cgroups and matching jailer/Firecracker prerequisites too.
+2. Deploy the matching binaries/scripts with H3 **OFF**. Record stage and prod VM
+   PIDs with `nknode list`; exercise their exec/PTY after restart. Inventory completed
+   pending build fingerprints before deployment, then verify/publish a disposable
+   existing build. Supply its original workdir for legacy artifacts. Keep backups
+   of binaries/scripts and build artifacts; do not delete existing templates/disks.
+3. Reserve the capacity above and enable a separate systemd drop-in, for example
+   `/etc/systemd/system/nknode.service.d/disk-helper.conf`:
+   ```ini
+   [Service]
+   Environment=NAOKI_DISK_HELPER=1
+   Environment=NAOKI_DISK_HELPER_IMAGE=/var/lib/naoki/disk-helper.ext4
+   Environment=NAOKI_DISK_HELPER_IMAGE_SHA256=<sha256-from-provisioning>
+   ```
+   Keep `NAOKI_FIRECRACKER_JAILER=1`. Run `systemctl daemon-reload` and
+   `systemctl restart nknode`. A bad pin must make new disk operations fail,
+   without preventing adoption or reverting to host mounts.
+4. Create a disposable OCI workload with env, a larger rootfs and an ephemeral
+   volume through the normal API. Check exec/PTY, variables and capacity inside
+   the workload. Exercise BUILD → VERIFY → PUBLISH, pull the result, and verify
+   the exported image excludes `runtime.env`. Repeat using a preexisting pending
+   build, including one predating H2 if present. During each operation, inspect
+   `journalctl -u nknode` for `disk-helper: started`, the helper's `config.json`
+   (vsock, two disks, **no** network interfaces), `ps -o pid,uid,gid,args -p <pid>`,
+   `/proc/<pid>/root`, and its cgroup limits (`200000 100000`, `2684354560`, `0`).
+   Observe the **host** mount table and process execution tracing: no customer
+   ext4 loop mount, `e2fsck`, `resize2fs`, `mkfs.ext4` or tar extraction should run
+   there for these operations. Kernel/loop/parser smoke tests are mandatory;
+   portable Go tests cannot substitute for them.
+5. Cancel a disposable job and restart nknode during another helper operation.
+   Check abandoned helper PID, reservation, chroot and scratch are removed, retry
+   succeeds, and preexisting stage/prod VM PIDs and completed pending builds survive.
+   In a lab, repeat with malformed filesystem images, insufficient scratch and
+   helper OOM/timeout; require failure without host fallback or partial installation.
+6. **Flag rollback:** remove only `disk-helper.conf` (or set the flag to `0`),
+   `daemon-reload`, restart this binary. Startup cleans abandoned helpers; workload
+   VMs, new pending builds and normal H2 control remain usable. New disk work goes
+   back to the host pipeline, reopening findings 1/4. Leave the helper image/cache
+   available until verification completes. **Binary rollback to H2:** first turn
+   H3 OFF and confirm no helper PID/reservation remains; finish/publish pending
+   builds before reverting, since the H2 binary cannot restore their in-memory map.
+   Rollback further than H2 also requires the existing vsock/jailer drain procedures.

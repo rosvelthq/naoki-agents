@@ -19,13 +19,20 @@ func shouldSkipOrphanGC(discoverErr error) bool {
 
 // reconcileRuntime treats live Firecracker as the runtime source of truth.
 // state.json is a publish-gate overlay (TTL, ports, image, stable projectId).
-func (s *server) reconcileRuntime() {
+func (s *server) reconcileRuntime() error {
 	path := runtimeStatePath()
 	vmRoot := filepath.Join(dataDir, "vms")
 
 	live, discoverErr := discoverLiveVMs(vmRoot)
 	if discoverErr != nil {
 		log.Printf("reconcile: discovery failed: %v — skip orphan GC (fail-closed)", discoverErr)
+		// Preserve the legacy flag-off path when there are no jail reservations.
+		// An enabled or previously used jailer must never clean up an ambiguous
+		// runtime, even after the feature flag has been disabled.
+		jails, jailErr := allJails()
+		if jailerEnabled() || jailErr != nil || len(jails) > 0 {
+			return discoverErr
+		}
 	} else {
 		log.Printf("reconcile: discovered %d live firecracker vm(s)", len(live))
 	}
@@ -96,6 +103,7 @@ func (s *server) reconcileRuntime() {
 	} else {
 		gcOrphanNetwork(keepBridges, keepTaps)
 		gcOrphanDNS(keepBridges)
+		gcOrphanJails(keepVMDirs)
 		gcOrphanVMDirs(keepVMDirs)
 		reclaimPublishPortRangeExcept(keepPorts)
 	}
@@ -103,6 +111,7 @@ func (s *server) reconcileRuntime() {
 	s.persistState()
 	log.Printf("reconcile: readopted=%d dropped=%d live=%d state=%s discoverErr=%v loadErr=%v",
 		readopted, dropped, len(live), path, discoverErr != nil, loadErr != nil)
+	return nil
 }
 
 func projectHasLiveVM(dp durableProject, liveByKey map[string]liveVM) bool {
@@ -170,6 +179,10 @@ func buildFromLiveWithOverlay(live []liveVM, st durableState) durableState {
 			}
 			for name, dvm := range dp.VMs {
 				if ov, ok := overlay.VMs[name]; ok {
+					// Never downgrade a vsock VM because one metadata source is old.
+					if dvm.ControlTransport == "" {
+						dvm.ControlTransport = ov.ControlTransport
+					}
 					dvm.Image = ov.Image
 					dvm.PublishedPorts = append([]int(nil), ov.PublishedPorts...)
 					dvm.ContainerPorts = append([]int(nil), ov.ContainerPorts...)
@@ -280,7 +293,7 @@ func adoptDurableVM(dvm durableVM) (*vm, bool) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	if err := waitNkpod(ctx, dvm.PodIP); err != nil {
+	if err := waitNkpod(ctx, &vm{controlTransport: dvm.ControlTransport, vmDir: dvm.VmDir, podIP: dvm.PodIP}); err != nil {
 		log.Printf("reconcile: nkpod %s unreachable: %v", dvm.PodIP, err)
 		return nil, false
 	}
@@ -313,17 +326,19 @@ func adoptDurableVM(dvm durableVM) (*vm, bool) {
 	}
 
 	return &vm{
-		name:           dvm.Name,
-		tap:            dvm.Tap,
-		podIP:          dvm.PodIP,
-		fcPID:          dvm.FcPID,
-		vmDir:          dvm.VmDir,
-		rootfs:         dvm.Rootfs,
-		image:          dvm.Image,
-		env:            nil, // secrets are RAM-only; not restored from disk
-		containerPorts: append([]int(nil), dvm.ContainerPorts...),
-		publishedPorts: append([]int(nil), dvm.PublishedPorts...),
-		forwards:       forwards,
+		jail:             dvm.Jail,
+		controlTransport: dvm.ControlTransport,
+		name:             dvm.Name,
+		tap:              dvm.Tap,
+		podIP:            dvm.PodIP,
+		fcPID:            dvm.FcPID,
+		vmDir:            dvm.VmDir,
+		rootfs:           dvm.Rootfs,
+		image:            dvm.Image,
+		env:              nil, // secrets are RAM-only; not restored from disk
+		containerPorts:   append([]int(nil), dvm.ContainerPorts...),
+		publishedPorts:   append([]int(nil), dvm.PublishedPorts...),
+		forwards:         forwards,
 	}, true
 }
 
@@ -398,6 +413,7 @@ func cleanupDurableVMResources(dvm durableVM) {
 	if dvm.VmDir != "" {
 		_ = os.RemoveAll(dvm.VmDir)
 	}
+	cleanupJail(dvm.Jail)
 }
 
 func gcOrphanNetwork(keepBridges, keepTaps map[string]struct{}) {

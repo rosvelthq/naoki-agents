@@ -1,10 +1,104 @@
 package main
 
 import (
+	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
+
+func TestCloneRootfsIsPrivateAndInstallsOnlyCompleteCopies(t *testing.T) {
+	for _, scenario := range []string{"copy", "fallback", "failure"} {
+		t.Run(scenario, func(t *testing.T) {
+			dir := t.TempDir()
+			bin := filepath.Join(dir, "bin")
+			cp := "#!/bin/sh\ncat \"$3\" > \"$4\"\n"
+			if scenario != "copy" {
+				cp = "#!/bin/sh\nprintf '%1000000s' x | tr ' ' x; printf last-line; exit 1\n"
+			}
+			writeTestFile(t, filepath.Join(bin, "cp"), cp, 0o755)
+			t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+			template, dest := filepath.Join(dir, "template"), filepath.Join(dir, "rootfs.ext4")
+			if scenario != "failure" {
+				writeTestFile(t, template, "guest disk with boot variables", 0o644)
+			}
+			writeTestFile(t, dest, "previous disk", 0o644)
+			err := cloneRootfsForVM(template, dest)
+			got, readErr := os.ReadFile(dest)
+			if readErr != nil {
+				t.Fatal(readErr)
+			}
+			if scenario == "failure" {
+				if err == nil || len(err.Error()) > 9000 || !strings.Contains(err.Error(), "last-line") {
+					t.Fatal("unbounded or missing clone diagnostic")
+				}
+				if string(got) != "previous disk" {
+					t.Fatal("failed clone replaced the previous disk")
+				}
+			} else {
+				if err != nil || string(got) != "guest disk with boot variables" {
+					t.Fatalf("clone: %q, %v", got, err)
+				}
+				info, err := os.Stat(dest)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if info.Mode().Perm() != 0o600 {
+					t.Fatalf("guest disk permissions: %o", info.Mode().Perm())
+				}
+			}
+			matches, err := filepath.Glob(filepath.Join(dir, ".rootfs-clone-*"))
+			if err != nil || len(matches) != 0 {
+				t.Fatalf("temporary clones left behind: %v, %v", matches, err)
+			}
+		})
+	}
+}
+
+func TestDiskHelperDiagnosticsAreBounded(t *testing.T) {
+	for _, helper := range []string{"mount", "umount", "e2fsck", "resize2fs", "runCmd"} {
+		t.Run(helper, func(t *testing.T) {
+			dir := t.TempDir()
+			bin := filepath.Join(dir, "bin")
+			for _, name := range []string{"mount", "umount", "e2fsck", "resize2fs", "runCmd"} {
+				body := "#!/bin/sh\nexit 0\n"
+				if name == "e2fsck" && helper == "resize2fs" {
+					body = "#!/bin/sh\nexit 1\n" // repaired; resize must still run
+				}
+				if name == helper {
+					body = "#!/bin/sh\nprintf '%1000000s' x | tr ' ' x; printf last-line >&2; exit 4\n"
+				}
+				writeTestFile(t, filepath.Join(bin, name), body, 0o755)
+			}
+			t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
+			disk := filepath.Join(dir, "rootfs.ext4")
+			writeTestFile(t, disk, "disk", 0o600)
+			var err error
+			switch helper {
+			case "mount":
+				err = injectVariables(disk, map[string]string{"VALUE": "test"})
+			case "umount":
+				// Check the raw helper result too: unmountWithRetry logs it.
+				var out []byte
+				out, err = umountCmd(dir)
+				if err == nil || len(out) != 8<<10 || !strings.HasSuffix(string(out), "last-line") {
+					t.Fatalf("unbounded unmount output: %d bytes", len(out))
+				}
+			case "runCmd":
+				err = runCmd(context.Background(), "runCmd")
+			default:
+				err = growRootfs(disk, 1)
+			}
+			if err == nil || len(err.Error()) > 9000 {
+				t.Fatal("unbounded or missing helper diagnostic")
+			}
+			if helper != "umount" && !strings.HasSuffix(err.Error(), "last-line") {
+				t.Fatal("lost final diagnostic")
+			}
+		})
+	}
+}
 
 func TestCloneRootfsForVM_DoesNotMutateTemplate(t *testing.T) {
 	dir := t.TempDir()

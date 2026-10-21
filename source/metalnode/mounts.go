@@ -52,6 +52,9 @@ func ephemeralSizeMB() int {
 
 // createEmptyExt4 builds a blank ext4 image used as an ephemeral Pod volume.
 func createEmptyExt4(path string, sizeMB int) error {
+	if diskHelperEnabled() {
+		return diskEmptyRootfs(path, sizeMB)
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
@@ -73,7 +76,7 @@ func createEmptyExt4(path string, sizeMB int) error {
 
 // mountEphemeralInPod attaches /dev/vdX (index 1+) over mount paths so image
 // seed content under those paths is hidden — same contract as Docker volumes.
-func mountEphemeralInPod(ctx context.Context, podIP string, mounts []ecosystem.WireMount) error {
+func mountEphemeralInPod(ctx context.Context, v *vm, mounts []ecosystem.WireMount) error {
 	for i, m := range mounts {
 		dev := fmt.Sprintf("/dev/vd%c", 'b'+i) // vdb, vdc, …
 		script := fmt.Sprintf(
@@ -99,7 +102,7 @@ rm -rf %q/lost+found
 `,
 			m.Path, m.Path, dev, dev, dev, dev, m.Path, dev, m.Path, m.Path,
 		)
-		res, err := podExec(ctx, podIP, ecosystem.WirePodExecRequest{
+		res, err := podExec(ctx, v, ecosystem.WirePodExecRequest{
 			Argv:           []string{"/bin/sh", "-c", script},
 			TimeoutSeconds: 60,
 		})

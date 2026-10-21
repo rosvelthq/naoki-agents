@@ -13,6 +13,21 @@ func runCLI(args []string) int {
 		return 2
 	}
 	switch args[0] {
+	case "disk-worker":
+		if len(args) != 1 {
+			return 2
+		}
+		if err := runDiskWorker(os.Stdin, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		return 0
+	case "disk-oci":
+		if err := runDiskOCI(args[1:]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		return 0
 	case "serve":
 		runServe()
 		return 0
@@ -23,6 +38,33 @@ func runCLI(args []string) int {
 		return cmdStatus()
 	case "list":
 		return cmdList()
+	case "rootfs-env-path":
+		if len(args) != 2 {
+			return 2
+		}
+		root, err := os.OpenRoot(args[1])
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		defer root.Close()
+		path, err := guestParentPath(root, "usr/local/lib/naoki/runtime.env")
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		fmt.Println(path)
+		return 0
+	case "rootfs-apply":
+		if len(args) != 3 {
+			fmt.Fprintln(os.Stderr, "usage: nknode rootfs-apply <guest-tree> <trusted-overlay>")
+			return 2
+		}
+		if err := applyRootfsContract(args[1], args[2]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		return 0
 	case "oci":
 		return runOCI(args[1:])
 	case "oci-build":

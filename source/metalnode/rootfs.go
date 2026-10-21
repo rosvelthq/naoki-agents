@@ -24,7 +24,11 @@ const (
 // templateRootfsPath is the pristine, shared cache object for an OCI image.
 // Pods must never mount this path; boot clones a per-VM disk from it.
 func templateRootfsPath(image string) string {
-	return filepath.Join(templatesDir(), templateBaseName(image)+".ext4")
+	name := templateBaseName(image)
+	if diskHelperEnabled() {
+		name += "-helper"
+	}
+	return filepath.Join(templatesDir(), name+".ext4")
 }
 
 func templatesDir() string {
@@ -69,6 +73,9 @@ func withTemplateRootfs(ctx context.Context, scripts, image, nkpodBin string, us
 func buildTemplateRootfs(ctx context.Context, scripts, image, template, nkpodBin string) error {
 	if err := os.MkdirAll(filepath.Dir(template), 0o755); err != nil {
 		return err
+	}
+	if diskHelperEnabled() {
+		return diskBuildTemplate(ctx, image, template)
 	}
 	nknodeBin, err := os.Executable()
 	if err != nil {
@@ -221,6 +228,9 @@ func removeTemplateArtifacts(ext4Path string) error {
 // injectVariables writes Docker-style -e vars into the cloned guest disk
 // so thin PID1 / oci-start can source them (image Config.Env is stamped separately).
 func injectVariables(rootfsPath string, env map[string]string) (err error) {
+	if diskHelperEnabled() {
+		return diskPrepareRootfs(context.Background(), rootfsPath, env, 0)
+	}
 	if len(env) == 0 {
 		return nil
 	}
@@ -229,14 +239,18 @@ func injectVariables(rootfsPath string, env map[string]string) (err error) {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
+	contents, err := runtimeEnvContents(keys, env)
+	if err != nil {
+		return err
+	}
 
 	mnt, err := os.MkdirTemp("", "naoki-runtime-env-*")
 	if err != nil {
 		return err
 	}
 
-	mount := exec.Command("mount", rootfsPath, mnt)
-	if out, err := mount.CombinedOutput(); err != nil {
+	mount := exec.Command("mount", "-t", "ext4", "-o", "nodev,nosuid,noexec", rootfsPath, mnt)
+	if out, err := boundedCombinedOutput(mount); err != nil {
 		_ = os.Remove(mnt)
 		return fmt.Errorf("mount rootfs: %w: %s", err, strings.TrimSpace(string(out)))
 	}
@@ -252,22 +266,19 @@ func injectVariables(rootfsPath string, env map[string]string) (err error) {
 		_ = os.Remove(mnt)
 	}()
 
-	dir := filepath.Join(mnt, "usr", "local", "lib", "naoki")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	root, err := os.OpenRoot(mnt)
+	if err != nil {
 		return err
 	}
-	var b strings.Builder
-	for _, k := range keys {
-		fmt.Fprintf(&b, "%s=%s\n", k, env[k])
-	}
-	return os.WriteFile(filepath.Join(dir, "runtime.env"), []byte(b.String()), 0o644)
+	defer root.Close()
+	return replaceRootFile(root, "usr/local/lib/naoki/runtime.env", contents, 0o600)
 }
 
 const umountAttempts = 5
 
 var (
 	umountCmd = func(path string) ([]byte, error) {
-		return exec.Command("umount", path).CombinedOutput()
+		return boundedCombinedOutput(exec.Command("umount", path))
 	}
 	umountBackoff = 200 * time.Millisecond
 )
@@ -302,19 +313,33 @@ func cloneRootfsForVM(template, dest string) error {
 	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 		return err
 	}
-	_ = os.Remove(dest)
-
-	cmd := exec.Command("cp", "--reflink=auto", "--sparse=always", template, dest)
-	if out, err := cmd.CombinedOutput(); err != nil {
-		if err2 := copyFile(template, dest); err2 != nil {
+	// Guest disks can contain boot variables. Create privately before copying,
+	// including during fallback, and only install a complete clone.
+	tmp, err := os.CreateTemp(filepath.Dir(dest), ".rootfs-clone-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	cmd := exec.Command("cp", "--reflink=auto", "--sparse=always", template, tmp.Name())
+	if out, err := boundedCombinedOutput(cmd); err != nil {
+		if err2 := copyFile(template, tmp.Name()); err2 != nil {
 			return fmt.Errorf("clone rootfs: cp: %w: %s; fallback: %v", err, strings.TrimSpace(string(out)), err2)
 		}
 	}
-	return nil
+	if err := os.Chmod(tmp.Name(), 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), dest)
 }
 
 // growRootfs expands an offline ext4 disk to at least sizeMB (sparse-friendly).
 func growRootfs(path string, sizeMB int) error {
+	if diskHelperEnabled() {
+		return diskPrepareRootfs(context.Background(), path, nil, sizeMB)
+	}
 	if sizeMB <= 0 {
 		return nil
 	}
@@ -330,13 +355,13 @@ func growRootfs(path string, sizeMB int) error {
 		return fmt.Errorf("truncate: %w", err)
 	}
 	// Offline resize; e2fsck -f required by resize2fs after truncate growth.
-	if out, err := exec.Command("e2fsck", "-y", "-f", path).CombinedOutput(); err != nil {
+	if out, err := boundedCombinedOutput(exec.Command("e2fsck", "-y", "-f", path)); err != nil {
 		// e2fsck returns 1 when it fixed errors; still OK to resize.
 		if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() > 1 {
 			return fmt.Errorf("e2fsck: %w: %s", err, strings.TrimSpace(string(out)))
 		}
 	}
-	if out, err := exec.Command("resize2fs", path).CombinedOutput(); err != nil {
+	if out, err := boundedCombinedOutput(exec.Command("resize2fs", path)); err != nil {
 		return fmt.Errorf("resize2fs: %w: %s", err, strings.TrimSpace(string(out)))
 	}
 	return nil
@@ -360,4 +385,38 @@ func copyFile(src, dest string) error {
 		return err
 	}
 	return out.Close()
+}
+
+// Compatibility for completed builds made before H2. This runs ONLY on the
+// legacy (H3 OFF) host pipeline and ONLY on a verification clone after restart.
+// ON always performs the upgrade inside the disposable helper instead.
+func upgradeLegacyBuildAgent(path, nkpodBin string) (err error) {
+	if diskHelperEnabled() {
+		return fmt.Errorf("host agent upgrade forbidden with disk helper enabled")
+	}
+	agent, err := os.ReadFile(nkpodBin)
+	if err != nil {
+		return err
+	}
+	mnt, err := os.MkdirTemp("", "naoki-agent-upgrade-*")
+	if err != nil {
+		return err
+	}
+	if out, mountErr := boundedCombinedOutput(exec.Command("mount", "-t", "ext4", "-o", "nodev,nosuid,noexec", path, mnt)); mountErr != nil {
+		_ = os.Remove(mnt)
+		return fmt.Errorf("mount verification disk: %w: %s", mountErr, out)
+	}
+	defer func() {
+		if unmountErr := unmountWithRetry(mnt); unmountErr != nil {
+			err = unmountErr
+			return
+		}
+		_ = os.Remove(mnt)
+	}()
+	root, err := os.OpenRoot(mnt)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	return replaceRootFile(root, "usr/local/bin/nkpod", agent, 0o755)
 }

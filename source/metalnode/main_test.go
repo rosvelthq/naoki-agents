@@ -25,11 +25,13 @@ func TestMetalnodeRootfsDirUsesEnv(t *testing.T) {
 }
 
 func TestHandleCreateAddsToExistingProject(t *testing.T) {
+	oldDataDir := dataDir
+	dataDir = t.TempDir()
+	t.Cleanup(func() { dataDir = oldDataDir })
 	p := &project{
 		jobID:       "job-1",
 		vms:         map[string]*vm{"api": {name: "api", podIP: "10.57.1.2"}},
 		subnetOctet: 1,
-		bridge:      "br-test",
 	}
 	s := &server{
 		projects:    map[string]*project{"job-1": p},
@@ -81,6 +83,9 @@ func TestAllocateSubnetOctetProbesPastActiveCollision(t *testing.T) {
 }
 
 func TestExpireProjectHonorsTTLGeneration(t *testing.T) {
+	oldDataDir := dataDir
+	dataDir = t.TempDir()
+	t.Cleanup(func() { dataDir = oldDataDir })
 	p := &project{jobID: "job-1", vms: make(map[string]*vm), ttlGeneration: 2}
 	s := &server{projects: map[string]*project{"job-1": p}}
 

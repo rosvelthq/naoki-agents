@@ -25,15 +25,16 @@ func TestRuntimeStateRoundTrip(t *testing.T) {
 				ExpiresAt:   &exp,
 				VMs: map[string]durableVM{
 					"api": {
-						Name:           "api",
-						Tap:            "ntabcdef01",
-						PodIP:          "10.57.3.2",
-						FcPID:          4242,
-						VmDir:          "/var/lib/naoki/vms/job-1/api",
-						Rootfs:         "/var/lib/naoki/vms/job-1/api/rootfs.ext4",
-						Image:          "example/api:latest",
-						ContainerPorts: []int{8080},
-						PublishedPorts: []int{18001},
+						ControlTransport: controlVsock,
+						Name:             "api",
+						Tap:              "ntabcdef01",
+						PodIP:            "10.57.3.2",
+						FcPID:            4242,
+						VmDir:            "/var/lib/naoki/vms/job-1/api",
+						Rootfs:           "/var/lib/naoki/vms/job-1/api/rootfs.ext4",
+						Image:            "example/api:latest",
+						ContainerPorts:   []int{8080},
+						PublishedPorts:   []int{18001},
 					},
 				},
 			},
@@ -54,7 +55,7 @@ func TestRuntimeStateRoundTrip(t *testing.T) {
 		t.Fatalf("project: %+v", p)
 	}
 	vm := p.VMs["api"]
-	if vm.PodIP != "10.57.3.2" || vm.FcPID != 4242 || len(vm.PublishedPorts) != 1 {
+	if vm.ControlTransport != controlVsock || vm.PodIP != "10.57.3.2" || vm.FcPID != 4242 || len(vm.PublishedPorts) != 1 {
 		t.Fatalf("vm: %+v", vm)
 	}
 	raw, err := os.ReadFile(path)
@@ -92,13 +93,14 @@ func TestSnapshotDurableProjectOmitsEnv(t *testing.T) {
 		nextPodHost: 3,
 		vms: map[string]*vm{
 			"web": {
-				name:           "web",
-				tap:            "ntaaaaaaaa",
-				podIP:          "10.57.1.2",
-				fcPID:          99,
-				env:            map[string]string{"SECRET": "nope"},
-				containerPorts: []int{80},
-				publishedPorts: []int{18010},
+				controlTransport: controlVsock,
+				name:             "web",
+				tap:              "ntaaaaaaaa",
+				podIP:            "10.57.1.2",
+				fcPID:            99,
+				env:              map[string]string{"SECRET": "nope"},
+				containerPorts:   []int{80},
+				publishedPorts:   []int{18010},
 			},
 		},
 	}
@@ -110,7 +112,7 @@ func TestSnapshotDurableProjectOmitsEnv(t *testing.T) {
 	if strings.Contains(string(raw), "SECRET") || strings.Contains(string(raw), "nope") {
 		t.Fatalf("snapshot leaked env: %s", raw)
 	}
-	if dp.VMs["web"].PodIP != "10.57.1.2" {
+	if dp.VMs["web"].ControlTransport != controlVsock || dp.VMs["web"].PodIP != "10.57.1.2" {
 		t.Fatalf("vm snapshot: %+v", dp.VMs["web"])
 	}
 }
@@ -150,6 +152,8 @@ func TestCLIReadOnlyCommands(t *testing.T) {
 }
 
 func TestReclaimPublishPortRangeExceptKeepsReserved(t *testing.T) {
+	// Reclaim may invoke fuser for occupied ports; never kill host listeners.
+	t.Setenv("PATH", t.TempDir())
 	portMu.Lock()
 	usedPorts = map[int]bool{portMin: true, portMin + 1: true}
 	portMu.Unlock()

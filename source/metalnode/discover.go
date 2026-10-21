@@ -11,16 +11,18 @@ import (
 
 // liveVM is a Firecracker instance discovered from the host (not from state.json).
 type liveVM struct {
-	JobID   string
-	Name    string
-	VmDir   string
-	CfgPath string
-	Tap     string
-	PodIP   string
-	Gateway string
-	FcPID   int
-	Rootfs  string
-	Bridge  string
+	ControlTransport string
+	Jail             *vmJail
+	JobID            string
+	Name             string
+	VmDir            string
+	CfgPath          string
+	Tap              string
+	PodIP            string
+	Gateway          string
+	FcPID            int
+	Rootfs           string
+	Bridge           string
 }
 
 // readCmdline returns the NUL-separated cmdline for pid (Linux /proc).
@@ -87,6 +89,13 @@ func isFirecrackerPID(pid int, vmDir string) bool {
 	if err != nil {
 		return false
 	}
+	j, err := readVMJail(vmDir)
+	if err != nil {
+		return false
+	}
+	if j != nil {
+		return jailedProcessMatch(pid, cmdline, j)
+	}
 	return firecrackerCmdlineMatch(cmdline, vmDir)
 }
 
@@ -115,6 +124,7 @@ func findFirecrackerPIDForConfig(cfgPath string) int {
 }
 
 type fcConfigFile struct {
+	Vsock      json.RawMessage `json:"vsock"`
 	BootSource struct {
 		BootArgs string `json:"boot_args"`
 	} `json:"boot-source"`
@@ -147,6 +157,23 @@ func parseFCConfig(path string) (tap, podIP, gateway, rootfs string, err error) 
 		}
 	}
 	return tap, podIP, gateway, rootfs, nil
+}
+
+// Presence of a vsock device is authoritative even if the endpoint is broken:
+// such a VM must never be retried over its network interface.
+func configControlTransport(path string) (string, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	var cfg fcConfigFile
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		return "", err
+	}
+	if len(cfg.Vsock) != 0 && string(cfg.Vsock) != "null" {
+		return controlVsock, nil
+	}
+	return "", nil
 }
 
 // parseBootIP extracts guest IP and gateway from Firecracker boot_args
@@ -198,6 +225,28 @@ func nextPodHostFromIP(podIP string) int {
 // Firecracker processes are the runtime source of truth. An error means
 // discovery could not run safely (e.g. /proc unreadable); callers must not GC.
 func discoverLiveVMs(vmRoot string) ([]liveVM, error) {
+	jails, err := allJails()
+	if err != nil {
+		return nil, err
+	}
+	if _, err := jailUIDs(jails); err != nil {
+		return nil, err
+	}
+	// Discover reserved jails even if their vmDir/config was lost. Such a live
+	// runtime cannot safely be adopted or collected: preserve it for repair.
+	for _, j := range jails {
+		pid, err := findJailedPID(j)
+		if err != nil {
+			return nil, err
+		}
+		if pid > 0 {
+			tap, ip, _, _, err := parseFCConfig(filepath.Join(j.VMDir, "config.json"))
+			if err != nil || tap == "" || ip == "" || !checkLinkExists(tap) {
+				return nil, fmt.Errorf("live jail %s has missing/invalid config or TAP: %v", j.ID, err)
+			}
+		}
+	}
+
 	if _, err := listProcPIDs(); err != nil {
 		return nil, fmt.Errorf("list processes: %w", err)
 	}
@@ -233,24 +282,43 @@ func discoverLiveVMs(vmRoot string) ([]liveVM, error) {
 			if err != nil || tap == "" || podIP == "" {
 				continue
 			}
-			pid := findFirecrackerPIDForConfig(cfgPath)
+			jail, err := readVMJail(vmDir)
+			if err != nil {
+				return nil, err
+			}
+			pid := 0
+			if jail == nil {
+				pid = findFirecrackerPIDForConfig(cfgPath)
+			} else {
+				pid, err = findJailedPID(jail)
+				if err != nil {
+					return nil, err
+				}
+				rootfs = filepath.Join(vmDir, "rootfs.ext4")
+			}
 			if pid <= 0 || !isFirecrackerPID(pid, vmDir) {
 				continue
 			}
 			if !checkLinkExists(tap) {
 				continue
 			}
+			transport, err := configControlTransport(cfgPath)
+			if err != nil {
+				return nil, err
+			}
 			out = append(out, liveVM{
-				JobID:   jobID,
-				Name:    name,
-				VmDir:   vmDir,
-				CfgPath: cfgPath,
-				Tap:     tap,
-				PodIP:   podIP,
-				Gateway: gateway,
-				FcPID:   pid,
-				Rootfs:  rootfs,
-				Bridge:  bridgeMasterOfTap(tap),
+				ControlTransport: transport,
+				Jail:             jail,
+				JobID:            jobID,
+				Name:             name,
+				VmDir:            vmDir,
+				CfgPath:          cfgPath,
+				Tap:              tap,
+				PodIP:            podIP,
+				Gateway:          gateway,
+				FcPID:            pid,
+				Rootfs:           rootfs,
+				Bridge:           bridgeMasterOfTap(tap),
 			})
 		}
 	}
@@ -263,15 +331,17 @@ func liveVMKey(jobID, name string) string {
 
 func durableFromLive(v liveVM) durableVM {
 	return durableVM{
-		Name:           v.Name,
-		Tap:            v.Tap,
-		PodIP:          v.PodIP,
-		FcPID:          v.FcPID,
-		VmDir:          v.VmDir,
-		Rootfs:         v.Rootfs,
-		Image:          "",
-		ContainerPorts: nil,
-		PublishedPorts: nil,
+		Jail:             v.Jail,
+		ControlTransport: v.ControlTransport,
+		Name:             v.Name,
+		Tap:              v.Tap,
+		PodIP:            v.PodIP,
+		FcPID:            v.FcPID,
+		VmDir:            v.VmDir,
+		Rootfs:           v.Rootfs,
+		Image:            "",
+		ContainerPorts:   nil,
+		PublishedPorts:   nil,
 	}
 }
 

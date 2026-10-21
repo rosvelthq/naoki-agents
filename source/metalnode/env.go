@@ -7,8 +7,8 @@ import (
 )
 
 // cloneEnvMap copies boot-time env for one VM. Nil/empty → nil (no alloc).
-// Secrets stay in process memory only — never written to rootfs templates,
-// status JSON, or host disk under the VM dir.
+// This copy is omitted from status and durable state. Boot also writes a
+// restricted runtime.env into the per-VM guest disk; export excludes that file.
 func cloneEnvMap(in map[string]string) map[string]string {
 	if len(in) == 0 {
 		return nil

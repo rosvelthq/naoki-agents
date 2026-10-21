@@ -124,6 +124,25 @@ func attachTapToBridge(ctx context.Context, tap, bridge string) error {
 	return nil
 }
 
+// The jailed VMM has no CAP_NET_ADMIN: TUNSETIFF must authorize its UID.
+func attachOwnedTapToBridge(ctx context.Context, tap, bridge string, uid int) error {
+	// Do not accept or delete an existing TAP with an unknown owner.
+	if err := runCmd(ctx, "sudo", "ip", "tuntap", "add", tap, "mode", "tap", "user", strconv.Itoa(uid)); err != nil {
+		return err
+	}
+	steps := [][]string{
+		{"ip", "link", "set", tap, "master", bridge},
+		{"ip", "link", "set", tap, "up"},
+	}
+	for _, args := range steps {
+		if err := runCmd(ctx, "sudo", args...); err != nil {
+			_ = teardownTap(tap)
+			return err
+		}
+	}
+	return nil
+}
+
 func enableBridgeEgress(ctx context.Context, bridge, subnet string) error {
 	if os.Getenv("NAOKI_METALNODE_DISABLE_POD_EGRESS") == "1" {
 		return nil
@@ -223,13 +242,17 @@ const publishListenBacklog = 4096
 
 func socatPublishListenArg(hostPort int) string {
 	return fmt.Sprintf(
-		"TCP-LISTEN:%d,fork,reuseaddr,backlog=%d,bind=0.0.0.0",
+		"TCP-LISTEN:%d,fork,reuseaddr,backlog=%d,bind=%s",
 		hostPort,
 		publishListenBacklog,
+		publishHost,
 	)
 }
 
 func startPortForward(hostPort int, podIP string, podPort int) (*exec.Cmd, error) {
+	if podPort < 1 || podPort > 65535 || podPort == nkpodPort {
+		return nil, fmt.Errorf("invalid application port %d", podPort)
+	}
 	// Kill any orphan listener left by a previous agent process (reuseaddr).
 	killListenersOnPort(hostPort)
 	cmd := exec.Command(
@@ -394,7 +417,7 @@ func configureJobHosts(ctx context.Context, p *project) {
 		resolv,
 	)
 	for _, vm := range vms {
-		_, _ = podExec(ctx, vm.podIP, ecosystem.WirePodExecRequest{
+		_, _ = podExec(ctx, vm, ecosystem.WirePodExecRequest{
 			Argv:           []string{"/bin/sh", "-c", script},
 			TimeoutSeconds: 30,
 		})

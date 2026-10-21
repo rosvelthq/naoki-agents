@@ -12,13 +12,28 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"time"
 
 	"naokiagents/services/ecosystem"
 )
 
 func main() {
-	listen := flag.String("listen", ":9090", "HTTP listen address")
+	tcpListen := flag.String("tcp-listen", "", "explicit TCP listen address for local development (default: AF_VSOCK port 9090)")
+	diskHelper := flag.Bool("disk-helper", false, "single-use disk worker over vsock (trusted helper image only)")
 	flag.Parse()
+	if *diskHelper {
+		if *tcpListen != "" {
+			log.Fatal("disk helper requires vsock")
+		}
+		listener, err := listenControl("")
+		if err != nil {
+			log.Fatal(err)
+		}
+		defer listener.Close()
+		server := &http.Server{Handler: diskHelperMux(), ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 30 * time.Minute, WriteTimeout: 30 * time.Minute, MaxHeaderBytes: 8192}
+		log.Fatal(server.Serve(listener))
+		return
+	}
 
 	http.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -29,8 +44,13 @@ func main() {
 	// Allowlisted in-guest tools (snake_case). Shell stays on /exec — not /tools/run.
 	http.HandleFunc("/tools/", handleTool)
 
-	log.Printf("nkpod listening on %s", *listen)
-	if err := http.ListenAndServe(*listen, nil); err != nil {
+	listener, err := listenControl(*tcpListen)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer listener.Close()
+	log.Printf("nkpod listening on %s %s", listener.Addr().Network(), listener.Addr())
+	if err := http.Serve(listener, nil); err != nil {
 		log.Fatal(err)
 	}
 }

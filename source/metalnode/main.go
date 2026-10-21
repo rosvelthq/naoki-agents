@@ -79,17 +79,19 @@ type project struct {
 }
 
 type vm struct {
-	name           string
-	tap            string
-	podIP          string
-	fcPID          int
-	vmDir          string
-	rootfs         string // per-VM writable clone; never the shared template
-	image          string
-	env            map[string]string // boot-time snapshot; RAM only; not in status/template
-	containerPorts []int
-	publishedPorts []int
-	forwards       []*exec.Cmd
+	controlTransport string
+	jail             *vmJail
+	name             string
+	tap              string
+	podIP            string
+	fcPID            int
+	vmDir            string
+	rootfs           string // per-VM writable clone; never the shared template
+	image            string
+	env              map[string]string // boot-time snapshot; not in status or durable state
+	containerPorts   []int
+	publishedPorts   []int
+	forwards         []*exec.Cmd
 }
 
 func metalnodeRootfsDir() string {
@@ -121,6 +123,22 @@ func runServe() {
 		_ = lock.Close()
 	}()
 
+	if jailerEnabled() {
+		jailParent, err = prepareJailCgroups()
+		if err != nil {
+			log.Fatal(err)
+		}
+	}
+
+	if err := recoverDiskHelpers(); err != nil {
+		log.Fatal(err)
+	}
+	// Bad helper configuration rejects new disk work, not adoption of stage/prod.
+	if diskHelperEnabled() {
+		if _, _, err := diskHelperImage(); err != nil {
+			log.Printf("disk-helper unavailable (no host fallback): %v", err)
+		}
+	}
 	initNetworkConfig()
 	scripts := metalnodeRootfsDir()
 	s := &server{
@@ -128,8 +146,13 @@ func runServe() {
 		imageBuilds: make(map[string]*pendingImageBuild),
 		scripts:     scripts,
 	}
-	s.reconcileRuntime()
+	if err := s.reconcileRuntime(); err != nil {
+		log.Fatal(err)
+	}
 
+	if err := s.restoreImageBuilds(); err != nil {
+		log.Printf("restore pending image builds: %v", err)
+	}
 	mux := s.routes()
 
 	addr := os.Getenv("NAOKI_METALNODE_ADDR")
@@ -211,7 +234,7 @@ func (s *server) handlePTY(w http.ResponseWriter, r *http.Request) {
 	if port == 0 {
 		port = nkpodPort
 	}
-	upstream := url.URL{Scheme: "ws", Host: fmt.Sprintf("%s:%d", v.podIP, port), Path: "/pty"}
+	upstream := url.URL{Scheme: "ws", Host: v.controlHost(port), Path: "/pty"}
 	query := upstream.Query()
 	for _, key := range []string{"cols", "rows", "cwd"} {
 		if value := r.URL.Query().Get(key); value != "" {
@@ -223,7 +246,7 @@ func (s *server) handlePTY(w http.ResponseWriter, r *http.Request) {
 	if raw, err := json.Marshal(v.env); err == nil {
 		headers.Set("X-Naoki-Environment", base64.RawURLEncoding.EncodeToString(raw))
 	}
-	podConn, resp, err := websocket.DefaultDialer.DialContext(r.Context(), upstream.String(), headers)
+	podConn, resp, err := v.controlDialer().DialContext(r.Context(), upstream.String(), headers)
 	if err != nil {
 		if resp != nil {
 			resp.Body.Close()
@@ -250,12 +273,23 @@ func (s *server) handlePTY(w http.ResponseWriter, r *http.Request) {
 
 func proxyWebSocketMessages(dst, src *websocket.Conn, errCh chan<- error) {
 	for {
-		messageType, payload, err := src.ReadMessage()
+		messageType, reader, err := src.NextReader()
 		if err != nil {
 			errCh <- err
 			return
 		}
-		if err := dst.WriteMessage(messageType, payload); err != nil {
+		writer, err := dst.NextWriter(messageType)
+		if err != nil {
+			errCh <- err
+			return
+		}
+		// Stream fragmented messages with fixed buffers, preserving message
+		// boundaries without retaining guest-controlled payloads in memory.
+		if _, err := io.Copy(writer, reader); err != nil {
+			errCh <- err
+			return
+		}
+		if err := writer.Close(); err != nil {
 			errCh <- err
 			return
 		}
@@ -276,8 +310,8 @@ func (s *server) handleGet(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) handleCreate(w http.ResponseWriter, r *http.Request) {
 	projectID := strings.TrimSpace(r.PathValue("projectId"))
-	if projectID == "" {
-		writeErr(w, http.StatusBadRequest, ecosystem.CodeInvalid, "projectId required")
+	if !validRuntimeID(projectID) {
+		writeErr(w, http.StatusBadRequest, ecosystem.CodeInvalid, "invalid projectId")
 		return
 	}
 	var req ecosystem.WireProvisionRequest
@@ -288,6 +322,13 @@ func (s *server) handleCreate(w http.ResponseWriter, r *http.Request) {
 	if len(req.Units) == 0 {
 		writeErr(w, http.StatusBadRequest, ecosystem.CodeInvalid, "environments required")
 		return
+	}
+
+	for _, env := range req.Units {
+		if err := validateUnitInputs(env); err != nil {
+			writeErr(w, http.StatusBadRequest, ecosystem.CodeInvalid, err.Error())
+			return
+		}
 	}
 
 	p, created, err := s.lockProjectForCreate(projectID)
@@ -577,7 +618,7 @@ func (s *server) handleExec(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	// Workload execs get the boot-time env snapshot; mounts/DNS helpers do not
 	// call handleExec and therefore never see project/ticket secrets.
-	result, err := podExec(ctx, v.podIP, attachBootEnv(req, v.env))
+	result, err := podExec(ctx, v, attachBootEnv(req, v.env))
 	if err != nil {
 		writeJSON(w, http.StatusBadGateway, ecosystem.WireExecResult{
 			Error: err.Error(),
@@ -618,7 +659,7 @@ func (s *server) handleTool(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
 	defer cancel()
-	result, status, err := podTool(ctx, v.podIP, tool, raw)
+	result, status, err := podTool(ctx, v, tool, raw)
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, ecosystem.CodeUnavailable, err.Error())
 		return
@@ -677,6 +718,16 @@ func (p *project) refreshRunningStatus() {
 }
 
 func (s *server) bootEnv(ctx context.Context, p *project, env ecosystem.WireUnitSpec) (ecosystem.WireUnit, error) {
+	return s.bootEnvWithControlUpgrade(ctx, p, env, false)
+}
+
+func (s *server) bootEnvWithControlUpgrade(ctx context.Context, p *project, env ecosystem.WireUnitSpec, upgradeControl bool) (ecosystem.WireUnit, error) {
+	if !validRuntimeID(p.jobID) {
+		return ecosystem.WireUnit{}, errors.New("invalid projectId")
+	}
+	if err := validateUnitInputs(env); err != nil {
+		return ecosystem.WireUnit{}, err
+	}
 	name := strings.TrimSpace(env.Name)
 	image := strings.TrimSpace(env.Image)
 	rootfsTemplate := strings.TrimSpace(env.RootfsTemplate)
@@ -706,6 +757,16 @@ func (s *server) bootEnv(ctx context.Context, p *project, env ecosystem.WireUnit
 	}
 
 	vmDir := filepath.Join(dataDir, "vms", sanitizeID(p.jobID), sanitizeID(name))
+	jail, jc, err := prepareVMJail(vmDir, vcpu, memMiB)
+	if err != nil {
+		return ecosystem.WireUnit{}, err
+	}
+	booted := false
+	defer func() {
+		if !booted {
+			cleanupJail(jail)
+		}
+	}()
 	rootfs := filepath.Join(vmDir, "rootfs.ext4")
 	if err := os.MkdirAll(vmDir, 0o755); err != nil {
 		return ecosystem.WireUnit{}, err
@@ -729,7 +790,13 @@ func (s *server) bootEnv(ctx context.Context, p *project, env ecosystem.WireUnit
 
 	tap := tapName(p.jobID, name)
 	podIP := p.allocPodIP()
-	if err := attachTapToBridge(ctx, tap, p.bridge); err != nil {
+	var netErr error
+	if jail == nil {
+		netErr = attachTapToBridge(ctx, tap, p.bridge)
+	} else {
+		netErr = attachOwnedTapToBridge(ctx, tap, p.bridge, jail.UID)
+	}
+	if err := netErr; err != nil {
 		_ = os.RemoveAll(vmDir)
 		return ecosystem.WireUnit{}, fmt.Errorf("network: %w", err)
 	}
@@ -737,15 +804,17 @@ func (s *server) bootEnv(ctx context.Context, p *project, env ecosystem.WireUnit
 		_ = teardownTap(tap)
 		_ = os.RemoveAll(vmDir)
 	}
-	if err := injectVariables(rootfs, env.Env); err != nil {
-		abortNet()
-		return ecosystem.WireUnit{}, fmt.Errorf("runtime env: %w", err)
-	}
-	if env.RootfsSizeMB > 0 {
-		if err := growRootfs(rootfs, env.RootfsSizeMB); err != nil {
+	// Restored pre-H2 pending builds have no transport metadata. Upgrade only
+	// their verification clone; H3 does the same inside its helper when enabled.
+	if upgradeControl && !diskHelperEnabled() {
+		if err := upgradeLegacyBuildAgent(rootfs, nkpodBin); err != nil {
 			abortNet()
-			return ecosystem.WireUnit{}, fmt.Errorf("rootfs grow: %w", err)
+			return ecosystem.WireUnit{}, fmt.Errorf("upgrade verification agent: %w", err)
 		}
+	}
+	if err := prepareRootfs(ctx, rootfs, env.Env, env.RootfsSizeMB); err != nil {
+		abortNet()
+		return ecosystem.WireUnit{}, fmt.Errorf("prepare rootfs: %w", err)
 	}
 
 	ephemeralMounts := resolveEphemeralMounts(env.Mounts)
@@ -757,6 +826,7 @@ func (s *server) bootEnv(ctx context.Context, p *project, env ecosystem.WireUnit
 			"is_read_only":   false,
 		},
 	}
+	resources := []string{filepath.Join(dataDir, "vmlinux"), rootfs, filepath.Join(vmDir, "config.json")}
 	sizeMB := ephemeralSizeMB()
 	for i, m := range ephemeralMounts {
 		volPath := filepath.Join(vmDir, fmt.Sprintf("ephemeral-%d.ext4", i))
@@ -764,6 +834,7 @@ func (s *server) bootEnv(ctx context.Context, p *project, env ecosystem.WireUnit
 			abortNet()
 			return ecosystem.WireUnit{}, fmt.Errorf("ephemeral volume %s: %w", m.Path, err)
 		}
+		resources = append(resources, volPath)
 		drives = append(drives, map[string]any{
 			"drive_id":       fmt.Sprintf("ephemeral%d", i),
 			"path_on_host":   volPath,
@@ -788,6 +859,7 @@ func (s *server) bootEnv(ctx context.Context, p *project, env ecosystem.WireUnit
 			"boot_args":         bootArgs,
 		},
 		"drives": drives,
+		"vsock":  vsockConfig(vmDir),
 		"network-interfaces": []any{
 			map[string]any{
 				"iface_id":      "eth0",
@@ -800,12 +872,26 @@ func (s *server) bootEnv(ctx context.Context, p *project, env ecosystem.WireUnit
 			"mem_size_mib": memMiB,
 		},
 	}
+	if jail != nil {
+		if err := translateJailConfig(cfg, vmDir); err != nil {
+			abortNet()
+			return ecosystem.WireUnit{}, err
+		}
+	}
 	if err := writeJSONFile(cfgPath, cfg); err != nil {
 		abortNet()
 		return ecosystem.WireUnit{}, err
 	}
 
-	pid, err := startFirecracker(fcSock, cfgPath)
+	var pid int
+	if jail == nil {
+		pid, err = startFirecracker(fcSock, cfgPath)
+	} else {
+		err = stageJail(jail, resources)
+		if err == nil {
+			pid, err = startJailedFirecracker(jail, jc.Binary, vcpu, memMiB)
+		}
+	}
 	if err != nil {
 		abortNet()
 		return ecosystem.WireUnit{}, err
@@ -817,10 +903,11 @@ func (s *server) bootEnv(ctx context.Context, p *project, env ecosystem.WireUnit
 		return ecosystem.WireUnit{}, err
 	}
 
-	if err := waitNkpod(ctx, podIP); err != nil {
+	controlVM := &vm{controlTransport: controlVsock, vmDir: vmDir, podIP: podIP}
+	if err := waitNkpod(ctx, controlVM); err != nil {
 		return fail(err)
 	}
-	if err := mountEphemeralInPod(ctx, podIP, ephemeralMounts); err != nil {
+	if err := mountEphemeralInPod(ctx, controlVM, ephemeralMounts); err != nil {
 		return fail(fmt.Errorf("ephemeral mounts: %w", err))
 	}
 
@@ -847,21 +934,24 @@ func (s *server) bootEnv(ctx context.Context, p *project, env ecosystem.WireUnit
 		forwards = append(forwards, fwd)
 	}
 	vm := &vm{
-		name:           name,
-		tap:            tap,
-		podIP:          podIP,
-		fcPID:          pid,
-		vmDir:          vmDir,
-		rootfs:         rootfs,
-		image:          image,
-		env:            cloneEnvMap(env.Env),
-		containerPorts: containerPorts,
-		publishedPorts: publishedPorts,
-		forwards:       forwards,
+		controlTransport: controlVsock,
+		jail:             jail,
+		name:             name,
+		tap:              tap,
+		podIP:            podIP,
+		fcPID:            pid,
+		vmDir:            vmDir,
+		rootfs:           rootfs,
+		image:            image,
+		env:              cloneEnvMap(env.Env),
+		containerPorts:   containerPorts,
+		publishedPorts:   publishedPorts,
+		forwards:         forwards,
 	}
 	p.mu.Lock()
 	p.vms[name] = vm
 	p.mu.Unlock()
+	booted = true
 	return vmEnvResp(name, vm), nil
 }
 
@@ -963,6 +1053,7 @@ func cleanupVM(v *vm) {
 	if v.vmDir != "" {
 		_ = os.RemoveAll(v.vmDir)
 	}
+	cleanupJail(v.jail)
 }
 
 func (s *server) destroyAll() {
@@ -1106,12 +1197,14 @@ func runScript(ctx context.Context, script string, args ...string) error {
 func runScriptWithEnv(ctx context.Context, script string, extraEnv []string, args ...string) error {
 	cmd := exec.CommandContext(ctx, "bash", append([]string{script}, args...)...)
 	cmd.Env = append(os.Environ(), extraEnv...)
-	out, err := cmd.CombinedOutput()
+	out := &tailBuffer{limit: 8 << 10}
+	cmd.Stdout, cmd.Stderr = out, out
+	err := cmd.Run()
 	if err != nil {
 		// Keep the tail: tar/docker failures can dump multi-MB logs. Embedding
 		// that whole buffer in JSON blows past the API client's 2MiB read limit
 		// and surfaces as "unexpected end of JSON input".
-		return fmt.Errorf("%s: %w: %s", script, err, trimRunOutput(out, 8<<10))
+		return fmt.Errorf("%s: %w: %s", script, err, string(out.data))
 	}
 	return nil
 }
@@ -1151,18 +1244,22 @@ func stopFirecracker(pid int) error {
 	return nil
 }
 
-func waitNkpod(ctx context.Context, podIP string) error {
-	url := fmt.Sprintf("http://%s:%d/healthz", podIP, nkpodPort)
+func waitNkpod(ctx context.Context, v *vm) error {
+	client := v.controlClient()
+	defer client.CloseIdleConnections()
+	url := "http://" + v.controlHost(nkpodPort) + "/healthz"
 	deadline, ok := ctx.Deadline()
 	if !ok {
 		deadline = time.Now().Add(2 * time.Minute)
 	}
+	ctx, cancel := context.WithDeadline(ctx, deadline)
+	defer cancel()
 	for time.Now().Before(deadline) {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 		if err != nil {
 			return err
 		}
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := client.Do(req)
 		if err == nil {
 			resp.Body.Close()
 			if resp.StatusCode == http.StatusOK {
@@ -1178,7 +1275,9 @@ func waitNkpod(ctx context.Context, podIP string) error {
 	return errors.New("nkpod timeout")
 }
 
-func podExec(ctx context.Context, podIP string, req ecosystem.WirePodExecRequest) (ecosystem.WireExecResult, error) {
+func podExec(ctx context.Context, v *vm, req ecosystem.WirePodExecRequest) (ecosystem.WireExecResult, error) {
+	client := v.controlClient()
+	defer client.CloseIdleConnections()
 	body, err := json.Marshal(req)
 	if err != nil {
 		return ecosystem.WireExecResult{}, err
@@ -1186,19 +1285,19 @@ func podExec(ctx context.Context, podIP string, req ecosystem.WirePodExecRequest
 	httpReq, err := http.NewRequestWithContext(
 		ctx,
 		http.MethodPost,
-		fmt.Sprintf("http://%s:%d/exec", podIP, nkpodPort),
+		"http://"+v.controlHost(nkpodPort)+"/exec",
 		bytes.NewReader(body),
 	)
 	if err != nil {
 		return ecosystem.WireExecResult{}, err
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
-	resp, err := http.DefaultClient.Do(httpReq)
+	resp, err := client.Do(httpReq)
 	if err != nil {
 		return ecosystem.WireExecResult{}, err
 	}
 	defer resp.Body.Close()
-	raw, err := io.ReadAll(resp.Body)
+	raw, err := readBounded(resp.Body, maxPodResponseBytes)
 	if err != nil {
 		return ecosystem.WireExecResult{}, err
 	}
@@ -1212,26 +1311,28 @@ func podExec(ctx context.Context, podIP string, req ecosystem.WirePodExecRequest
 	return out, nil
 }
 
-func podTool(ctx context.Context, podIP, tool string, args json.RawMessage) ([]byte, int, error) {
+func podTool(ctx context.Context, v *vm, tool string, args json.RawMessage) ([]byte, int, error) {
+	client := v.controlClient()
+	defer client.CloseIdleConnections()
 	if len(args) == 0 {
 		args = json.RawMessage(`{}`)
 	}
 	httpReq, err := http.NewRequestWithContext(
 		ctx,
 		http.MethodPost,
-		fmt.Sprintf("http://%s:%d/tools/%s", podIP, nkpodPort, url.PathEscape(tool)),
+		"http://"+v.controlHost(nkpodPort)+"/tools/"+url.PathEscape(tool),
 		bytes.NewReader(args),
 	)
 	if err != nil {
 		return nil, 0, err
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
-	resp, err := http.DefaultClient.Do(httpReq)
+	resp, err := client.Do(httpReq)
 	if err != nil {
 		return nil, 0, err
 	}
 	defer resp.Body.Close()
-	raw, err := io.ReadAll(resp.Body)
+	raw, err := readBounded(resp.Body, maxPodResponseBytes)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -1246,7 +1347,7 @@ func podTool(ctx context.Context, podIP, tool string, args json.RawMessage) ([]b
 
 func runCmd(ctx context.Context, name string, args ...string) error {
 	cmd := exec.CommandContext(ctx, name, args...)
-	out, err := cmd.CombinedOutput()
+	out, err := boundedCombinedOutput(cmd)
 	if err != nil {
 		return fmt.Errorf("%s %v: %w: %s", name, args, err, out)
 	}
@@ -1267,13 +1368,43 @@ func podMAC(jobID, envName string) string {
 	return fmt.Sprintf("AA:FC:%02X:%02X:%02X:%02X", sum[0], sum[1], sum[2], sum[3])
 }
 
-func sanitizeID(s string) string {
-	s = strings.TrimSpace(s)
-	s = strings.NewReplacer("/", "-", ":", "-", "@", "-", " ", "-").Replace(s)
-	if s == "" {
-		return "x"
+func validRuntimeID(s string) bool {
+	if s == "" || s == "." || s == ".." || len(s) > 128 {
+		return false
 	}
-	return s
+	for _, c := range s {
+		if !(c >= 'a' && c <= 'z') && !(c >= 'A' && c <= 'Z') && !(c >= '0' && c <= '9') && c != '-' && c != '_' && c != '.' {
+			return false
+		}
+	}
+	return true
+}
+
+func validateUnitInputs(env ecosystem.WireUnitSpec) error {
+	if !validRuntimeID(strings.TrimSpace(env.Name)) {
+		return errors.New("invalid environment name")
+	}
+	for _, port := range env.Ports {
+		if port.Port < 1 || port.Port > 65535 || port.Port == nkpodPort {
+			return fmt.Errorf("invalid application port %d", port.Port)
+		}
+	}
+	for k, value := range env.Env {
+		if !validEnvName(k) || strings.ContainsRune(value, 0) {
+			return fmt.Errorf("invalid environment variable %q", k)
+		}
+	}
+	return nil
+}
+
+func sanitizeID(s string) string {
+	if validRuntimeID(s) {
+		return s
+	}
+	// Old durable records can contain unsafe IDs. Never resolve them as paths
+	// during cleanup, and never collapse them onto another runtime's directory.
+	sum := sha256.Sum256([]byte(s))
+	return fmt.Sprintf("~%x", sum)
 }
 
 // writeErr answers with a coded error. The body keeps its "error" field and

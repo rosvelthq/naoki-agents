@@ -42,6 +42,35 @@ sudo env CGO_ENABLED=0 GOOS=linux \
   GOCACHE=/var/lib/naoki/go/cache \
   go build -C /opt/naoki/naokipod -o /tmp/nkpod .
 
+# Verify the official, architecture-specific release before the existing cutover.
+# Install only jailer; leave the running Firecracker binary and VMs untouched.
+(
+  FC_VERSION=v1.11.0
+  case "$(uname -m)" in
+    x86_64|amd64) FC_ARCH=x86_64 ;;
+    aarch64|arm64) FC_ARCH=aarch64 ;;
+    *) echo "unsupported Firecracker architecture" >&2; exit 1 ;;
+  esac
+  FC_BIN="$(command -v firecracker)"
+  "$FC_BIN" --version | grep -qx "Firecracker ${FC_VERSION}"
+  FC_RELEASE_TMP="$(mktemp -d)"
+  trap 'rm -rf "$FC_RELEASE_TMP"' EXIT
+  cd "$FC_RELEASE_TMP"
+  FC_ARCHIVE="firecracker-${FC_VERSION}-${FC_ARCH}.tgz"
+  FC_RELEASE="https://github.com/firecracker-microvm/firecracker/releases/download/${FC_VERSION}"
+  curl --proto '=https' --tlsv1.2 -fsSL "$FC_RELEASE/$FC_ARCHIVE" -o "$FC_ARCHIVE"
+  curl --proto '=https' --tlsv1.2 -fsSL "$FC_RELEASE/$FC_ARCHIVE.sha256.txt" -o checksum.txt
+  read -r FC_SHA FC_CHECKSUM_NAME < checksum.txt
+  [[ "$FC_SHA" =~ ^[0-9a-fA-F]{64}$ ]]
+  printf '%s  %s\n' "$FC_SHA" "$FC_ARCHIVE" | sha256sum -c -
+  tar -xzf "$FC_ARCHIVE"
+  FC_JAILER="release-${FC_VERSION}-${FC_ARCH}/jailer-${FC_VERSION}-${FC_ARCH}"
+  "$FC_JAILER" --version | grep -qx "Jailer ${FC_VERSION}"
+  # Rename on the destination filesystem; never overwrite an executing inode.
+  sudo install -o root -g root -m 755 "$FC_JAILER" "$(dirname "$FC_BIN")/jailer.new"
+  sudo mv -f "$(dirname "$FC_BIN")/jailer.new" "$(dirname "$FC_BIN")/jailer"
+)
+
 # Stop anything on 8090 / legacy units.
 for old in naoki-node-agent wspnode nknode; do
   sudo systemctl stop "$old" 2>/dev/null || true

@@ -11,6 +11,9 @@ ExecStart=/usr/local/bin/nknode serve
 # can be re-adopted from /var/lib/naoki/state.json. Explicit DELETE and TTL still
 # tear down children via the API.
 KillMode=process
+# systemd >=254: keep domain-controller parents empty, including on restart.
+Delegate=yes
+DelegateSubgroup=supervisor
 Restart=on-failure
 RestartSec=3
 LimitNOFILE=65536

@@ -16,7 +16,7 @@ set -euo pipefail
 
 POD_RUNTIME_CONTRACT=v3
 # Bump when thin-init layout repairs change (cache key).
-POD_LAYOUT_REV=12
+POD_LAYOUT_REV=14
 
 if [[ $# -lt 2 ]]; then
   echo "usage: $0 <oci-image-ref> <output.ext4> [nkpod-binary] [naoki-mount-ext4-binary]" >&2
@@ -45,6 +45,9 @@ if [[ -n "$MOUNT_EXT4_BIN" && -f "$MOUNT_EXT4_BIN" ]]; then
 fi
 OCI_BACKEND="${NAOKI_OCI_BACKEND:-docker}"
 case "$OCI_BACKEND" in
+  disk-helper)
+    [[ -x "${NAOKI_NKNODE_BIN:-}" ]] || exit 1
+    ;;
   nknode)
     [[ -n "${NAOKI_NKNODE_BIN:-}" && -x "$NAOKI_NKNODE_BIN" ]] || { echo "NAOKI_NKNODE_BIN executable required" >&2; exit 1; }
     ;;
@@ -59,6 +62,7 @@ esac
 command -v mkfs.ext4 >/dev/null 2>&1 || { echo "mkfs.ext4 required (e2fsprogs)" >&2; exit 1; }
 
 pull() {
+  if [[ "$OCI_BACKEND" == "disk-helper" ]]; then return 0; fi
   if [[ "$OCI_BACKEND" == "nknode" ]]; then
     return 0
   fi
@@ -81,6 +85,7 @@ pull() {
 }
 
 image_id() {
+  if [[ "$OCI_BACKEND" == "disk-helper" ]]; then "$NAOKI_NKNODE_BIN" disk-oci config-digest; return; fi
   if [[ "$OCI_BACKEND" == "nknode" ]]; then
     "$NAOKI_NKNODE_BIN" oci config-digest "$1"
     return
@@ -130,6 +135,7 @@ registry_digest_present_locally() {
 
 # Prints Entrypoint, ---, Cmd, ---, WorkingDir, ---, then Env lines (KEY=VAL).
 image_start_config() {
+  if [[ "$OCI_BACKEND" == "disk-helper" ]]; then "$NAOKI_NKNODE_BIN" disk-oci start-config; return; fi
   if [[ "$OCI_BACKEND" == "nknode" ]]; then
     "$NAOKI_NKNODE_BIN" oci start-config "$1"
     return
@@ -150,6 +156,7 @@ image_start_config() {
 }
 
 create_container() {
+  if [[ "$OCI_BACKEND" == "disk-helper" ]]; then printf '%s\n' helper-layout; return; fi
   if [[ "$OCI_BACKEND" == "nknode" ]]; then
     printf '%s\n' "$1"
     return
@@ -166,6 +173,7 @@ create_container() {
 }
 
 export_container() {
+  if [[ "$OCI_BACKEND" == "disk-helper" ]]; then "$NAOKI_NKNODE_BIN" disk-oci export; return; fi
   if [[ "$OCI_BACKEND" == "nknode" ]]; then
     "$NAOKI_NKNODE_BIN" oci export "$1"
     return
@@ -182,6 +190,7 @@ export_container() {
 }
 
 remove_container() {
+  if [[ "$OCI_BACKEND" == "disk-helper" ]]; then return 0; fi
   if [[ "$OCI_BACKEND" == "nknode" ]]; then
     return 0
   fi
@@ -194,6 +203,17 @@ remove_container() {
     return
   fi
   nerdctl rm -f "$1"
+}
+
+# POSIX sh quoting; bash %q can emit syntax unsupported by the guest shell.
+quote_sh() {
+  local rest="$1"
+  printf "'"
+  while [[ "$rest" == *"'"* ]]; do
+    printf '%s%s' "${rest%%\'*}" "'\\''"
+    rest="${rest#*\'}"
+  done
+  printf "%s'" "$rest"
 }
 
 # write_oci_start captures image Entrypoint+Cmd+Env into a stamped launcher (no package mutation).
@@ -234,26 +254,33 @@ write_oci_start() {
     for ev in "${envvars[@]}"; do
       key="${ev%%=*}"
       val="${ev#*=}"
-      if [[ -n "$key" ]]; then
-        printf 'export %s=%q\n' "$key" "$val"
+      if [[ ! "$key" =~ ^[a-zA-Z_][a-zA-Z0-9_]*$ ]]; then
+        echo "invalid image environment name" >&2
+        return 1
       fi
+      printf 'export %s=' "$key"
+      quote_sh "$val"
+      printf '\n'
     done
     echo '# Boot-time env from nknode (Docker -e equivalent), if present.'
     echo 'if [ -f /usr/local/lib/naoki/runtime.env ]; then set -a; . /usr/local/lib/naoki/runtime.env; set +a; fi'
     if [[ -n "$workdir" && "$workdir" != "/" ]]; then
-      printf 'cd %q 2>/dev/null || cd /\n' "$workdir"
+      printf 'cd '
+      quote_sh "$workdir"
+      printf ' 2>/dev/null || cd /\n'
     fi
     printf 'exec'
     local arg
     for arg in "${entrypoint[@]}" "${cmd[@]}"; do
-      printf ' %q' "$arg"
+      printf ' '
+      quote_sh "$arg"
     done
     printf '\n'
   } >"$root/usr/local/lib/naoki/oci-start.sh"
   chmod 755 "$root/usr/local/lib/naoki/oci-start.sh"
 }
 
-# apply_pod_runtime_contract mutates the mounted rootfs at $1 (layout + Naoki control only).
+# apply_pod_runtime_contract generates a trusted runtime overlay at $1.
 apply_pod_runtime_contract() {
   local root="$1"
   local oci_config="$2"
@@ -266,17 +293,8 @@ apply_pod_runtime_contract() {
 
   chmod 1777 "$root/tmp" "$root/var/tmp"
 
-  if [[ ! -x "$root/bin/sh" && ! -x "$root/usr/bin/sh" ]]; then
-    echo "pod-runtime contract: no /bin/sh in image $IMAGE" >&2
-    exit 1
-  fi
-
   if [[ -n "$NKPOD_BIN" && -f "$NKPOD_BIN" ]]; then
     install -m 755 "$NKPOD_BIN" "$root/usr/local/bin/nkpod"
-  fi
-  if [[ ! -x "$root/usr/local/bin/nkpod" ]]; then
-    echo "pod-runtime contract: nkpod missing at $root/usr/local/bin/nkpod" >&2
-    exit 1
   fi
   if [[ -n "$MOUNT_EXT4_BIN" && -f "$MOUNT_EXT4_BIN" ]]; then
     install -m 755 "$MOUNT_EXT4_BIN" "$root/usr/local/lib/naoki/mount-ext4"
@@ -354,7 +372,7 @@ fi
 
 /usr/local/lib/naoki/pod-prep.sh >/run/naoki-pod-prep.log 2>&1 || true
 
-/usr/local/bin/nkpod -listen 0.0.0.0:9090 >/run/nkpod.log 2>&1 &
+/usr/local/bin/nkpod >/run/nkpod.log 2>&1 &
 echo $! >/run/nkpod.pid
 
 # Brief settle so cgroup/net are usable before any heavy IMAGE.CMD daemon.
@@ -381,7 +399,7 @@ while true; do
     sleep 2
     continue
   fi
-  /usr/local/bin/nkpod -listen 0.0.0.0:9090 >/run/nkpod.log 2>&1 &
+  /usr/local/bin/nkpod >/run/nkpod.log 2>&1 &
   echo $! >/run/nkpod.pid
   sleep 1
 done
@@ -389,15 +407,7 @@ EOF
   chmod 755 "$root/usr/local/lib/naoki/init"
   ln -sfn /usr/local/lib/naoki/init "$root/sbin/init"
 
-  # Drop v1/v2 hooks that forced systemd units onto every image.
-  rm -f "$root/etc/init.d/naoki-guest"
-  rm -f "$root/etc/systemd/system/naoki-pod-agent.service"
-  rm -f "$root/etc/systemd/system/naoki-pod-prep.service"
-  rm -f "$root/etc/systemd/system/nkpod.service"
-  rm -f "$root/etc/systemd/system/multi-user.target.wants/naoki-pod-agent.service"
-  rm -f "$root/etc/systemd/system/multi-user.target.wants/naoki-pod-prep.service"
-  rm -f "$root/etc/systemd/system/multi-user.target.wants/nkpod.service"
-  rm -f "$root/etc/systemd/system/docker.service.d/naoki.conf"
+
 }
 
 echo "pulling $IMAGE"
@@ -461,7 +471,11 @@ if ! tar -C "$EXTRACT" -xf "$TAR" 2>"$WORKDIR/tar.err"; then
 fi
 rm -f "$WORKDIR/tar.err" "$TAR"
 
-apply_pod_runtime_contract "$EXTRACT" "$OCI_CONFIG"
+# Generate platform files in a trusted tree, then install with confined Go I/O.
+OVERLAY="$WORKDIR/runtime-overlay"
+mkdir -p "$OVERLAY"
+apply_pod_runtime_contract "$OVERLAY" "$OCI_CONFIG"
+"${NAOKI_NKNODE_BIN:?NAOKI_NKNODE_BIN required}" rootfs-apply "$EXTRACT" "$OVERLAY"
 
 est_bytes="$(du -sb --count-links "$EXTRACT" 2>/dev/null | awk '{print $1}')"
 if [[ -z "$est_bytes" || "$est_bytes" -eq 0 ]]; then
@@ -476,6 +490,10 @@ else
     SIZE_MB=12288
   fi
 fi
+if [[ -n "${NAOKI_ROOTFS_MAX_MB:-}" ]] && (( SIZE_MB > NAOKI_ROOTFS_MAX_MB )); then
+  echo "rootfs exceeds helper disk limit" >&2
+  exit 1
+fi
 echo "rootfs template size: ${SIZE_MB}M (unpacked $((est_bytes / 1024 / 1024))M)"
 truncate -s "${SIZE_MB}M" "$OUT"
 mkfs.ext4 -F "$OUT" >/dev/null
@@ -484,7 +502,7 @@ if [[ "$(uname -s)" != "Linux" ]]; then
   echo "build-rootfs-from-oci: Linux mount required (run inside Lima VM)" >&2
   exit 1
 fi
-mount "$OUT" "$WORKDIR/mnt"
+mount -t ext4 -o nodev,nosuid,noexec "$OUT" "$WORKDIR/mnt"
 if ! rsync -aH "$EXTRACT/" "$WORKDIR/mnt/"; then
   echo "rsync into ext4 failed (disk ${SIZE_MB}M, tree $((est_bytes / 1024 / 1024))M):" >&2
   exit 1

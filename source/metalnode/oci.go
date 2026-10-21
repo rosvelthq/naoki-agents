@@ -334,6 +334,14 @@ func runOCIWithIO(ctx context.Context, args []string, stdout, stderr io.Writer) 
 		writeOCIStartConfig(stdout, metadata.startConfig())
 		return 0
 	case "export":
+		if cacheDir == "" {
+			cacheDir, err = os.MkdirTemp("", "naoki-oci-verified-*")
+			if err != nil {
+				fmt.Fprintf(stderr, "oci export: %v\n", err)
+				return 1
+			}
+			defer os.RemoveAll(cacheDir)
+		}
 		keep := map[string]struct{}{}
 		if cacheDir != "" {
 			var release func()
@@ -513,7 +521,51 @@ func newAtomicFilesystemCache(dir string) *atomicFilesystemCache {
 }
 
 func (c *atomicFilesystemCache) Get(hash v1.Hash) (v1.Layer, error) {
-	return c.filesystem.Get(hash)
+	f, err := os.Open(ociCacheFilePath(c.dir, hash.String()))
+	if os.IsNotExist(err) {
+		return nil, cache.ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	if err := verifyLayerBytes(f, io.Discard, hash); err != nil {
+		return nil, err
+	}
+	layer, err := c.filesystem.Get(hash)
+	if err != nil {
+		return nil, err
+	}
+	return &verifiedCachedLayer{Layer: layer, key: hash}, nil
+}
+
+// The cache shares one namespace for compressed digests and DiffIDs. Verifying
+// the raw file is insufficient if a caller asks to consume it in the other form.
+type verifiedCachedLayer struct {
+	v1.Layer
+	key v1.Hash
+}
+
+func (l *verifiedCachedLayer) Compressed() (io.ReadCloser, error) {
+	digest, err := l.Layer.Digest()
+	if err != nil {
+		return nil, err
+	}
+	if digest != l.key {
+		return nil, fmt.Errorf("cached compressed digest mismatch for %s", l.key)
+	}
+	return l.Layer.Compressed()
+}
+
+func (l *verifiedCachedLayer) Uncompressed() (io.ReadCloser, error) {
+	diffID, err := l.Layer.DiffID()
+	if err != nil {
+		return nil, err
+	}
+	if diffID != l.key {
+		return nil, fmt.Errorf("cached DiffID mismatch for %s", l.key)
+	}
+	return l.Layer.Uncompressed()
 }
 
 func (c *atomicFilesystemCache) Put(layer v1.Layer) (v1.Layer, error) {
@@ -574,78 +626,42 @@ func (c *atomicFilesystemCache) cacheReader(hash v1.Hash, source func() (io.Read
 		_ = os.Remove(temporary.Name())
 		return nil, err
 	}
-	return &atomicCachingReadCloser{
-		reader:    reader,
-		temporary: temporary,
-		path:      ociCacheFilePath(c.dir, hash.String()),
-	}, nil
+	defer reader.Close()
+	defer os.Remove(temporary.Name())
+	defer temporary.Close()
+	// Verify the complete stream before exposing any bytes to extraction.
+	if err := verifyLayerBytes(reader, temporary, hash); err != nil {
+		return nil, err
+	}
+	if err := temporary.Close(); err != nil {
+		return nil, err
+	}
+	path := ociCacheFilePath(c.dir, hash.String())
+	if err := os.Rename(temporary.Name(), path); err != nil {
+		return nil, err
+	}
+	return os.Open(path)
 }
 
-type atomicCachingReadCloser struct {
-	reader    io.ReadCloser
-	temporary *os.File
-	path      string
-	finished  bool
-}
+// A single layer cannot consume the entire default shared-cache budget.
+const maxOCILayerBytes int64 = 8 << 30
 
-func (r *atomicCachingReadCloser) Read(buffer []byte) (int, error) {
-	n, err := r.reader.Read(buffer)
-	if n > 0 {
-		if _, writeErr := r.temporary.Write(buffer[:n]); writeErr != nil {
-			_ = r.discard()
-			return n, writeErr
-		}
-	}
-	if err == io.EOF {
-		if finishErr := r.finish(); finishErr != nil {
-			return n, finishErr
-		}
-	} else if err != nil {
-		_ = r.discard()
-	}
-	return n, err
-}
-
-func (r *atomicCachingReadCloser) Close() error {
-	if !r.finished {
-		if _, err := io.Copy(r.temporary, r.reader); err != nil {
-			_ = r.discard()
-			_ = r.reader.Close()
-			return err
-		}
-		if err := r.finish(); err != nil {
-			_ = r.reader.Close()
-			return err
-		}
-	}
-	return r.reader.Close()
-}
-
-func (r *atomicCachingReadCloser) finish() error {
-	if r.finished {
-		return nil
-	}
-	r.finished = true
-	if err := r.temporary.Close(); err != nil {
-		_ = os.Remove(r.temporary.Name())
+func verifyLayerBytes(src io.Reader, dst io.Writer, expected v1.Hash) error {
+	h, err := v1.Hasher(expected.Algorithm)
+	if err != nil {
 		return err
 	}
-	if err := os.Rename(r.temporary.Name(), r.path); err != nil {
-		_ = os.Remove(r.temporary.Name())
+	n, err := io.Copy(io.MultiWriter(dst, h), io.LimitReader(src, maxOCILayerBytes+1))
+	if err != nil {
 		return err
+	}
+	if n > maxOCILayerBytes {
+		return errors.New("OCI layer exceeds byte limit")
+	}
+	if fmt.Sprintf("%x", h.Sum(nil)) != expected.Hex {
+		return fmt.Errorf("OCI layer digest mismatch for %s", expected)
 	}
 	return nil
-}
-
-func (r *atomicCachingReadCloser) discard() error {
-	if r.finished {
-		return nil
-	}
-	r.finished = true
-	if err := r.temporary.Close(); err != nil {
-		return err
-	}
-	return os.Remove(r.temporary.Name())
 }
 
 type ociCacheEntry struct {

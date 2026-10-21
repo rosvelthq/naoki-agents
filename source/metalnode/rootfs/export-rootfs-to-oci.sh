@@ -30,21 +30,48 @@ if [[ ! -f "$ROOTFS" ]]; then
   exit 1
 fi
 
-WORKDIR="$(mktemp -d /tmp/naoki-export-XXXXXX)"
+WORKDIR="$(mktemp -d "${TMPDIR:-/tmp}/naoki-export-XXXXXX")"
+mounted=false
 cleanup() {
-  umount "$WORKDIR/mnt" 2>/dev/null || true
+  if "$mounted"; then
+    local i
+    for i in 1 2 3 4 5; do
+      if umount "$WORKDIR/mnt"; then
+        mounted=false
+        break
+      fi
+      sleep "$i"
+    done
+    if "$mounted"; then
+      echo "export-rootfs-to-oci: unmount failed; retaining mount directory" >&2
+      return 1
+    fi
+  fi
   rm -rf "$WORKDIR"
 }
 trap cleanup EXIT
 
 mkdir -p "$WORKDIR/mnt"
-# Disk may be dirty after Firecracker SIGKILL; fsck then mount RW.
-e2fsck -y -f "$ROOTFS" >/dev/null 2>&1 || true
-if ! mount "$ROOTFS" "$WORKDIR/mnt"; then
+# e2fsck status 1 means corrected errors. Every other failure aborts export.
+repair_rootfs() {
+  local status=0
+  e2fsck -y -f "$ROOTFS" >/dev/null 2>&1 || status=$?
+  if (( status > 1 )); then
+    echo "export-rootfs-to-oci: e2fsck failed ($status)" >&2
+    return 1
+  fi
+}
+repair_rootfs
+if ! mount -t ext4 -o ro,nodev,nosuid,noexec "$ROOTFS" "$WORKDIR/mnt"; then
   sleep 1
-  e2fsck -y -f "$ROOTFS" >/dev/null 2>&1 || true
-  mount "$ROOTFS" "$WORKDIR/mnt"
+  repair_rootfs
+  mount -t ext4 -o ro,nodev,nosuid,noexec "$ROOTFS" "$WORKDIR/mnt"
 fi
+mounted=true
+
+# Parent directories can be guest symlinks; exclude the resolved file as well
+# as its conventional path without following those links on the host.
+RUNTIME_ENV="$("$NAOKI_NKNODE_BIN" rootfs-env-path "$WORKDIR/mnt")"
 
 # Flatten filesystem into an OCI image. Guest-agent/init stay in the layer;
 # later rootfs template builds re-inject the current nkpod binary.
@@ -56,4 +83,6 @@ tar -C "$WORKDIR/mnt" \
   --exclude=./run \
   --exclude=./tmp \
   --exclude=./lost+found \
+  --exclude=./usr/local/lib/naoki/runtime.env \
+  --exclude="./$RUNTIME_ENV" \
   -cf - . | "$NAOKI_NKNODE_BIN" oci-build --cmd "$CMD_JSON" --out "$LAYOUT_DIR"

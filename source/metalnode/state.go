@@ -32,15 +32,17 @@ type durableProject struct {
 }
 
 type durableVM struct {
-	Name           string `json:"name"`
-	Tap            string `json:"tap"`
-	PodIP          string `json:"podIp"`
-	FcPID          int    `json:"fcPid"`
-	VmDir          string `json:"vmDir"`
-	Rootfs         string `json:"rootfs"`
-	Image          string `json:"image"`
-	ContainerPorts []int  `json:"containerPorts"`
-	PublishedPorts []int  `json:"publishedPorts"`
+	ControlTransport string  `json:"controlTransport,omitempty"`
+	Jail             *vmJail `json:"jail,omitempty"`
+	Name             string  `json:"name"`
+	Tap              string  `json:"tap"`
+	PodIP            string  `json:"podIp"`
+	FcPID            int     `json:"fcPid"`
+	VmDir            string  `json:"vmDir"`
+	Rootfs           string  `json:"rootfs"`
+	Image            string  `json:"image"`
+	ContainerPorts   []int   `json:"containerPorts"`
+	PublishedPorts   []int   `json:"publishedPorts"`
 }
 
 func runtimeStatePath() string {
@@ -133,15 +135,17 @@ func snapshotDurableProject(p *project) durableProject {
 	}
 	for name, v := range p.vms {
 		dp.VMs[name] = durableVM{
-			Name:           name,
-			Tap:            v.tap,
-			PodIP:          v.podIP,
-			FcPID:          v.fcPID,
-			VmDir:          v.vmDir,
-			Rootfs:         v.rootfs,
-			Image:          v.image,
-			ContainerPorts: append([]int(nil), v.containerPorts...),
-			PublishedPorts: append([]int(nil), v.publishedPorts...),
+			Jail:             v.jail,
+			ControlTransport: v.controlTransport,
+			Name:             name,
+			Tap:              v.tap,
+			PodIP:            v.podIP,
+			FcPID:            v.fcPID,
+			VmDir:            v.vmDir,
+			Rootfs:           v.rootfs,
+			Image:            v.image,
+			ContainerPorts:   append([]int(nil), v.containerPorts...),
+			PublishedPorts:   append([]int(nil), v.publishedPorts...),
 		}
 	}
 	return dp

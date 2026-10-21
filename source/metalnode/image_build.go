@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -35,6 +34,7 @@ const ensureGitScript = `set -e; if command -v git >/dev/null 2>&1; then exit 0;
 	`else echo "naoki: no supported package manager" >&2; exit 1; fi`
 
 type pendingImageBuild struct {
+	restored  bool
 	fp        string
 	ext4Path  string
 	layoutDir string
@@ -120,9 +120,7 @@ func (s *server) handleImageVerify(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	s.mu.Lock()
-	pend := s.imageBuilds[fp]
-	s.mu.Unlock()
+	pend := s.pendingBuild(fp)
 	if pend == nil || pend.ext4Path == "" {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "no pending build for fingerprint"})
 		return
@@ -162,9 +160,7 @@ func (s *server) handleImagePublish(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "registryHost, repository, and tag required"})
 		return
 	}
-	s.mu.Lock()
-	pend := s.imageBuilds[fp]
-	s.mu.Unlock()
+	pend := s.pendingBuild(fp)
 	if pend == nil || pend.layoutDir == "" {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "no pending build for fingerprint"})
 		return
@@ -259,7 +255,7 @@ func (s *server) materializeImageBuild(ctx context.Context, fp string, req image
 	// IMAGE.BUILD has no repo checkout — /workspace/repo (etc.) must still exist.
 	if workdir != "/" {
 		mkdirCtx, mkdirCancel := context.WithTimeout(ctx, 2*time.Minute)
-		result, err := podExec(mkdirCtx, v.podIP, ecosystem.WirePodExecRequest{
+		result, err := podExec(mkdirCtx, v, ecosystem.WirePodExecRequest{
 			Argv:           []string{"/bin/sh", "-c", "mkdir -p -- " + shellQuote(workdir)},
 			TimeoutSeconds: 60,
 		})
@@ -288,7 +284,7 @@ func (s *server) materializeImageBuild(ctx context.Context, fp string, req image
 			timeout = time.Duration(req.StepTimeoutMinutes) * time.Minute
 		}
 		stepCtx, cancel := context.WithTimeout(ctx, timeout)
-		result, err := podExec(stepCtx, v.podIP, attachBootEnv(ecosystem.WireExecRequest{
+		result, err := podExec(stepCtx, v, attachBootEnv(ecosystem.WireExecRequest{
 			Argv:           []string{"/bin/sh", "-c", step},
 			WorkDir:        workdir,
 			TimeoutSeconds: int(timeout.Seconds()),
@@ -312,14 +308,20 @@ func (s *server) materializeImageBuild(ctx context.Context, fp string, req image
 
 	// Persist filesystem before we kill Firecracker and mount the disk.
 	syncCtx, syncCancel := context.WithTimeout(ctx, 2*time.Minute)
-	_, _ = podExec(syncCtx, v.podIP, ecosystem.WirePodExecRequest{
+	_, _ = podExec(syncCtx, v, ecosystem.WirePodExecRequest{
 		Argv:           []string{"/bin/sh", "-c", "sync; sync"},
 		TimeoutSeconds: 60,
 	})
 	syncCancel()
 
 	rootfs := v.rootfs
-	_ = stopFirecracker(v.fcPID)
+	if diskHelperEnabled() {
+		if err := stopDiskHelper(v.fcPID); err != nil {
+			return fail(fmt.Errorf("stop build VM: %w", err))
+		}
+	} else {
+		_ = stopFirecracker(v.fcPID)
+	}
 	v.fcPID = 0
 	// Give the kernel time to release the loop/disk after Firecracker exits.
 	time.Sleep(2 * time.Second)
@@ -357,6 +359,9 @@ func (s *server) materializeImageBuild(ctx context.Context, fp string, req image
 		return fail(fmt.Errorf("export rootfs: %w", err))
 	}
 
+	if err := saveImageBuildMetadata(stagingDir, fp, workdir); err != nil {
+		return fail(err)
+	}
 	_ = s.destroyProjectLocked(projectID, p)
 	finalDir := filepath.Join(buildsDir, sanitizeID(tag))
 	if err := os.RemoveAll(finalDir); err != nil {
@@ -385,11 +390,18 @@ func (s *server) materializeImageBuild(ctx context.Context, fp string, req image
 }
 
 func (s *server) purgeImageBuild(fp string) {
+	pend := s.pendingBuild(fp)
+	if pend == nil {
+		return
+	}
 	s.mu.Lock()
-	pend := s.imageBuilds[fp]
-	delete(s.imageBuilds, fp)
+	for key, p := range s.imageBuilds {
+		if p == pend {
+			delete(s.imageBuilds, key)
+		}
+	}
 	s.mu.Unlock()
-	if pend != nil && pend.ext4Path != "" {
+	if pend.ext4Path != "" {
 		_ = os.RemoveAll(filepath.Dir(pend.ext4Path))
 	}
 }
@@ -411,6 +423,9 @@ func fingerprintTag(fp string) (string, error) {
 }
 
 func (s *server) verifyImageBuildStep(ctx context.Context, pend *pendingImageBuild, workdir, step string, index int) error {
+	if pend.restored {
+		step = restoredBuildStep(step)
+	}
 	tag, err := fingerprintTag(pend.fp)
 	if err != nil {
 		return err
@@ -432,13 +447,10 @@ func (s *server) verifyImageBuildStep(ctx context.Context, pend *pendingImageBui
 		CPU:            defaultBuildVCPU,
 		Memory:         defaultBuildMemMiB * 1024 * 1024,
 		Ports:          []ecosystem.WirePort{{Port: 8022}},
-		// IMAGE.ENV is process-level at BUILD, not written to the rootfs, so the
-		// verify VM (a rootfs clone) loses it. Boot with the same env so a step
-		// that reads an IMAGE.ENV var behaves as it did at BUILD — Docker bakes
-		// ENV into the image config; mirror that for parity.
+		// Reapply the BUILD environment to the verification clone.
 		Env: pend.env,
 	}
-	if _, err := s.bootEnv(ctx, p, env); err != nil {
+	if _, err := s.bootEnvWithControlUpgrade(ctx, p, env, pend.restored); err != nil {
 		return fmt.Errorf("boot image: %w", err)
 	}
 	if err := refreshJobDNS(ctx, p); err != nil {
@@ -459,7 +471,7 @@ func (s *server) verifyImageBuildStep(ctx context.Context, pend *pendingImageBui
 	// creates the workdir; mirror that, like the BUILD path already does.
 	if workdir != "" && workdir != "/" {
 		mkdirCtx, mkdirCancel := context.WithTimeout(ctx, 2*time.Minute)
-		mk, err := podExec(mkdirCtx, v.podIP, ecosystem.WirePodExecRequest{
+		mk, err := podExec(mkdirCtx, v, ecosystem.WirePodExecRequest{
 			Argv:           []string{"/bin/sh", "-c", "mkdir -p -- " + shellQuote(workdir)},
 			TimeoutSeconds: 60,
 		})
@@ -475,7 +487,7 @@ func (s *server) verifyImageBuildStep(ctx context.Context, pend *pendingImageBui
 			return fmt.Errorf("workdir mkdir exit %d: %s", mk.ExitCode, msg)
 		}
 	}
-	result, err := podExec(ctx, v.podIP, attachBootEnv(ecosystem.WireExecRequest{
+	result, err := podExec(ctx, v, attachBootEnv(ecosystem.WireExecRequest{
 		Argv:           []string{"/bin/sh", "-c", step},
 		WorkDir:        workdir,
 		TimeoutSeconds: int((15 * time.Minute).Seconds()),
@@ -494,20 +506,23 @@ func (s *server) verifyImageBuildStep(ctx context.Context, pend *pendingImageBui
 }
 
 func exportRootfsToOCI(ctx context.Context, script, rootfs, layoutDir, cmdJSON string) (string, error) {
+	if diskHelperEnabled() {
+		return diskExportRootfs(ctx, rootfs, layoutDir, cmdJSON)
+	}
 	nknodeBin, err := os.Executable()
 	if err != nil {
 		return "", fmt.Errorf("find nknode binary: %w", err)
 	}
 	cmd := exec.CommandContext(ctx, "bash", script, rootfs, layoutDir, cmdJSON)
 	cmd.Env = append(os.Environ(), "NAOKI_NKNODE_BIN="+nknodeBin)
-	var stdout, stderr bytes.Buffer
+	stdout, stderr := tailBuffer{limit: 8 << 10}, tailBuffer{limit: 8 << 10}
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	if err := cmd.Run(); err != nil {
-		output := append(stderr.Bytes(), stdout.Bytes()...)
+		output := append(stderr.data, stdout.data...)
 		return "", fmt.Errorf("%s: %w: %s", script, err, trimRunOutput(output, 8<<10))
 	}
-	digest := strings.TrimSpace(stdout.String())
+	digest := strings.TrimSpace(string(stdout.data))
 	if !strings.HasPrefix(digest, "sha256:") || len(digest) != len("sha256:")+64 || strings.ContainsAny(digest, " \t\r\n") {
 		return "", fmt.Errorf("%s: invalid config digest %q", script, digest)
 	}

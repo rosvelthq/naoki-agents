@@ -9,6 +9,6 @@ require (
 	naokiagents/services/ecosystem v0.0.0
 )
 
-require golang.org/x/sys v0.8.0 // indirect
+require golang.org/x/sys v0.8.0
 
 replace naokiagents/services/ecosystem => ../services/ecosystem

@@ -31,6 +31,9 @@ import (
 type Code string
 
 const (
+	// CodeUnauthenticated means node API credentials are missing or invalid.
+	CodeUnauthenticated Code = "UNAUTHENTICATED"
+
 	// CodeUnsupported is a capability this driver does not have. The request
 	// was well formed; another driver could serve it.
 	CodeUnsupported Code = "UNSUPPORTED"
@@ -177,7 +180,7 @@ type WireError struct {
 func (w WireError) Err(op string) *Error {
 	code := w.Code
 	switch code {
-	case CodeUnsupported, CodeNotFound, CodeInvalid, CodeConflict, CodeExhausted, CodeUnavailable, CodeInternal:
+	case CodeUnauthenticated, CodeUnsupported, CodeNotFound, CodeInvalid, CodeConflict, CodeExhausted, CodeUnavailable, CodeInternal:
 	default:
 		code = CodeInternal
 	}

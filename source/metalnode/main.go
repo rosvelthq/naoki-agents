@@ -205,7 +205,11 @@ func runServe() {
 // routes is the node's real routing table. It is a method so a test can drive
 // the same mux production serves instead of rebuilding a subset of it and
 // believing the subset.
-func (s *server) routes() *http.ServeMux {
+func (s *server) routes() http.Handler {
+	return loadNodeAPIAuth(os.Getenv("NAOKI_NODE_API_AUTH"), os.Getenv("NAOKI_NODE_API_TOKENS_FILE")).wrap(s.apiRoutes())
+}
+
+func (s *server) apiRoutes() *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)

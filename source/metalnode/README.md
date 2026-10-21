@@ -431,3 +431,63 @@ behavior for new boots. The broader H3/H2 rollback prerequisites below still app
    H3 OFF and confirm no helper PID/reservation remains; finish/publish pending
    builds before reverting, since the H2 binary cannot restore their in-memory map.
    Rollback further than H2 also requires the existing vsock/jailer drain procedures.
+
+## API auth
+
+`NAOKI_NODE_API_AUTH` controls bearer authentication on the node HTTP API
+(default `:8090`), including the terminal WebSocket upgrade. `GET /healthz`
+always remains open.
+
+- `off` (default): preserve existing behavior; no credentials are checked.
+- `optional`: accept missing Authorization headers and log
+  `api auth: unauthenticated caller` once per route pattern and remote IP per
+  hour. A present but invalid header receives HTTP 401.
+- `required`: missing or invalid credentials receive HTTP 401 with the existing
+  JSON error envelope and code `UNAUTHENTICATED`.
+
+Set `NAOKI_NODE_API_TOKENS_FILE` to a root-owned regular file with mode `0600`
+(or `0400`). One `label:token` per line; blank lines and lines starting with `#`
+are ignored. For example (placeholders only):
+
+```text
+# Separate credentials for the shared node's callers
+stage:<stage-token>
+prod:<prod-token>
+local:<local-development-token>
+```
+
+Tokens cannot contain whitespace. Comparisons use constant-time checks of
+fixed-size hashes against every configured token. Successful authentication
+logs only the matched label at debug level, limited to once per label, route
+pattern and remote IP per hour. Caller IP comes from the connection, not
+forwarding headers. Token values are never logged.
+
+If the file is missing, unreadable, group/world readable, not root-owned,
+empty or malformed, the result depends on the mode. `optional` logs
+`WARNING: api auth: DISABLED (behaving as off)` and serves as `off`. `required`,
+or a mode the node does not understand, logs
+`WARNING: api auth: REJECTING ALL API REQUESTS until fixed` and answers 401 to
+everything but `GET /healthz`. Either way the node keeps adopting existing
+microVMs: adoption does not go through the API.
+
+Roll out in this order:
+
+1. Install the file with distinct stage, prod and local credentials; start the
+   node with `optional` and confirm the startup log reports that mode.
+2. Deploy each control plane with its own
+   `INTERNAL__ENVIRONMENT__MICROVM__NODE_TOKEN`. This key supplies both the
+   ecosystem driver (including terminal) and the microVM image builder. An empty
+   token sends no Authorization header. Direct remote-driver users can set
+   `remote.WithBearerToken(token)`; the opt-in live tests use the same config key.
+3. Watch the optional-mode logs until there are no unauthenticated callers.
+   Exercise stage, prod, local development, terminal and image-build flows;
+   include infrequent callers in the observation window.
+4. Restart the node with `required`, confirming its startup log reports that
+   mode rather than the fallback warning.
+
+For rotation, add a new labeled token line while retaining the old line and
+restart the node to load both. Deploy callers with the new token, verify their
+traffic, then remove the old line and restart again. Token files are loaded at
+startup; SIGHUP reload is not implemented. Keep both credentials accepted until
+all callers have switched. Returning to `optional` or `off` also takes a
+restart.

@@ -212,6 +212,8 @@ type WireExecResult struct {
 // on every response body in this file.
 func CodeForStatus(status int) Code {
 	switch status {
+	case http.StatusUnauthorized:
+		return CodeUnauthenticated
 	case http.StatusBadRequest, http.StatusUnprocessableEntity:
 		return CodeInvalid
 	case http.StatusNotFound:

@@ -130,6 +130,7 @@ func buildImageBuilder(ctx context.Context, envCfg config.EnvironmentsConfig) (o
 		plain := forcePlain || ociRegistryPlainHTTP(host, false) || ociRegistryPlainHTTP(pushHost, false) || ociRegistryPlainHTTP(advHost, false)
 		b, err := imagebuildermicrovm.New(imagebuildermicrovm.Config{
 			NodeURL:          nodeURL,
+			NodeToken:        envCfg.MicroVM.NodeToken,
 			RegistryHost:     host,
 			PushRegistryHost: pushHost,
 			AdvertisedHost:   advHost,

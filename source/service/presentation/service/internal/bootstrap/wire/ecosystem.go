@@ -60,6 +60,7 @@ func buildRemoteEcosystem(envCfg config.EnvironmentsConfig) (dependencies.Ecosys
 	host, repo := microvmPullRefBase(envCfg.OCI)
 	svc, err := remote.New(
 		envCfg.MicroVM.NodeURL,
+		remote.WithBearerToken(envCfg.MicroVM.NodeToken),
 		remote.WithProvisionTimeout(envCfg.MicroVM.ProvisionTimeout),
 		remote.WithRequestTimeout(envCfg.MicroVM.RequestTimeout),
 		remote.WithDestroyTimeout(envCfg.MicroVM.DeleteTimeout),

@@ -108,6 +108,7 @@ func (c *Client) Do(
 	method, url string,
 	body []byte,
 	timeout time.Duration,
+	headers ...http.Header,
 ) (Response, error) {
 	if timeout > 0 {
 		var cancel context.CancelFunc
@@ -127,6 +128,11 @@ func (c *Client) Do(
 		req.Header.Set("Content-Type", "application/json")
 	}
 	req.Header.Set("Accept", "application/json")
+	for _, h := range headers {
+		for key, values := range h {
+			req.Header[key] = append([]string(nil), values...)
+		}
+	}
 
 	resp, err := c.doer.Do(req)
 	if err != nil {

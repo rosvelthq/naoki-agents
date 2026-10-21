@@ -46,6 +46,8 @@ var _ output.ImageBuilder = (*Builder)(nil)
 // Config wires nknode + registry layout.
 type Config struct {
 	NodeURL string
+	// NodeToken authenticates node requests only; empty leaves the header absent.
+	NodeToken string
 	// RegistryHost is probed by Exists for plain HTTP registries.
 	RegistryHost string
 	// PushRegistryHost is where the Node pushes (may differ, e.g. host.lima.internal).
@@ -375,6 +377,9 @@ func (b *Builder) postJSON(ctx context.Context, path string, body any, timeout t
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if b.cfg.NodeToken != "" {
+		req.Header.Set("Authorization", "Bearer "+b.cfg.NodeToken)
+	}
 	client := &http.Client{Timeout: timeout}
 	resp, err := client.Do(req)
 	if err != nil {

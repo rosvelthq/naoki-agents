@@ -45,12 +45,14 @@ func (r *Driver) Terminal(ctx context.Context, ref ecosystem.UnitRef, opts ecosy
 		query.Set("cwd", opts.WorkDir)
 	}
 	endpoint.RawQuery = query.Encode()
-	conn, resp, err := websocket.DefaultDialer.DialContext(ctx, endpoint.String(), http.Header{})
+	conn, resp, err := websocket.DefaultDialer.DialContext(ctx, endpoint.String(), r.authHeaders())
 	if err != nil {
 		if resp != nil {
 			defer resp.Body.Close()
 			code := ecosystem.CodeUnavailable
 			switch resp.StatusCode {
+			case http.StatusUnauthorized:
+				code = ecosystem.CodeUnauthenticated
 			case http.StatusBadRequest:
 				code = ecosystem.CodeInvalid
 			case http.StatusNotFound:

@@ -165,3 +165,40 @@ func TestNew_RequiresNodeAndRegistry(t *testing.T) {
 		t.Fatal("expected error")
 	}
 }
+
+func TestBuilder_NodeBearerTokenOnlySentToNode(t *testing.T) {
+	for _, token := range []string{"", "fake-builder-token"} {
+		t.Run(token, func(t *testing.T) {
+			pushed := "sha256:" + strings.Repeat("c", 64)
+			node := newStubNode(t, pushed, pushed)
+			delegate := node.srv.Config.Handler
+			calls := make(chan string, 8)
+			node.srv.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				want := ""
+				if strings.HasPrefix(r.URL.Path, "/v1/") {
+					calls <- r.URL.Path
+					if token != "" {
+						want = "Bearer " + token
+					}
+				}
+				if r.Header.Get("Authorization") != want {
+					t.Errorf("%s: auth=%q want=%q", r.URL.Path, r.Header.Get("Authorization"), want)
+				}
+				if want == "" {
+					if _, ok := r.Header["Authorization"]; ok {
+						t.Errorf("%s: unexpected Authorization header", r.URL.Path)
+					}
+				}
+				delegate.ServeHTTP(w, r)
+			})
+			builder := node.builder(t)
+			builder.cfg.NodeToken = token
+			if _, err := buildAndPublish(t, builder, strings.Repeat("a", 64)); err != nil {
+				t.Fatal(err)
+			}
+			if len(calls) != 3 {
+				t.Fatalf("node requests=%d want=3", len(calls))
+			}
+		})
+	}
+}

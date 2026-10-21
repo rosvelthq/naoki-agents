@@ -20,6 +20,7 @@ type EnvironmentsConfig struct {
 
 type MicroVMConfig struct {
 	NodeURL          string
+	NodeToken        string
 	RequestTimeout   time.Duration
 	PollInterval     time.Duration
 	ProvisionTimeout time.Duration
@@ -85,6 +86,7 @@ func loadEnvironments() (EnvironmentsConfig, error) {
 		OCI:          loadOCI(),
 		MicroVM: MicroVMConfig{
 			NodeURL:          strings.TrimSpace(env.GetString("INTERNAL:ENVIRONMENT:MICROVM:NODE_URL").Default("")),
+			NodeToken:        env.GetString("INTERNAL:ENVIRONMENT:MICROVM:NODE_TOKEN").Default(""),
 			RequestTimeout:   microvmRequestTimeout,
 			ProvisionTimeout: microvmProvisionTimeout,
 			DeleteTimeout:    microvmDeleteTimeout,

@@ -55,7 +55,7 @@ func TestLive_Conformance(t *testing.T) {
 			// Without that option this suite exercised a configuration no
 			// deployment runs: stage and prod both set MICROVM__TTL_MINUTES, so the
 			// declaration they get is not the one this was checking.
-			d, err := remote.New(url,
+			d, err := remote.New(url, remote.WithBearerToken(os.Getenv("INTERNAL__ENVIRONMENT__MICROVM__NODE_TOKEN")),
 				remote.WithProvisionTimeout(10*time.Minute),
 				remote.WithTTLMinutes(120),
 			)
@@ -81,7 +81,7 @@ func TestLive_Conformance(t *testing.T) {
 func TestLive_UncodedErrorFallsBackToTheStatus(t *testing.T) {
 	url, _ := liveNode(t)
 
-	driver, err := remote.New(url)
+	driver, err := remote.New(url, remote.WithBearerToken(os.Getenv("INTERNAL__ENVIRONMENT__MICROVM__NODE_TOKEN")))
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -111,7 +111,7 @@ func TestLive_UncodedErrorFallsBackToTheStatus(t *testing.T) {
 func TestLive_DestroyIsIdempotentOnARealNode(t *testing.T) {
 	url, _ := liveNode(t)
 
-	driver, err := remote.New(url)
+	driver, err := remote.New(url, remote.WithBearerToken(os.Getenv("INTERNAL__ENVIRONMENT__MICROVM__NODE_TOKEN")))
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -139,7 +139,7 @@ func TestLive_DestroyIsIdempotentOnARealNode(t *testing.T) {
 func TestLive_MultiUnitEcosystem(t *testing.T) {
 	url, image := liveNode(t)
 
-	driver, err := remote.New(url, remote.WithProvisionTimeout(10*time.Minute))
+	driver, err := remote.New(url, remote.WithBearerToken(os.Getenv("INTERNAL__ENVIRONMENT__MICROVM__NODE_TOKEN")), remote.WithProvisionTimeout(10*time.Minute))
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}

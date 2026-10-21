@@ -423,3 +423,16 @@ func TestLoad_JobsDriverInvalid(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestLoad_MicroVMNodeToken(t *testing.T) {
+	for _, token := range []string{"", "fake-config-node-token"} {
+		t.Setenv("INTERNAL__ENVIRONMENT__MICROVM__NODE_TOKEN", token)
+		cfg, err := config.Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.Environments.MicroVM.NodeToken != token {
+			t.Fatal("microVM node token did not load")
+		}
+	}
+}

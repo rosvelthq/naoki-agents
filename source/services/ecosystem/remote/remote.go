@@ -18,6 +18,7 @@ import (
 )
 
 type config struct {
+	bearerToken      string
 	provisionTimeout time.Duration
 	requestTimeout   time.Duration
 	destroyTimeout   time.Duration
@@ -28,6 +29,12 @@ type config struct {
 
 // Option configures a remote ecosystem driver.
 type Option func(*config)
+
+// WithBearerToken authenticates every node request, including terminal upgrades.
+// An empty token leaves the Authorization header absent.
+func WithBearerToken(token string) Option {
+	return func(c *config) { c.bearerToken = token }
+}
 
 // WithProvisionTimeout bounds Provision, which boots machines and takes far
 // longer than every other call. Zero leaves it to the context alone.
@@ -110,6 +117,7 @@ func New(baseURL string, opts ...Option) (*Driver, error) {
 		// replacing it. The client this builds is described in transport.New.
 		client:           transport.New(nil),
 		baseURL:          trimmed,
+		bearerToken:      config.bearerToken,
 		provisionTimeout: config.provisionTimeout,
 		requestTimeout:   config.requestTimeout,
 		destroyTimeout:   config.destroyTimeout,
@@ -141,6 +149,7 @@ const remoteDefaultExecSeconds = 120
 
 // Driver maps the public ecosystem contract to the nknode wire protocol.
 type Driver struct {
+	bearerToken      string
 	client           *transport.Client
 	baseURL          string
 	provisionTimeout time.Duration
@@ -840,7 +849,7 @@ func (r *Driver) callRaw(
 	out any,
 	timeout time.Duration,
 ) error {
-	resp, err := r.client.Do(ctx, method, endpoint, raw, timeout)
+	resp, err := r.client.Do(ctx, method, endpoint, raw, timeout, r.authHeaders())
 	if err != nil {
 		var failure *transport.Failure
 		if errors.As(err, &failure) {
@@ -863,6 +872,14 @@ func (r *Driver) callRaw(
 		return ecosystem.Wrap(ecosystem.CodeInternal, op, fmt.Errorf("decode %s response: %w", op, err))
 	}
 	return nil
+}
+
+func (r *Driver) authHeaders() http.Header {
+	headers := make(http.Header)
+	if r.bearerToken != "" {
+		headers.Set("Authorization", "Bearer "+r.bearerToken)
+	}
+	return headers
 }
 
 func (r *Driver) ecosystemURL(id string) string {

@@ -49,7 +49,7 @@ func TestWireError_RoundTripKeepsTheCode(t *testing.T) {
 	t.Parallel()
 	// This is the guarantee the whole package exists for: the code has to mean
 	// the same thing on the far side of the network.
-	for _, code := range []Code{CodeUnsupported, CodeConflict, CodeNotFound, CodeExhausted} {
+	for _, code := range []Code{CodeUnauthenticated, CodeUnsupported, CodeConflict, CodeNotFound, CodeExhausted} {
 		original := Errorf(code, "Provision", "driver %q cannot do %q", "remote", CapBridgeNet)
 		crossed := original.Wire().Err("Provision")
 

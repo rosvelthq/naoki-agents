@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"naokiagents/service/core/application/library/environments/limits"
 	wshelpers "naokiagents/service/core/application/usecases/workspace/library"
 	"naokiagents/services/ecosystem"
 )
@@ -75,7 +76,7 @@ const workspaceUnitName = "workspace"
 
 // specFor builds the spec, asking only for what decl says the driver honours.
 //
-// Three fields need that treatment, and each one is a silent drop that this
+// Command and Labels need that treatment, and each one is a silent drop that this
 // migration turns into a decision written down:
 //
 //	Command. The keep-alive shell exists because a container with no foreground
@@ -89,11 +90,7 @@ const workspaceUnitName = "workspace"
 //	put them also has no label-based listing, so on such a driver they were
 //	always dead weight. Unchanged too, and now visible.
 //
-//	CPU. A driver whose number is a count of whole CPUs cannot serve a fraction.
-//	It used to truncate: 1.5 became 1, and nobody was told. Here it rounds UP to
-//	the next whole CPU, which is a deliberate change — the workload gets at least
-//	what its NAOKIFILE asked for instead of quietly less. It costs capacity on a
-//	microVM node and it is the only behaviour change in this function.
+// CPU limits are adapted by limits.ForDriver.
 func specFor(
 	cmd Command,
 	mount string,
@@ -103,17 +100,12 @@ func specFor(
 	labels map[string]string,
 	decl ecosystem.Declaration,
 ) (ecosystem.Spec, error) {
-	limits := cmd.ResourceLimits
-	if limits.CPUMillis%1000 != 0 && !decl.Supports(ecosystem.CapFractionalCPU) {
-		limits.CPUMillis = ((limits.CPUMillis / 1000) + 1) * 1000
-	}
-
 	u := ecosystem.Unit{
 		Name:       workspaceUnitName,
 		Image:      img,
 		Env:        env,
 		Mounts:     []ecosystem.Mount{wsMount},
-		Limits:     limits,
+		Limits:     limits.ForDriver(cmd.ResourceLimits, decl),
 		Net:        cmd.NetworkMode,
 		WorkingDir: mount,
 	}

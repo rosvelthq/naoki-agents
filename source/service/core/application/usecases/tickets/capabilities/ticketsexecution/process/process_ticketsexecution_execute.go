@@ -14,6 +14,7 @@ import (
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
 	"naokiagents/service/core/application/library/ensurepr"
 	envshared "naokiagents/service/core/application/library/environments"
+	"naokiagents/service/core/application/library/environments/limits"
 	"naokiagents/service/core/application/library/integrationrefs"
 	"naokiagents/service/core/application/library/naokifile/completiongate"
 	"naokiagents/service/core/application/library/sessionworkspace"
@@ -665,6 +666,7 @@ func (u *UseCase) executionUnitFor(
 ) ecosystem.Unit {
 	repoKey := env.Owner + "/" + env.Name
 	spec := proclib.ExecutionBootConfig(jobID, repoKey, env)
+	spec.Limits = limits.ForDriver(spec.Limits, decl)
 	envshared.ApplyMetaEnv(spec.Env, envshared.MetaEnvInput{
 		TicketID:   ticketID,
 		BranchBase: env.Branch,

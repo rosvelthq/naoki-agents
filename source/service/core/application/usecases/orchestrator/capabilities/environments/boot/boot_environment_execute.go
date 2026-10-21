@@ -12,6 +12,7 @@ import (
 
 	"naokiagents/service/core/application/library/ensurepr"
 	envshared "naokiagents/service/core/application/library/environments"
+	"naokiagents/service/core/application/library/environments/limits"
 	"naokiagents/service/core/application/library/environments/phases"
 	"naokiagents/service/core/application/library/integrationrefs"
 	resolveenv "naokiagents/service/core/application/services/projects"
@@ -595,6 +596,7 @@ func (u *UseCase) unitSpecFor(
 	if err != nil {
 		return ecosystem.Unit{}, servicePlan{}, err
 	}
+	spec.Limits = limits.ForDriver(spec.Limits, decl)
 
 	if decl.Supports(ecosystem.CapAliases) {
 		aliases, err := envshared.DeclaredNkiServiceSlugs(envshared.Service{ShortName: ws.ShortName, Naoki: ws.Naoki})

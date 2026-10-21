@@ -60,6 +60,27 @@ func specFor(t *testing.T, decl ecosystem.Declaration) ecosystem.Unit {
 	return unitSpec
 }
 
+func TestPreviewBootRoundsFractionalCPUForWholeCPUDriver(t *testing.T) {
+	u := &UseCase{cfg: Config{EnvironmentDomain: "localhost", PublicBaseURL: "http://localhost"}}
+	ws := acmeLandingWorkspace()
+	ws.Naoki.Workflows.Environment.CPU = "0.5"
+	ports, err := ws.Naoki.Image.ResolvedPorts()
+	if err != nil {
+		t.Fatalf("resolve ports: %v", err)
+	}
+	got, _, err := u.unitSpecFor(
+		"env-1", "tkt-1", ws, "acme-site-landing",
+		envshared.ServiceBinding{PortSpec: ports, RouteID: "route-1"},
+		map[string]string{}, nil, "feature/x", declaring(ecosystem.CapBridgeNet),
+	)
+	if err != nil {
+		t.Fatalf("unitSpecFor: %v", err)
+	}
+	if got.Limits.CPUMillis != 1000 {
+		t.Fatalf("CPU = %dm, want 1000m for CPU: 0.5 on a whole-vCPU driver", got.Limits.CPUMillis)
+	}
+}
+
 // TestAliasesCarryTheSecondaryServiceSlugs is the finding, as a test. A driver
 // with CapAliases is given every slug; the two that are not the unit's name exist
 // only because of them.

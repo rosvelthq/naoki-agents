@@ -4,7 +4,36 @@ import (
 	"testing"
 
 	"naokiagents/service/core/domain/naokifile"
+	"naokiagents/services/ecosystem"
 )
+
+func TestForDriver(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		cpuMillis  int
+		fractional bool
+		wantMillis int
+	}{
+		{"half CPU rounds up", 500, false, 1000},
+		{"one and a half CPUs round up", 1500, false, 2000},
+		{"whole CPUs stay whole", 2000, false, 2000},
+		{"zero stays the driver default", 0, false, 0},
+		{"fractional driver keeps fractions", 1500, true, 1500},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			decl := ecosystem.Declaration{Driver: "test"}
+			if tc.fractional {
+				decl.Capabilities = []ecosystem.Capability{ecosystem.CapFractionalCPU}
+			}
+			input := ecosystem.Limits{CPUMillis: tc.cpuMillis, MemoryMiB: 512, DiskMiB: 2048}
+			want := input
+			want.CPUMillis = tc.wantMillis
+			if got := ForDriver(input, decl); got != want {
+				t.Errorf("ForDriver(%+v) = %+v, want %+v", input, got, want)
+			}
+		})
+	}
+}
 
 // TestLimitsFromNaokifile pins the conversion, and the row that matters most is
 // the sub-MiB one: it must not become zero, because zero is how every driver

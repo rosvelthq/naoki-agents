@@ -49,6 +49,18 @@ func FromNaokifile(env naokifile.Environment) ecosystem.Limits {
 	}
 }
 
+// ForDriver rounds fractional CPU requests up to whole virtual CPUs when the
+// driver cannot serve fractions. The workload must get at least what its
+// NAOKIFILE asked for instead of quietly less: truncating 1.5 CPUs to 1 would
+// underprovision it. Rounding up costs capacity on a microVM node.
+// Memory and disk limits are unchanged.
+func ForDriver(l ecosystem.Limits, decl ecosystem.Declaration) ecosystem.Limits {
+	if l.CPUMillis%1000 != 0 && !decl.Supports(ecosystem.CapFractionalCPU) {
+		l.CPUMillis = ((l.CPUMillis / 1000) + 1) * 1000
+	}
+	return l
+}
+
 // mibCeil is bytes in whole MiB, rounded up, and never zero for a non-zero ask.
 // Zero means "the driver's default" to every driver, so a request must not be
 // able to become one by accident.

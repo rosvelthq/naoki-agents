@@ -16,7 +16,7 @@ set -euo pipefail
 
 POD_RUNTIME_CONTRACT=v3
 # Bump when thin-init layout repairs change (cache key).
-POD_LAYOUT_REV=14
+POD_LAYOUT_REV=15
 
 if [[ $# -lt 2 ]]; then
   echo "usage: $0 <oci-image-ref> <output.ext4> [nkpod-binary] [naoki-mount-ext4-binary]" >&2
@@ -256,6 +256,20 @@ write_oci_start() {
     echo '#!/bin/sh'
     echo 'set -e'
     echo "export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+    cat <<'BOOT_ENV'
+# Boot-time env arrives over vsock and lives only in tmpfs.
+naoki_wait_seconds=0
+while [ ! -f /run/naoki/runtime.env.ready ]; do
+  if [ "$naoki_wait_seconds" -ge 300 ]; then
+    echo 'naoki: timed out after 300s waiting for boot environment' >&2
+    echo 'naoki: timed out after 300s waiting for boot environment' >/dev/console 2>/dev/null || true
+    exit 1
+  fi
+  sleep 1
+  naoki_wait_seconds=$((naoki_wait_seconds + 1))
+done
+unset naoki_wait_seconds
+BOOT_ENV
     local ev key val
     for ev in "${envvars[@]}"; do
       key="${ev%%=*}"
@@ -268,8 +282,7 @@ write_oci_start() {
       quote_sh "$val"
       printf '\n'
     done
-    echo '# Boot-time env from nknode (Docker -e equivalent), if present.'
-    echo 'if [ -f /usr/local/lib/naoki/runtime.env ]; then set -a; . /usr/local/lib/naoki/runtime.env; set +a; fi'
+    echo 'set -a; . /run/naoki/runtime.env; set +a'
     if [[ -n "$workdir" && "$workdir" != "/" ]]; then
       printf 'cd '
       quote_sh "$workdir"

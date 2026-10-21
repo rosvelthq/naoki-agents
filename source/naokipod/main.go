@@ -39,6 +39,7 @@ func main() {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ok"))
 	})
+	http.HandleFunc("/boot-env", guestBootEnv.serveHTTP)
 	http.HandleFunc("/exec", handleExec)
 	http.HandleFunc("/pty", handlePTY)
 	// Allowlisted in-guest tools (snake_case). Shell stays on /exec — not /tools/run.
@@ -88,11 +89,16 @@ func handleExec(w http.ResponseWriter, r *http.Request) {
 	cmd.Dir = workdir
 	// Always set Env so LookPath sees PATH even when Firecracker init left
 	// nkpod with an empty process environment.
-	cmd.Env = commandEnviron(req.Env)
+	env, err := bootCommandEnviron(req.Env)
+	if err != nil {
+		http.Error(w, "cannot read boot environment", http.StatusInternalServerError)
+		return
+	}
+	cmd.Env = env
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
-	err := cmd.Run()
+	err = cmd.Run()
 	if r.Context().Err() != nil {
 		return
 	}

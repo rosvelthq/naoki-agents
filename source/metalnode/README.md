@@ -211,7 +211,7 @@ The host resolves registry credentials and downloads **compressed** OCI blobs.
 It streams those blobs and bounded metadata to the helper without tar extraction
 or decompression. The helper verifies blobs and DiffIDs, flattens/extracts layers,
 applies the existing confined runtime overlay, formats disks, repairs/resizes
-ext4, injects `runtime.env`, and exports OCI. Export retains the existing runtime
+ext4, and exports OCI. Boot environment values are never sent to the helper. Export retains the existing runtime
 environment exclusions. Preparation upgrades the cloned disk's nkpod from the
 trusted helper image, so an old pending build can start over H2 vsock when ON.
 No code from the customer disk is executed during preparation. The helper may
@@ -250,15 +250,16 @@ artifacts use ordinary ext4/OCI formats, with no dependency on a live helper.
 Pending builds are recovered from the existing `image-builds/<fingerprint>`
 artifacts on restart, with or without the flag. New builds add `pending.json`
 containing only version, fingerprint and workdir; no environment values are added
-to host metadata. Verification of recovered builds sources their existing boot
-environment **inside the workload VM**. Legacy artifacts did not record the build
+to host metadata. Verification sources the current boot environment from tmpfs
+**inside the workload VM**; recovered build disks no longer restore secrets lost
+from host memory. Legacy artifacts did not record the build
 workdir: callers must supply `workdir` to verify those builds (otherwise `/` is
 used). Both bare and `sha256:` fingerprints resolve. Incomplete staging directories
 are ignored. For recovered pending builds, VERIFY upgrades only its disposable clone's nkpod
 before boot: inside the helper when ON, with the existing confined host mount
 pattern when OFF. Thus pre-H2 completed builds remain verifiable with H3 OFF too.
 Their original disk and running tenant VMs are untouched. Other explicit rootfs
-templates retain H2's requirement for a vsock-capable agent.
+templates must include a vsock-capable agent supporting `/boot-env` for new boots.
 
 Limitations: registry metadata parsing, authentication, hashing and writing opaque
 blobs remain on the host. This does not eliminate Firecracker/jailer vulnerabilities,
@@ -270,6 +271,53 @@ chunks as sparse holes), so preparation time can increase substantially. The tru
 helper image must be rebuilt/pinned with every relevant nknode, nkpod, mount helper
 or runtime-script update. In-flight jobs interrupted by a daemon restart must be
 retried; completed pending builds and running workload VMs remain available.
+
+### Boot env (M4, pod layout 15)
+
+New VMs receive the unit's boot environment through `PUT /boot-env` on the
+host-to-guest vsock control listener, after nkpod health succeeds and before
+nknode reports readiness. Even an empty environment is sent as `{}`. nkpod
+validates names and rejects NUL values, atomically writes root-owned mode-0600
+`/run/naoki/runtime.env` on tmpfs, then creates `runtime.env.ready`. If `/run`
+is not tmpfs, nkpod mounts tmpfs at `/run/naoki`; failure rejects the PUT.
+The launcher waits up to 300 seconds for the marker, then sources the file;
+timeout exits non-zero and reports to the console. Exec and PTY read the guest
+file beneath request overrides, so live VMs retain their environment across an
+nknode restart. BUILD/VERIFY use the same tmpfs path. New VM disks, retained build
+disks, durable node state and exported layers do not receive boot env secrets.
+A retained build rebooted after the node loses its in-memory environment cannot
+recover those values from disk. Already-running adopted VMs keep their original
+agent/layout and disks; this change does not erase legacy disk copies. Export
+continues excluding the old `usr/local/lib/naoki/runtime.env` and all of `run/`.
+
+**M4 rollout with H3 enabled:** the trusted helper bundles both nkpod and the
+launcher generator, and `prepare` installs its bundled nkpod into workload disks.
+Rebuilding only the host binary is insufficient. Keep new provisioning paused
+while staging this upgrade, and preserve the previous binary, scripts, helper
+image and pin for rollback:
+
+1. Build the new trusted helper image **on the node**, using matching M4 Linux
+   binaries and this checkout's launcher generator, via the command below. Use a
+   new image filename; do not overwrite the helper currently in use.
+2. Compute its SHA256 with `sha256sum /path/to/new-helper.ext4`.
+3. Update the systemd pin drop-in's `NAOKI_DISK_HELPER_IMAGE` and
+   `NAOKI_DISK_HELPER_IMAGE_SHA256` to that exact image and hash.
+4. Deploy the matching new nknode, nkpod and rootfs scripts, then apply the new
+   binary and helper configuration **in the same restart** (`systemctl daemon-reload`
+   followed by `systemctl restart nknode`). Do not allow an intermediate restart
+   with the new nknode and old helper. Confirm the startup log
+   `disk-helper image pin sha256=<12-character prefix>` matches the new hash.
+   Resume provisioning after a disposable boot/exec/PTY smoke test succeeds.
+
+Layout revision **15** invalidates host-built templates; the new helper pin
+invalidates helper-built templates. A guest returning HTTP 404 on `/boot-env`
+fails boot immediately with an explicit helper image/pin mismatch diagnostic.
+There is no fallback to disk injection or an old-agent readiness success.
+**M4 rollback:** restore the previous nknode binary and matching runtime sources,
+plus the **previous helper image and SHA256 pin together**, in one restart while
+new provisioning is paused. Never mix releases. Existing live VMs are adopted
+without disk edits; reverting to the previous release restores its disk-env
+behavior for new boots. The broader H3/H2 rollback prerequisites below still apply.
 
 ### H3 node runbook (operator actions, not performed by this change)
 

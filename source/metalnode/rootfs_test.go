@@ -77,7 +77,7 @@ func TestDiskHelperDiagnosticsAreBounded(t *testing.T) {
 			var err error
 			switch helper {
 			case "mount":
-				err = injectVariables(disk, map[string]string{"VALUE": "test"})
+				err = upgradeLegacyBuildAgent(disk, disk)
 			case "umount":
 				// Check the raw helper result too: unmountWithRetry logs it.
 				var out []byte

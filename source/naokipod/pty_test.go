@@ -3,6 +3,7 @@
 package main
 
 import (
+	"encoding/base64"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -134,3 +135,33 @@ func (f fakeFileInfo) Mode() os.FileMode { return f.mode }
 func (fakeFileInfo) ModTime() time.Time  { return time.Time{} }
 func (fakeFileInfo) IsDir() bool         { return false }
 func (fakeFileInfo) Sys() any            { return nil }
+
+func TestPTYUsesBootEnvWithRequestOverrides(t *testing.T) {
+	store := testBootEnvStore(t)
+	w := putTestBootEnv(t, store, map[string]string{"VALUE": "boot", "BOOT_ONLY": "retained", "TERM": "boot-term"})
+	if w.Code != http.StatusNoContent {
+		t.Fatal(w.Body.String())
+	}
+	server := httptest.NewServer(http.HandlerFunc(handlePTY))
+	defer server.Close()
+	header := http.Header{}
+	header.Set(terminalEnvironmentHeader, base64.RawURLEncoding.EncodeToString([]byte(`{"VALUE":"request","TERM":"vt100","NAOKI_SHELL":"/bin/sh"}`)))
+	wsURL := "ws" + strings.TrimPrefix(server.URL, "http") + "/pty?cwd=" + url.QueryEscape(t.TempDir())
+	conn, _, err := websocket.DefaultDialer.Dial(wsURL, header)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if err := conn.WriteMessage(websocket.BinaryMessage, []byte(`printf 'boot-env:%s:%s:%s\n' "$VALUE" "$BOOT_ONLY" "$TERM"`+"\n")); err != nil {
+		t.Fatal(err)
+	}
+	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	var output strings.Builder
+	for !strings.Contains(output.String(), "boot-env:request:retained:vt100") {
+		_, payload, err := conn.ReadMessage()
+		if err != nil {
+			t.Fatalf("read: %v output=%q", err, output.String())
+		}
+		output.Write(payload)
+	}
+}

@@ -11,13 +11,10 @@ import (
 	"time"
 )
 
-// The OFF branch deliberately preserves the previous order and no-op behavior.
-func prepareRootfs(ctx context.Context, path string, env map[string]string, sizeMB int) error {
+// Disk preparation never receives customer boot environment values.
+func prepareRootfs(ctx context.Context, path string, sizeMB int) error {
 	if diskHelperEnabled() {
-		return diskPrepareRootfs(ctx, path, env, sizeMB)
-	}
-	if err := injectVariables(path, env); err != nil {
-		return fmt.Errorf("runtime env: %w", err)
+		return diskPrepareRootfs(ctx, path, sizeMB)
 	}
 	return growRootfs(path, sizeMB)
 }
@@ -30,7 +27,9 @@ func diskRootfsResult(files map[string]int64) error {
 	return nil
 }
 
-func diskPrepareRootfs(ctx context.Context, path string, env map[string]string, sizeMB int) error {
+var prepareRootfsHelper = runDiskHelper
+
+func diskPrepareRootfs(ctx context.Context, path string, sizeMB int) error {
 	input, err := diskFileInput("rootfs.ext4", path)
 	if err != nil {
 		return err
@@ -40,7 +39,7 @@ func diskPrepareRootfs(ctx context.Context, path string, env map[string]string, 
 		return err
 	}
 	defer os.RemoveAll(dir)
-	files, err := runDiskHelper(ctx, diskRequest{Version: 1, Operation: "prepare", Env: env, SizeMB: sizeMB}, []diskInput{input}, dir)
+	files, err := prepareRootfsHelper(ctx, diskRequest{Version: 1, Operation: "prepare", SizeMB: sizeMB}, []diskInput{input}, dir)
 	if err != nil {
 		return err
 	}

@@ -50,8 +50,14 @@ func handlePTY(w http.ResponseWriter, r *http.Request) {
 	if cwd == "" {
 		cwd = defaultTerminalWorkDir()
 	}
-	env := commandEnviron(terminalEnvironment(r.Header.Get(terminalEnvironmentHeader)))
-	env = mergeEnviron(env, map[string]string{"TERM": "xterm-256color"})
+	env, err := bootCommandEnviron(terminalEnvironment(r.Header.Get(terminalEnvironmentHeader)))
+	if err != nil {
+		http.Error(w, "cannot read boot environment", http.StatusInternalServerError)
+		return
+	}
+	if !environHasKey(env, "TERM") {
+		env = mergeEnviron(env, map[string]string{"TERM": "xterm-256color"})
+	}
 	shell, err := resolveNativeShell(environLookup(env))
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)

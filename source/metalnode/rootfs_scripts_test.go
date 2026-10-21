@@ -56,7 +56,10 @@ func TestOCIStartQuotesValuesAndDropsInvalidNames(t *testing.T) {
 				t.Fatal("invalid image variable reached launcher")
 			}
 			// The fixture must not consult a real host runtime.env.
-			contents = bytes.ReplaceAll(contents, []byte("/usr/local/lib/naoki/runtime.env"), []byte(filepath.Join(dir, "absent.env")))
+			envPath := filepath.Join(dir, "runtime.env")
+			writeTestFile(t, envPath, "", 0o600)
+			writeTestFile(t, envPath+".ready", "", 0o600)
+			contents = bytes.ReplaceAll(contents, []byte("/run/naoki/runtime.env"), []byte(envPath))
 			writeTestFile(t, launcher, string(contents), 0o755)
 			cmd = exec.Command("sh", launcher)
 			cmd.Dir = dir
@@ -300,6 +303,78 @@ cp -R "$TEST_FIXTURE/." "$last/"
 			}
 			if !foundApp {
 				t.Fatal("ordinary image contents lost")
+			}
+		})
+	}
+}
+
+func TestOCIStartWaitsForBootEnvAndTimesOut(t *testing.T) {
+	script, err := os.ReadFile("rootfs/build-rootfs-from-oci.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := bytes.Index(script, []byte("quote_sh()"))
+	end := bytes.Index(script, []byte("# apply_pod_runtime_contract"))
+	if start < 0 || end < start {
+		t.Fatal("generator missing")
+	}
+	for _, scenario := range []string{"ready", "delayed", "timeout"} {
+		t.Run(scenario, func(t *testing.T) {
+			dir := t.TempDir()
+			root := filepath.Join(dir, "root")
+			if err := os.MkdirAll(filepath.Join(root, "usr/local/lib/naoki"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			config := filepath.Join(dir, "config")
+			writeTestFile(t, config, "/bin/sh\n---\n-c\nprintf '%s' \"$VALUE\"\n---\n/\n---\nVALUE=image\nPATH=/image-only-bin\n", 0o600)
+			generator := filepath.Join(dir, "generate.sh")
+			writeTestFile(t, generator, "set -eu\n"+string(script[start:end])+"\nwrite_oci_start \"$1\" \"$2\"\n", 0o755)
+			if out, err := exec.Command("bash", generator, root, config).CombinedOutput(); err != nil {
+				t.Fatalf("generate: %v %s", err, out)
+			}
+			launcher := filepath.Join(root, "usr/local/lib/naoki/oci-start.sh")
+			contents, err := os.ReadFile(launcher)
+			if err != nil {
+				t.Fatal(err)
+			}
+			envPath := filepath.Join(dir, "runtime.env")
+			writeTestFile(t, envPath, "VALUE='boot'\n", 0o600)
+			if scenario == "ready" {
+				writeTestFile(t, envPath+".ready", "", 0o600)
+			}
+			trace := filepath.Join(dir, "polls")
+			sleeper := filepath.Join(dir, "sleep")
+			stub := "#!/bin/sh\nprintf x >>" + shellQuote(trace) + "\n"
+			if scenario == "delayed" {
+				stub += "touch " + shellQuote(envPath+".ready") + "\n"
+			}
+			writeTestFile(t, sleeper, stub, 0o755)
+			contents = bytes.ReplaceAll(contents, []byte("/run/naoki/runtime.env"), []byte(envPath))
+			contents = bytes.ReplaceAll(contents, []byte("sleep 1"), []byte(shellQuote(sleeper)))
+			console := filepath.Join(dir, "console")
+			contents = bytes.ReplaceAll(contents, []byte("/dev/console"), []byte(console))
+			writeTestFile(t, launcher, string(contents), 0o755)
+			out, err := exec.Command("sh", launcher).CombinedOutput()
+			polls, _ := os.ReadFile(trace)
+			if scenario == "timeout" {
+				if err == nil || !strings.Contains(string(out), "timed out after 300s") || len(polls) != 300 {
+					t.Fatalf("timeout: %v %s polls=%d", err, out, len(polls))
+				}
+				message, err := os.ReadFile(console)
+				if err != nil || !strings.Contains(string(message), "waiting for boot environment") {
+					t.Fatal("console diagnostic missing")
+				}
+			} else {
+				if err != nil || string(out) != "boot" {
+					t.Fatalf("launch: %v %s", err, out)
+				}
+				want := 0
+				if scenario == "delayed" {
+					want = 1
+				}
+				if len(polls) != want {
+					t.Fatalf("polls=%d want=%d", len(polls), want)
+				}
 			}
 		})
 	}

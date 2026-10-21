@@ -135,8 +135,10 @@ func runServe() {
 	}
 	// Bad helper configuration rejects new disk work, not adoption of stage/prod.
 	if diskHelperEnabled() {
-		if _, _, err := diskHelperImage(); err != nil {
+		if _, pin, err := diskHelperImage(); err != nil {
 			log.Printf("disk-helper unavailable (no host fallback): %v", err)
+		} else {
+			log.Printf("disk-helper image pin sha256=%s", pin[:12])
 		}
 	}
 	initNetworkConfig()
@@ -816,7 +818,7 @@ func (s *server) bootEnvWithControlUpgrade(ctx context.Context, p *project, env 
 			return ecosystem.WireUnit{}, fmt.Errorf("upgrade verification agent: %w", err)
 		}
 	}
-	if err := prepareRootfs(ctx, rootfs, env.Env, env.RootfsSizeMB); err != nil {
+	if err := prepareRootfs(ctx, rootfs, env.RootfsSizeMB); err != nil {
 		abortNet()
 		return ecosystem.WireUnit{}, fmt.Errorf("prepare rootfs: %w", err)
 	}
@@ -908,7 +910,7 @@ func (s *server) bootEnvWithControlUpgrade(ctx context.Context, p *project, env 
 	}
 
 	controlVM := &vm{controlTransport: controlVsock, vmDir: vmDir, podIP: podIP}
-	if err := waitNkpod(ctx, controlVM); err != nil {
+	if err := waitNkpodWithBootEnv(ctx, controlVM, env.Env); err != nil {
 		return fail(err)
 	}
 	if err := mountEphemeralInPod(ctx, controlVM, ephemeralMounts); err != nil {

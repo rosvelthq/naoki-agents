@@ -13,7 +13,8 @@ import (
 const runtimeStateVersion = 1
 
 // durableState is the on-disk publish gate. Boot env secrets are never stored
-// here (see env.go). Runtime truth is live Firecracker; this file only overlays
+// here or on new guest disks (see env.go); the live guest retains them in tmpfs.
+// Runtime truth is live Firecracker; this file only overlays
 // metadata (ids, TTL, ports, image) onto discovered VMs.
 type durableState struct {
 	Version  int                       `json:"version"`

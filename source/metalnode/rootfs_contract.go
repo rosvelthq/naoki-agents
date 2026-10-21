@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"naokiagents/services/ecosystem"
 )
 
 // guestPath interprets absolute links relative to the guest root (as the guest
@@ -193,24 +195,9 @@ func applyRootfsContract(target, overlay string) error {
 }
 
 func validEnvName(name string) bool {
-	if name == "" {
-		return false
-	}
-	for i, c := range name {
-		if c != '_' && !(c >= 'A' && c <= 'Z') && !(c >= 'a' && c <= 'z') && !(i > 0 && c >= '0' && c <= '9') {
-			return false
-		}
-	}
-	return true
+	return ecosystem.ValidEnvName(name)
 }
 
 func runtimeEnvContents(keys []string, env map[string]string) ([]byte, error) {
-	var b strings.Builder
-	for _, k := range keys {
-		if !validEnvName(k) || strings.ContainsRune(env[k], 0) {
-			return nil, fmt.Errorf("invalid runtime environment variable %q", k)
-		}
-		fmt.Fprintf(&b, "%s=%s\n", k, shellQuote(env[k]))
-	}
-	return []byte(b.String()), nil
+	return ecosystem.RuntimeEnvContents(keys, env)
 }

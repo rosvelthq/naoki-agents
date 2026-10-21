@@ -94,7 +94,7 @@ func (s *server) restoreImageBuilds() error {
 }
 
 func restoredBuildStep(step string) string {
-	// Execute only inside the workload VM. Reuse the disk's boot environment after
-	// daemon restart without exposing those variables to state.json or the host.
-	return fmt.Sprintf("if [ -f /usr/local/lib/naoki/runtime.env ]; then set -a; . /usr/local/lib/naoki/runtime.env; set +a; fi\n%s", step)
+	// Execute only inside the workload VM, using the environment delivered to
+	// tmpfs for this boot. Retained build disks do not carry boot secrets.
+	return fmt.Sprintf("if [ -f /run/naoki/runtime.env ]; then set -a; . /run/naoki/runtime.env; set +a; fi\n%s", step)
 }

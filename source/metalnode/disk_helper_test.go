@@ -226,8 +226,7 @@ func TestDiskFlagFailsClosedBeforeHostTools(t *testing.T) {
 		name string
 		run  func() error
 	}{
-		{"prepare", func() error { return prepareRootfs(context.Background(), disk, nil, 0) }},
-		{"inject", func() error { return injectVariables(disk, map[string]string{"X": "v"}) }},
+		{"prepare", func() error { return prepareRootfs(context.Background(), disk, 0) }},
 		{"grow", func() error { return growRootfs(disk, 8) }},
 		{"empty", func() error { return createEmptyExt4(filepath.Join(dir, "empty.ext4"), 8) }},
 		{"build", func() error {
@@ -251,9 +250,6 @@ func TestDiskFlagFailsClosedBeforeHostTools(t *testing.T) {
 		t.Fatal("failure changed original disk")
 	}
 	t.Setenv("NAOKI_DISK_HELPER", "")
-	if err := injectVariables("nonexistent", nil); err != nil {
-		t.Fatal("OFF no-op changed")
-	}
 	if err := growRootfs("nonexistent", 0); err != nil {
 		t.Fatal("OFF no-op changed")
 	}

@@ -225,55 +225,6 @@ func removeTemplateArtifacts(ext4Path string) error {
 	return nil
 }
 
-// injectVariables writes Docker-style -e vars into the cloned guest disk
-// so thin PID1 / oci-start can source them (image Config.Env is stamped separately).
-func injectVariables(rootfsPath string, env map[string]string) (err error) {
-	if diskHelperEnabled() {
-		return diskPrepareRootfs(context.Background(), rootfsPath, env, 0)
-	}
-	if len(env) == 0 {
-		return nil
-	}
-	keys := make([]string, 0, len(env))
-	for k := range env {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	contents, err := runtimeEnvContents(keys, env)
-	if err != nil {
-		return err
-	}
-
-	mnt, err := os.MkdirTemp("", "naoki-runtime-env-*")
-	if err != nil {
-		return err
-	}
-
-	mount := exec.Command("mount", "-t", "ext4", "-o", "nodev,nosuid,noexec", rootfsPath, mnt)
-	if out, err := boundedCombinedOutput(mount); err != nil {
-		_ = os.Remove(mnt)
-		return fmt.Errorf("mount rootfs: %w: %s", err, strings.TrimSpace(string(out)))
-	}
-	defer func() {
-		if uerr := unmountWithRetry(mnt); uerr != nil {
-			// Still mounted: removing the tree would delete the guest's files, and
-			// booting a disk the host still has mounted corrupts it.
-			if err == nil {
-				err = uerr
-			}
-			return
-		}
-		_ = os.Remove(mnt)
-	}()
-
-	root, err := os.OpenRoot(mnt)
-	if err != nil {
-		return err
-	}
-	defer root.Close()
-	return replaceRootFile(root, "usr/local/lib/naoki/runtime.env", contents, 0o600)
-}
-
 const umountAttempts = 5
 
 var (
@@ -338,7 +289,7 @@ func cloneRootfsForVM(template, dest string) error {
 // growRootfs expands an offline ext4 disk to at least sizeMB (sparse-friendly).
 func growRootfs(path string, sizeMB int) error {
 	if diskHelperEnabled() {
-		return diskPrepareRootfs(context.Background(), path, nil, sizeMB)
+		return diskPrepareRootfs(context.Background(), path, sizeMB)
 	}
 	if sizeMB <= 0 {
 		return nil

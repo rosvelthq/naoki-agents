@@ -12,22 +12,22 @@ runs:
   steps:
     - uses: actions/setup-go@v5
       with:
-        go-version: "1.25.x"
+        go-version: "1.27.3"
         # Same **/go.sum key as unit; setup-go save would overwrite unit's module cache — lint uses golangci cache below.
         cache: false
 
     - name: Install golangci-lint
       shell: bash
-      run: curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/HEAD/install.sh | sh -s -- -b "$(go env GOPATH)/bin" v2.12.2
+      run: curl -sSfL https://raw.githubusercontent.com/golangci/golangci-lint/HEAD/install.sh | sh -s -- -b "$(go env GOPATH)/bin" v2.15.0
 
     - name: Cache golangci-lint analysis
       uses: actions/cache@v4
       with:
         path: ${{ github.workspace }}/.cache/golangci-lint
-        key: golangci-${{ runner.os }}-v2.12.2-${{ hashFiles('.golangci.yml') }}-${{ hashFiles('source/service/**/go.sum', 'scripts/**/go.sum') }}
+        key: golangci-${{ runner.os }}-v2.15.0-${{ hashFiles('.golangci.yml') }}-${{ hashFiles('source/service/**/go.sum', 'scripts/**/go.sum') }}
         restore-keys: |
-          golangci-${{ runner.os }}-v2.12.2-${{ hashFiles('.golangci.yml') }}-
-          golangci-${{ runner.os }}-v2.12.2-
+          golangci-${{ runner.os }}-v2.15.0-${{ hashFiles('.golangci.yml') }}-
+          golangci-${{ runner.os }}-v2.15.0-
 
     - name: Lint changed modules (full scan when lint_base is empty)
       shell: bash

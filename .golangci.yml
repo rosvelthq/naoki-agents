@@ -72,6 +72,11 @@ linters:
       - path: _test\.go$
         linters:
           - errcheck
+      # a bare receive from an error channel only waits for a goroutine to finish;
+      # `_ = <-ch` would silence errcheck but trips staticcheck S1005
+      - linters:
+          - errcheck
+        source: '^\s*(case\s+)?<-[\w.]+:?\s*$'
 
 issues:
   max-issues-per-linter: 0

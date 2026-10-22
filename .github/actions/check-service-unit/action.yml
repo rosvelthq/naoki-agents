@@ -6,7 +6,7 @@ runs:
   steps:
     - uses: actions/setup-go@v5
       with:
-        go-version: "1.25.x"
+        go-version: "1.27.3"
         cache: true
         # Multi-module repo: there is no go.sum at the root, so the default path never restored a cache.
         cache-dependency-path: "**/go.sum"

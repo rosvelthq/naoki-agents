@@ -32,15 +32,22 @@ set -euo pipefail
 MODE="${MODE:-cloud}"
 
 # Build first: a failed build must not leave the running node stopped.
+# The host's apt Go only bootstraps: GOTOOLCHAIN pins the toolchain that compiles what we ship.
+GO_TOOLCHAIN=go1.27.3
 cd /opt/naoki/metalnode
-go build -o /tmp/nknode .
+GOTOOLCHAIN=$GO_TOOLCHAIN go build -o /tmp/nknode .
 sudo mkdir -p /var/lib/naoki /etc/naoki
 sudo env CGO_ENABLED=0 GOOS=linux \
+  GOTOOLCHAIN=$GO_TOOLCHAIN \
   HOME=/var/lib/naoki/go \
   GOPATH=/var/lib/naoki/go/gopath \
   GOMODCACHE=/var/lib/naoki/go/pkg/mod \
   GOCACHE=/var/lib/naoki/go/cache \
   go build -C /opt/naoki/naokipod -o /tmp/nkpod .
+for bin in /tmp/nknode /tmp/nkpod; do
+  built=$(GOTOOLCHAIN=$GO_TOOLCHAIN go version "$bin" | awk '{print $2}')
+  [ "$built" = "$GO_TOOLCHAIN" ] || { echo "$bin built with $built, want $GO_TOOLCHAIN" >&2; exit 1; }
+done
 
 # Verify the official, architecture-specific release before the existing cutover.
 # Install only jailer; leave the running Firecracker binary and VMs untouched.

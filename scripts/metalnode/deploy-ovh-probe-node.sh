@@ -82,7 +82,7 @@ PROBE_DATA=/var/lib/naoki-probe
 
 # Never the live binary name, never the live unit, never the live env file.
 cd "$PROBE_BASE/metalnode"
-go build -o /tmp/nknode-probe .
+GOTOOLCHAIN=go1.27.3 go build -o /tmp/nknode-probe .
 sudo install -m 755 /tmp/nknode-probe /usr/local/bin/nknode-probe
 
 sudo mkdir -p "$PROBE_DATA" /etc/naoki

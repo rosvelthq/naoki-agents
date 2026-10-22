@@ -20,7 +20,8 @@
 # Supabase's ports are published:
 #   docker run --rm -p 8080:8080 --env-file <plain-docker.env> naoki-api
 
-FROM golang:1.25-bookworm AS builder
+# Exact patch: 1.25 is out of support; 1.27.3 carries the Oct-2026 crypto/x509, crypto/tls and net/http fixes.
+FROM golang:1.27.3-bookworm AS builder
 WORKDIR /src
 COPY source/service/ ./source/service/
 COPY source/services/ ./source/services/

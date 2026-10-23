@@ -10,10 +10,8 @@ const defaultResponseHeaderTimeout = 2 * time.Minute
 
 // NewHTTPClient builds an HTTP client for LLM adapters.
 //
-// It intentionally omits http.Client.Timeout so a long streaming body is not
-// killed by a fixed wall clock covering the entire request. Hang protection
-// is limited to dial/TLS and waiting for response headers; the caller's
-// context (agent wall clock) bounds the overall work.
+// Adapters bound the entire call (including retries and response reads) with a
+// request context deadline, and streaming bodies also get an idle timeout.
 func NewHTTPClient(responseHeaderTimeout time.Duration) *http.Client {
 	if responseHeaderTimeout <= 0 {
 		responseHeaderTimeout = defaultResponseHeaderTimeout

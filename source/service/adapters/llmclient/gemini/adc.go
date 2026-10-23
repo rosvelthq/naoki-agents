@@ -3,8 +3,10 @@ package gemini
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"os"
 	"strings"
+	"time"
 
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/google"
@@ -46,6 +48,9 @@ func (s ecsHydratingTokenSource) Token() (*oauth2.Token, error) {
 }
 
 func defaultADCTokenSource(ctx context.Context) (TokenSource, error) {
+	// OAuth token sources retain their construction context, not the model
+	// request context. Bound refresh HTTP calls even when constructed at startup.
+	ctx = withADCHTTPTimeout(ctx)
 	if raw := strings.TrimSpace(os.Getenv(credentialsJSONEnv)); raw != "" {
 		ts, err := tokenSourceFromCredentialsJSON(ctx, []byte(raw))
 		if err != nil {
@@ -58,6 +63,18 @@ func defaultADCTokenSource(ctx context.Context) (TokenSource, error) {
 		return nil, err
 	}
 	return oauth2TokenSource{inner: ts}, nil
+}
+
+func withADCHTTPTimeout(ctx context.Context) context.Context {
+	client := http.DefaultClient
+	if configured, ok := ctx.Value(oauth2.HTTPClient).(*http.Client); ok && configured != nil {
+		client = configured
+	}
+	bounded := *client
+	if bounded.Timeout <= 0 || bounded.Timeout > 30*time.Second {
+		bounded.Timeout = 30 * time.Second
+	}
+	return context.WithValue(ctx, oauth2.HTTPClient, &bounded)
 }
 
 func tokenSourceFromCredentialsJSON(ctx context.Context, jsonData []byte) (TokenSource, error) {

@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math/rand/v2"
 	"time"
 )
@@ -25,6 +26,30 @@ const (
 	ClassContextTooLong                   // prompt is too long — surface for truncation
 	ClassPermanent                        // everything else — do not retry
 )
+
+// String names the class for logs.
+func (c ErrorClass) String() string {
+	switch c {
+	case ClassTransient:
+		return "transient"
+	case ClassRateLimit:
+		return "rate_limit"
+	case ClassServerError:
+		return "server_error"
+	case ClassTimeout:
+		return "timeout"
+	case ClassBadRequest:
+		return "bad_request"
+	case ClassUnauthorized:
+		return "unauthorized"
+	case ClassNotFound:
+		return "not_found"
+	case ClassContextTooLong:
+		return "context_too_long"
+	default:
+		return "permanent"
+	}
+}
 
 // Retryable reports whether the error class is safe to retry.
 func (c ErrorClass) Retryable() bool {
@@ -94,6 +119,7 @@ func WithRetry[T any](ctx context.Context, cfg Config, classify Classifier, fn f
 			}
 		}
 
+		start := time.Now()
 		result, err := fn(ctx)
 		if err == nil {
 			return result, nil
@@ -104,6 +130,12 @@ func WithRetry[T any](ctx context.Context, cfg Config, classify Classifier, fn f
 			return zero, err
 		}
 		lastErr = err
+		// Retries are otherwise invisible: a slow provider and a provider that
+		// keeps timing out look the same from the outside.
+		if attempt < cfg.MaxRetries {
+			slog.Warn("llm call retrying", "attempt", attempt+1, "max_attempts", cfg.MaxRetries+1,
+				"class", class.String(), "attempt_ms", time.Since(start).Milliseconds(), "err", err.Error())
+		}
 	}
 
 	return zero, fmt.Errorf("request failed after %d attempts: %w", cfg.MaxRetries+1, lastErr)

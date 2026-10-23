@@ -20,8 +20,8 @@ type Config struct {
 	TokenSource TokenSource
 	// Caps resolves thinking / request strategies by api-model id.
 	Caps CapabilityResolver
-	// Timeout bounds non-streaming Complete calls only. Streaming SendMessage
-	// is bounded by the caller's context (agent wall clock), not this value.
+	// Timeout bounds each Complete or SendMessage call, including retries and
+	// reading the response body. Non-positive values use the default.
 	Timeout        time.Duration
 	MaxRetries     int
 	RetryBaseDelay time.Duration

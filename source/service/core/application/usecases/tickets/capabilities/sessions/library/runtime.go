@@ -462,14 +462,26 @@ func (r Runtime) RunSessionTurn(ctx context.Context, in TurnInput, leaseID strin
 		stopReason, head, err := r.runOneAgentTurn(ctx, in, &prepared, marker, emit)
 		if err != nil {
 			emit(ErrorStreamEvent(err))
+			if stopReason == "" {
+				stopReason = "PERSISTENCE_ERROR"
+			}
 			text := threadturn.FailureNotice(err)
 			if errors.Is(err, output.ErrLLMProviderNotConfigured) {
 				text = threadturn.ProviderNotConfiguredNotice
 			}
-			if text != "" {
-				if row, noticeErr := threadturn.Notice(context.WithoutCancel(ctx), r.Conversations, prepared.OrgID, prepared.ChatThreadID, marker, text); noticeErr == nil {
-					emitCommitted(emit, row)
+			if text == "" {
+				text = "The turn failed before it could finish. Please try again."
+			}
+			noticeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
+			row, noticeErr := threadturn.Notice(noticeCtx, r.Conversations, prepared.OrgID, prepared.ChatThreadID, marker, text)
+			cancel()
+			if noticeErr != nil {
+				emit(ErrorStreamEvent(noticeErr))
+				if r.Logger != nil {
+					r.Logger.Log(domainlog.NewError("session: persist failure notice failed", domainlog.Fields("turn_id", marker.ID, "err", noticeErr.Error())))
 				}
+			} else {
+				emitCommitted(emit, row)
 			}
 			r.finishTurn(context.WithoutCancel(ctx), prepared, marker, stopReason, head, true, emit)
 			return
@@ -798,10 +810,20 @@ func (r Runtime) runOneAgentTurn(
 	if errors.Is(result.ProviderErr, output.ErrLLMProviderNotConfigured) {
 		text = threadturn.ProviderNotConfiguredNotice
 	}
-	if text != "" {
-		if row, noticeErr := threadturn.Notice(context.WithoutCancel(ctx), r.Conversations, prepared.OrgID, prepared.ChatThreadID, marker, text); noticeErr == nil {
-			emitCommitted(emit, row)
+	if text == "" && sessionTurnFailed(result.StopReason) {
+		text = "The turn failed before it could finish. Please try again."
+		if errors.Is(result.ProviderErr, context.DeadlineExceeded) || result.StopReason == "BUDGET_WALL_CLOCK" {
+			text = "The model or turn timed out before it could finish. Please try again."
 		}
+	}
+	if text != "" && err == nil {
+		noticeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
+		defer cancel()
+		row, noticeErr := threadturn.Notice(noticeCtx, r.Conversations, prepared.OrgID, prepared.ChatThreadID, marker, text)
+		if noticeErr != nil {
+			return "PERSISTENCE_ERROR", head, noticeErr
+		}
+		emitCommitted(emit, row)
 	}
 	if err != nil {
 		if agentErr != nil {
@@ -852,9 +874,14 @@ func (r Runtime) finishTurn(
 	failed bool,
 	emit func(StreamEvent),
 ) {
-	status := threadturn.Status(stopReason, failed)
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	status := threadturn.Status(stopReason, failed || sessionTurnFailed(stopReason))
 	row, err := threadturn.EndAt(ctx, r.Conversations, prepared.OrgID, prepared.ChatThreadID, marker, status, stopReason, head)
 	if err != nil {
+		if r.Logger != nil {
+			r.Logger.Log(domainlog.NewError("session: persist turn ended failed", domainlog.Fields("turn_id", marker.ID, "err", err.Error())))
+		}
 		emit(ErrorStreamEvent(err))
 		return
 	}
@@ -866,6 +893,16 @@ func (r Runtime) finishTurn(
 			StopReason: stopReason,
 		},
 	})
+}
+
+// sessionTurnFailed lists the stops that leave the user without an answer.
+// Budget, stall and cancel stops keep ending as completed, as before.
+func sessionTurnFailed(stopReason string) bool {
+	switch stopReason {
+	case "PROVIDER_ERROR", "PERSISTENCE_ERROR", "BUDGET_WALL_CLOCK":
+		return true
+	}
+	return false
 }
 
 func ContainsID(ids []string, id string) bool {

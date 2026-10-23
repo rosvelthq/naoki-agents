@@ -56,6 +56,22 @@ func TestRun_ShouldStopErrorDoesNotEndTheTurn(t *testing.T) {
 	}
 }
 
+func TestRun_InterruptCheckHasDeadline(t *testing.T) {
+	bounded := false
+	s := &loopState{cfg: Config{InterruptPollEvery: time.Millisecond}, logger: output.Discard,
+		events: &agentloop.RunEvents{ShouldStop: func(ctx context.Context) (bool, error) {
+			_, bounded = ctx.Deadline()
+			if bounded {
+				<-ctx.Done()
+			}
+			return false, ctx.Err()
+		}},
+	}
+	if s.shouldStop(context.Background()) || !bounded {
+		t.Fatal("interrupt check must be bounded and fail open on timeout")
+	}
+}
+
 // An interrupt cancels the LLM call on the replica running the turn; the
 // provider error that follows must be reported as the interrupt it was (E4).
 func TestRun_InterruptDuringLLMCallIsInterruptedNotProviderError(t *testing.T) {

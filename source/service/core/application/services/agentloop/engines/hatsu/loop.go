@@ -54,8 +54,13 @@ func (s *loopState) runLoop(ctx context.Context) (agentloop.RunResult, error) {
 			}
 			// Prefer the loop's own wall-clock over wrapped provider errors: adapters
 			// historically rewrote deadline exceeded as "transient provider error".
-			if errors.Is(ctx.Err(), context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) {
-				return s.result(agentloop.StopBudgetWallClock), nil
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				res := s.result(agentloop.StopBudgetWallClock)
+				res.ProviderErr = err
+				return res, nil
+			}
+			if errors.Is(ctx.Err(), context.Canceled) {
+				return s.result(agentloop.StopCancelled), nil
 			}
 			res := s.result(agentloop.StopProviderError)
 			res.ProviderErr = err

@@ -11,8 +11,8 @@ import (
 	"time"
 
 	"naokiagents/service/adapters/llmclient/openaicompat"
-	"naokiagents/service/infrastructure/retry"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/service/infrastructure/retry"
 )
 
 type Client struct {
@@ -54,7 +54,7 @@ func NewWithHTTPClient(cfg Config, httpClient *http.Client) (*Client, error) {
 }
 
 func (c *Client) Complete(ctx context.Context, messages []output.LLMMessage, opts output.LLMCompleteOptions) (output.LLMCompleteResult, error) {
-	ctx, cancel := withCompleteTimeout(ctx, c.cfg.Timeout)
+	ctx, cancel := withCallTimeout(ctx, c.cfg.Timeout)
 	defer cancel()
 	model := c.resolveModel(opts.Model)
 	req := chatRequest{
@@ -92,6 +92,8 @@ func (c *Client) SendMessage(
 	tools []output.ToolSchema,
 	opts output.LLMSendOptions,
 ) (output.LLMSendResponse, error) {
+	ctx, cancel := withCallTimeout(ctx, c.cfg.Timeout)
+	defer cancel()
 	model := c.resolveModel(opts.Model)
 	streaming := opts.OnContentDelta != nil || opts.OnToolCallStarted != nil
 	req := chatRequest{
@@ -216,6 +218,7 @@ func (c *Client) doStreamHTTPCall(ctx context.Context, body []byte, onDelta func
 			Err:     err,
 		}
 	}
+	httpResp.Body = retry.WithStreamIdleTimeout(httpResp.Body, 0)
 	defer httpResp.Body.Close()
 
 	if httpResp.StatusCode != http.StatusOK {
@@ -298,11 +301,9 @@ func mapToSentinel(err error) error {
 	}
 }
 
-// withCompleteTimeout bounds a non-streaming Complete call. Streaming
-// SendMessage is bounded by the caller's context (agent wall clock) only.
-func withCompleteTimeout(ctx context.Context, d time.Duration) (context.Context, context.CancelFunc) {
+func withCallTimeout(ctx context.Context, d time.Duration) (context.Context, context.CancelFunc) {
 	if d <= 0 {
-		return ctx, func() {}
+		d = DefaultConfig().Timeout
 	}
 	return context.WithTimeout(ctx, d)
 }

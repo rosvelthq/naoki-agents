@@ -131,7 +131,9 @@ func (s *loopState) shouldStop(ctx context.Context) bool {
 	if s.events == nil || s.events.ShouldStop == nil {
 		return false
 	}
-	stop, err := s.events.ShouldStop(context.WithoutCancel(ctx))
+	checkCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), s.cfg.InterruptPollEvery)
+	defer cancel()
+	stop, err := s.events.ShouldStop(checkCtx)
 	if err != nil {
 		s.logger.Log(domainlog.NewWarn("agentloop: interrupt check failed",
 			domainlog.Fields("iteration", s.iterations, "err", err.Error())))
@@ -146,6 +148,8 @@ func (s *loopState) shouldStop(ctx context.Context) bool {
 // response without tools has no next iteration). The cancelled call then ends
 // the turn as INTERRUPTED through the provider-error path.
 func (s *loopState) callLLMWatchingInterrupts(ctx context.Context) (output.LLMSendResponse, error) {
+	ctx, cancelCall := context.WithTimeout(ctx, s.cfg.ModelCallTimeout)
+	defer cancelCall()
 	if s.events == nil || s.events.ShouldStop == nil {
 		return s.callLLM(ctx)
 	}

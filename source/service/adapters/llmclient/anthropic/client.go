@@ -10,8 +10,8 @@ import (
 	"net/http"
 	"time"
 
-	"naokiagents/service/infrastructure/retry"
 	"naokiagents/service/core/ports/output"
+	"naokiagents/service/infrastructure/retry"
 )
 
 type Client struct {
@@ -59,7 +59,7 @@ func NewWithHTTPClient(cfg Config, httpClient *http.Client) (*Client, error) {
 }
 
 func (c *Client) Complete(ctx context.Context, messages []output.LLMMessage, opts output.LLMCompleteOptions) (output.LLMCompleteResult, error) {
-	ctx, cancel := withCompleteTimeout(ctx, c.cfg.Timeout)
+	ctx, cancel := withCallTimeout(ctx, c.cfg.Timeout)
 	defer cancel()
 	model := c.resolveModel(opts.Model)
 	maxTokens := opts.MaxTokens
@@ -100,6 +100,8 @@ func (c *Client) SendMessage(
 	tools []output.ToolSchema,
 	opts output.LLMSendOptions,
 ) (output.LLMSendResponse, error) {
+	ctx, cancel := withCallTimeout(ctx, c.cfg.Timeout)
+	defer cancel()
 	model := c.resolveModel(opts.Model)
 	maxTokens := opts.MaxTokens
 	if maxTokens == 0 {
@@ -245,9 +247,9 @@ func mapToSentinel(err error) error {
 	}
 }
 
-func withCompleteTimeout(ctx context.Context, d time.Duration) (context.Context, context.CancelFunc) {
+func withCallTimeout(ctx context.Context, d time.Duration) (context.Context, context.CancelFunc) {
 	if d <= 0 {
-		return ctx, func() {}
+		d = DefaultConfig().Timeout
 	}
 	return context.WithTimeout(ctx, d)
 }

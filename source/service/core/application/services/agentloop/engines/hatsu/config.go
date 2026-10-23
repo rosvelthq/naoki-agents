@@ -12,6 +12,7 @@ type Config struct {
 	MaxIterations       int
 	MaxTokens           int
 	MaxWallClock        time.Duration
+	ModelCallTimeout    time.Duration
 	MaxToolFailures     int
 	StallThreshold      int
 	NoProgressThreshold int
@@ -30,6 +31,7 @@ func DefaultConfig() Config {
 		Temperature:               0.3,
 		MaxIterations:             200,
 		MaxWallClock:              30 * time.Minute,
+		ModelCallTimeout:          5 * time.Minute,
 		MaxToolFailures:           3,
 		StallThreshold:            3,
 		NoProgressThreshold:       5,
@@ -50,6 +52,9 @@ func (c Config) withDefaults() Config {
 	}
 	if c.InterruptPollEvery <= 0 {
 		c.InterruptPollEvery = d.InterruptPollEvery
+	}
+	if c.ModelCallTimeout <= 0 {
+		c.ModelCallTimeout = d.ModelCallTimeout
 	}
 	if c.MaxWallClock == 0 {
 		c.MaxWallClock = d.MaxWallClock

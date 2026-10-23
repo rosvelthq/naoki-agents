@@ -1,6 +1,7 @@
 package gemini
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -170,6 +171,73 @@ func TestSendMessage_ToolUseRoundTrip(t *testing.T) {
 	// ID encodes name for round-trip.
 	if !strings.HasPrefix(resp.ToolCalls[0].ID, "read_file:") {
 		t.Errorf("tool ID = %q, want prefix read_file:", resp.ToolCalls[0].ID)
+	}
+}
+
+func TestSendMessage_ConsecutiveIterationsPreserveRequestPrefix(t *testing.T) {
+	var requests []map[string]json.RawMessage
+	client := newSendClient(t, func(r *http.Request) (*http.Response, error) {
+		var req map[string]json.RawMessage
+		if err := json.Unmarshal(readAll(r), &req); err != nil {
+			t.Fatal(err)
+		}
+		requests = append(requests, req)
+		return jsonResp(200, `{"candidates":[{"content":{"role":"model","parts":[{"functionCall":{"name":"read_file","args":{"path":"a.go"}},"thoughtSignature":"sig"}]},"finishReason":"STOP"}]}`), nil
+	})
+	messages := []output.LLMMessage{
+		{Role: output.LLMRoleSystem, Content: "stable session instruction"},
+		{Role: output.LLMRoleUser, Content: "earlier question"},
+		{Role: output.LLMRoleAssistant, ToolCalls: []output.LLMToolCall{{
+			ID: "read_file:0", Name: "read_file", Arguments: json.RawMessage(`{"path":"earlier.go"}`), ThoughtSignature: "earlier-sig",
+		}}},
+		{Role: ToolResultRole("read_file:0"), Content: "earlier file contents"},
+		{Role: output.LLMRoleAssistant, Content: "earlier answer"},
+		{Role: output.LLMRoleUser, Content: "read the file"},
+	}
+	tools := []output.ToolSchema{
+		{Name: "write_file", Description: "Write a file", Schema: json.RawMessage(`{"type":"object","properties":{"path":{"type":"string"}}}`)},
+		{Name: "read_file", Description: "Read a file", Schema: json.RawMessage(`{"type":"object","properties":{"path":{"type":"string"}}}`)},
+	}
+	opts := output.LLMSendOptions{Model: "gemini-3.8-flash"}
+	resp, err := client.SendMessage(context.Background(), messages, tools, opts)
+	if err != nil || len(resp.ToolCalls) != 1 {
+		t.Fatalf("first response=%+v err=%v", resp, err)
+	}
+	messages = append(messages,
+		output.LLMMessage{Role: output.LLMRoleAssistant, Content: resp.Content, ToolCalls: resp.ToolCalls},
+		output.LLMMessage{Role: ToolResultRole(resp.ToolCalls[0].ID), Content: "file contents"},
+	)
+	// A caller's tool order must not affect the wire representation, nor may
+	// conversion sort the caller's slice in place.
+	if tools[0].Name != "write_file" {
+		t.Fatal("SendMessage mutated the caller's tools")
+	}
+	tools[0], tools[1] = tools[1], tools[0]
+	if _, err := client.SendMessage(context.Background(), messages, tools, opts); err != nil {
+		t.Fatal(err)
+	}
+	if len(requests) != 2 {
+		t.Fatalf("requests=%d, want 2", len(requests))
+	}
+	for _, field := range []string{"system_instruction", "tools", "generationConfig"} {
+		if len(requests[0][field]) == 0 || !bytes.Equal(requests[0][field], requests[1][field]) {
+			t.Fatalf("%s changed between iterations", field)
+		}
+	}
+	var before, after []json.RawMessage
+	if err := json.Unmarshal(requests[0]["contents"], &before); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(requests[1]["contents"], &after); err != nil {
+		t.Fatal(err)
+	}
+	if len(after) != len(before)+2 {
+		t.Fatalf("contents lengths=%d/%d", len(before), len(after))
+	}
+	for i := range before {
+		if !bytes.Equal(before[i], after[i]) {
+			t.Fatalf("earlier content %d changed between iterations", i)
+		}
 	}
 }
 

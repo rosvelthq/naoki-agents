@@ -1,6 +1,7 @@
 package hatsu
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -18,18 +19,20 @@ import (
 )
 
 type fakeAgent struct {
-	responses []output.LLMSendResponse
-	errs      []error
-	calls     int
-	lastOpts  output.LLMSendOptions
-	limits    output.ModelLimits
-	requests  [][]output.LLMMessage
+	responses    []output.LLMSendResponse
+	errs         []error
+	calls        int
+	lastOpts     output.LLMSendOptions
+	limits       output.ModelLimits
+	requests     [][]output.LLMMessage
+	toolRequests [][]output.ToolSchema
 }
 
 func (f *fakeAgent) SendMessage(_ context.Context, messages []output.LLMMessage,
-	_ []output.ToolSchema, opts output.LLMSendOptions,
+	tools []output.ToolSchema, opts output.LLMSendOptions,
 ) (output.LLMSendResponse, error) {
 	f.requests = append(f.requests, append([]output.LLMMessage(nil), messages...))
+	f.toolRequests = append(f.toolRequests, append([]output.ToolSchema(nil), tools...))
 	f.lastOpts = opts
 	idx := f.calls
 	f.calls++
@@ -93,6 +96,47 @@ func newRunInput(agent output.LLMClient, tools ...agentloop.Tool) agentloop.RunI
 		Conversation: agentloop.Conversation{{Role: output.LLMRoleSystem, Content: "test agent"}},
 		Tools:        tools,
 		LLMClient:    agent,
+	}
+}
+
+func TestRun_ConsecutiveIterationsPreserveRequestPrefix(t *testing.T) {
+	agent := &fakeAgent{responses: []output.LLMSendResponse{
+		{ToolCalls: []output.LLMToolCall{{ID: "read_file:0", Name: "read_file", Arguments: json.RawMessage(`{}`)}}, FinishReason: output.FinishToolUse},
+		{Content: "done", FinishReason: output.FinishStop},
+	}}
+	in := newRunInput(agent, &fakeTool{name: "write_file"}, &fakeTool{name: "read_file"}, &fakeTool{name: "list_dir"})
+	in.Conversation = append(in.Conversation,
+		output.LLMMessage{Role: output.LLMRoleUser, Content: "earlier turn"},
+		output.LLMMessage{Role: output.LLMRoleAssistant, Content: "earlier answer"},
+		output.LLMMessage{Role: output.LLMRoleUser, Content: "read the file"},
+	)
+	res, err := New(Config{MaxIterations: 2}, nil).Run(context.Background(), in)
+	if err != nil || res.StopReason != agentloop.StopDone || len(agent.requests) != 2 {
+		t.Fatalf("result=%+v err=%v requests=%d", res, err, len(agent.requests))
+	}
+	for i, want := range []string{"list_dir", "read_file", "write_file"} {
+		if agent.toolRequests[0][i].Name != want {
+			t.Fatalf("tool[%d]=%q, want %q", i, agent.toolRequests[0][i].Name, want)
+		}
+	}
+	for i, messages := range agent.requests {
+		if len(messages) != len(in.Conversation)+i*2 {
+			t.Fatalf("iteration %d messages=%d", i, len(messages))
+		}
+	}
+	prefix := func(i int) []byte {
+		t.Helper()
+		b, err := json.Marshal(struct {
+			Tools    []output.ToolSchema
+			Messages []output.LLMMessage
+		}{agent.toolRequests[i], agent.requests[i][:len(in.Conversation)]})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	if !bytes.Equal(prefix(0), prefix(1)) {
+		t.Fatal("system instruction, tools or earlier contents changed between iterations")
 	}
 }
 

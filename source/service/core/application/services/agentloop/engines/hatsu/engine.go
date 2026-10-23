@@ -3,6 +3,7 @@ package hatsu
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -69,6 +70,8 @@ func toolSchemas(tools map[string]agentloop.Tool) []output.ToolSchema {
 	for _, t := range tools {
 		schemas = append(schemas, t.Schema())
 	}
+	// Map iteration must not change the reusable request prefix between calls.
+	sort.Slice(schemas, func(i, j int) bool { return schemas[i].Name < schemas[j].Name })
 	return schemas
 }
 

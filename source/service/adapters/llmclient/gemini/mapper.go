@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 
 	"naokiagents/service/core/ports/output"
@@ -169,6 +170,7 @@ func toAPITools(tools []output.ToolSchema) []toolDecls {
 			Parameters:  schema,
 		}
 	}
+	sort.Slice(decls, func(i, j int) bool { return decls[i].Name < decls[j].Name })
 	return []toolDecls{{FunctionDeclarations: decls}}
 }
 
@@ -182,15 +184,9 @@ func fromCompleteResponse(resp generateResponse, model string) (output.LLMComple
 			text.WriteString(p.Text)
 		}
 	}
-	u := resp.UsageMetadata
 	return output.LLMCompleteResult{
 		Content: text.String(),
-		Usage: output.LLMTokenUsage{
-			Model:            model,
-			PromptTokens:     u.PromptTokenCount,
-			CompletionTokens: u.CandidatesTokenCount,
-			TotalTokens:      u.TotalTokenCount,
-		},
+		Usage:   tokenUsage(model, resp),
 	}, nil
 }
 
@@ -222,18 +218,26 @@ func fromSendResponse(resp generateResponse, model string) (output.LLMSendRespon
 		}
 	}
 
-	u := resp.UsageMetadata
 	return output.LLMSendResponse{
 		Content:      text.String(),
 		ToolCalls:    calls,
 		FinishReason: fromAPIFinishReason(cand.FinishReason, len(calls) > 0),
-		Usage: output.LLMTokenUsage{
-			Model:            model,
-			PromptTokens:     u.PromptTokenCount,
-			CompletionTokens: u.CandidatesTokenCount,
-			TotalTokens:      u.TotalTokenCount,
-		},
+		Usage:        tokenUsage(model, resp),
 	}, nil
+}
+
+func tokenUsage(model string, resp generateResponse) output.LLMTokenUsage {
+	u := resp.UsageMetadata
+	return output.LLMTokenUsage{
+		Model: model,
+		// Gemini includes cache reads in promptTokenCount; the port and pricing
+		// catalog account for cached and uncached input separately.
+		PromptTokens: max(0, u.PromptTokenCount-u.CachedContentTokenCount),
+		// Thinking is billed at the output rate, alongside visible candidates.
+		CompletionTokens: u.CandidatesTokenCount + u.ThoughtsTokenCount,
+		TotalTokens:      u.TotalTokenCount,
+		CacheReadTokens:  u.CachedContentTokenCount,
+	}
 }
 
 func fromAPIFinishReason(s string, hasToolCalls bool) output.FinishReason {

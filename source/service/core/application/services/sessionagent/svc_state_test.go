@@ -73,7 +73,7 @@ func TestRunTurnHandsTheFinishedTurnToTheStateKeeper(t *testing.T) {
 		t.Fatalf("keeper got %d turns, want 1", len(keeper.turns))
 	}
 	got := keeper.turns[0]
-	if got.OrganizationID != "org-1" || got.TicketID != "tk-1" || got.ThreadID != "th-1" || got.Model != "turn/model" {
+	if got.OrganizationID != "org-1" || got.ProjectID != "p1" || got.AccountID != "acct-1" || got.TicketID != "tk-1" || got.ThreadID != "th-1" || got.Model != "turn/model" {
 		t.Errorf("identity = %+v", got)
 	}
 	if got.UserMessage != "Read the app please" || got.FinalMessage != "Read the app." || got.StopReason != string(agentloopsvc.StopDone) {

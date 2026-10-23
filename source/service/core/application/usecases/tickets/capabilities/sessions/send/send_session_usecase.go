@@ -61,6 +61,12 @@ func (u *UseCase) WithBroadcast(broadcast interfaces.BroadcastService) *UseCase 
 	return u
 }
 
+// WithDirectives adds the organization's matching directives to the system prompt.
+func (u *UseCase) WithDirectives(directives sessionlib.DirectiveLoader) *UseCase {
+	u.runtime.Directives = directives
+	return u
+}
+
 // WithMemory adds the person's communication preferences and the project's
 // memory section to the session system prompt. logger may be nil.
 func (u *UseCase) WithMemory(users interfaces.UserMemoryService, sessions interfaces.SessionMemoryService, logger output.Logger) *UseCase {

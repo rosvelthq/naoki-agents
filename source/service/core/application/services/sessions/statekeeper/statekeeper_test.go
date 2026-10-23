@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"naokiagents/service/core/application/interfaces"
+	"naokiagents/service/core/application/services/agentloop"
 	"naokiagents/service/core/application/usecases/testutil"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/ports/output"
@@ -19,6 +20,7 @@ import (
 type fakeLLM struct {
 	mu      sync.Mutex
 	reply   string
+	usage   output.LLMTokenUsage
 	err     error
 	block   chan struct{}
 	calls   int
@@ -39,7 +41,7 @@ func (f *fakeLLM) Complete(ctx context.Context, msgs []output.LLMMessage, opts o
 	f.calls++
 	f.models = append(f.models, opts.Model)
 	f.prompts = append(f.prompts, msgs[len(msgs)-1].Content)
-	return output.LLMCompleteResult{Content: f.reply}, f.err
+	return output.LLMCompleteResult{Content: f.reply, Usage: f.usage}, f.err
 }
 
 func (f *fakeLLM) SendMessage(context.Context, []output.LLMMessage, []output.ToolSchema, output.LLMSendOptions) (output.LLMSendResponse, error) {
@@ -175,7 +177,7 @@ func turn() interfaces.SessionStateTurn {
 }
 
 func newTestService(llm *fakeLLM, h *fakeHistory, tickets *ticketStore, model string) *service {
-	svc := newService(Deps{LLM: llm, History: h, Tickets: tickets.repo(), Model: model})
+	svc := newService(Deps{Completer: agentloop.NewMeteredCompleter(nil, nil, nil), LLM: llm, History: h, Tickets: tickets.repo(), Model: model})
 	svc.locks = &keyedLocks{}
 	return svc
 }
@@ -324,8 +326,8 @@ func TestKeepFallsBackToTheTurnModel(t *testing.T) {
 func TestKeepTitleOnlyWhileTheNameIsAutomatic(t *testing.T) {
 	cases := []struct {
 		name, current, description, opening string
-		prev                                 *conversations.StateView
-		wantName, wantDescription            bool
+		prev                                *conversations.StateView
+		wantName, wantDescription           bool
 	}{
 		{name: "server default", current: "New session", description: "Interactive workspace session", wantName: true, wantDescription: true},
 		{name: "client placeholder", current: "Untitled", description: "", wantName: true, wantDescription: true},
@@ -456,7 +458,7 @@ func TestKeepIsAsyncNeverFailsAndRunsInOrder(t *testing.T) {
 
 func TestKeepTimesOut(t *testing.T) {
 	llm := &fakeLLM{block: make(chan struct{})}
-	svc := newService(Deps{LLM: llm, History: &fakeHistory{}, Tickets: (&ticketStore{}).repo(), Model: "m", Timeout: 20 * time.Millisecond})
+	svc := newService(Deps{Completer: agentloop.NewMeteredCompleter(nil, nil, nil), LLM: llm, History: &fakeHistory{}, Tickets: (&ticketStore{}).repo(), Model: "m", Timeout: 20 * time.Millisecond})
 	svc.locks = &keyedLocks{}
 	results := make(chan error, 1)
 	svc.done = func(err error) { results <- err }

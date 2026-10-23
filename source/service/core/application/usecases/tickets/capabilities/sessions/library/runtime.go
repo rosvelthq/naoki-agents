@@ -48,12 +48,17 @@ type Runtime struct {
 	EnvironmentDomain string
 	PublicBaseURL     string
 
+	Directives DirectiveLoader
+
 	// Optional memory (WithMemory on the send/answer use cases). Nil leaves
 	// the system prompt as without memory.
 	UserMemory    interfaces.UserMemoryService
 	SessionMemory interfaces.SessionMemoryService
 	Logger        output.Logger
 }
+
+// DirectiveLoader shares directive loading with the other agents.
+type DirectiveLoader func(ctx context.Context, projectID string, repoLinkIDs []string) (string, error)
 
 // ConversationHistory is the turn's port onto the conversation (see
 // interfaces.ConversationHistory).
@@ -225,6 +230,7 @@ func (r Runtime) SystemPrompt(ctx context.Context, accountID, orgID, projectID, 
 func (r Runtime) systemPrompt(ctx context.Context, accountID, orgID, projectID, ticketID string, uses interfaces.MemoryUseCollector) string {
 	var lines []string
 	var repos []interfaces.SessionMemoryRepository
+	var repoLinkIDs []string
 	reposKnown := projectID != ""
 	if projectID != "" && r.Links != nil {
 		rows, err := r.Links.ListByProjectWithRepo(ctx, projectID)
@@ -232,6 +238,7 @@ func (r Runtime) systemPrompt(ctx context.Context, accountID, orgID, projectID, 
 		if err == nil {
 			lines = make([]string, 0, len(rows))
 			for _, row := range rows {
+				repoLinkIDs = append(repoLinkIDs, row.Link.ID)
 				repos = append(repos, interfaces.SessionMemoryRepository{ID: row.Repository.ID, Name: row.Repository.FullName})
 				branch := row.Link.DefaultBranch
 				if branch == "" {
@@ -246,6 +253,14 @@ func (r Runtime) systemPrompt(ctx context.Context, accountID, orgID, projectID, 
 		}
 	}
 	prompt := BuildSystemPrompt(lines, r.EnvironmentPromptBlock(ctx, ticketID))
+	if r.Directives != nil {
+		block, err := r.Directives(ctx, projectID, repoLinkIDs)
+		if err != nil {
+			r.logMemoryError("session: organization directives unavailable", err)
+		} else if block != "" {
+			prompt = strings.TrimRight(prompt, "\n") + "\n" + block
+		}
+	}
 	extra := r.communicationPrompt(ctx, accountID)
 	if reposKnown {
 		extra += r.memoryPrompt(ctx, interfaces.SessionMemoryScope{OrganizationID: orgID, ProjectID: projectID, Repositories: repos}, uses)

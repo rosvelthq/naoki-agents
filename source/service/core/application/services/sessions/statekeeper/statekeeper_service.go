@@ -27,14 +27,15 @@ type History interface {
 }
 
 type service struct {
-	llm     output.LLMClient
-	history History
-	tickets output.TicketRepository
-	model   string
-	timeout time.Duration
-	log     output.Logger
-	now     func() time.Time
-	locks   *keyedLocks
+	completer interfaces.MeteredCompleter
+	llm       output.LLMClient
+	history   History
+	tickets   output.TicketRepository
+	model     string
+	timeout   time.Duration
+	log       output.Logger
+	now       func() time.Time
+	locks     *keyedLocks
 	// done, when set (tests), is called after every scheduled run.
 	done func(error)
 }
@@ -44,11 +45,12 @@ var _ interfaces.SessionStateKeeperService = (*service)(nil)
 // DefaultTimeout bounds one state update, model call included.
 const DefaultTimeout = 60 * time.Second
 
-// Deps wires the keeper. LLM, History and Tickets are required.
+// Deps wires the keeper. LLM, Completer, History and Tickets are required.
 type Deps struct {
-	LLM     output.LLMClient
-	History History
-	Tickets output.TicketRepository
+	Completer interfaces.MeteredCompleter
+	LLM       output.LLMClient
+	History   History
+	Tickets   output.TicketRepository
 	// Model is the keeper's own model (a cheap one); empty uses the turn's.
 	Model   string
 	Timeout time.Duration
@@ -64,6 +66,9 @@ func newService(d Deps) *service {
 	if d.LLM == nil {
 		panic("statekeeper: llm client is required")
 	}
+	if d.Completer == nil {
+		panic("statekeeper: metered completer is required")
+	}
 	if d.History == nil {
 		panic("statekeeper: conversation history is required")
 	}
@@ -77,14 +82,15 @@ func newService(d Deps) *service {
 		d.Logger = output.Discard
 	}
 	return &service{
-		llm:     d.LLM,
-		history: d.History,
-		tickets: d.Tickets,
-		model:   d.Model,
-		timeout: d.Timeout,
-		log:     d.Logger,
-		now:     time.Now,
-		locks:   threadLocks,
+		completer: d.Completer,
+		llm:       d.LLM,
+		history:   d.History,
+		tickets:   d.Tickets,
+		model:     d.Model,
+		timeout:   d.Timeout,
+		log:       d.Logger,
+		now:       time.Now,
+		locks:     threadLocks,
 	}
 }
 

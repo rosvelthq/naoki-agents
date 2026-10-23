@@ -9,6 +9,9 @@ import (
 	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/application/services/memory/memorytest"
 	"naokiagents/service/core/application/services/memory/orgmemory"
+	"naokiagents/service/core/application/services/promptresolver"
+	"naokiagents/service/core/application/usecases/testutil"
+	sessionlib "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/library"
 	"naokiagents/service/core/domain/memory"
 	"naokiagents/service/core/domain/organization"
 	"naokiagents/service/core/ports/output"
@@ -273,6 +276,32 @@ func TestApproveCreatesTheDirectiveAndArchivesTheProposal(t *testing.T) {
 	}
 	if len(f.directives.drafts) != 1 {
 		t.Fatal("second approve created a directive")
+	}
+}
+
+func TestApprovedDirectiveReachesOnlyItsProjectSessionPrompt(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture()
+	id := f.repo.Put(proposalNote(org))
+	if _, _, err := f.svc.Approve(ctx, org, admin, id, interfaces.ProposalEdit{}); err != nil {
+		t.Fatal(err)
+	}
+	d := f.directives.drafts[0]
+	resolver := promptresolver.NewService(nil, nil, &testutil.MockOrgDirectiveRepository{
+		ListByOrganizationFn: func(context.Context) ([]organization.Directive, error) {
+			return []organization.Directive{{
+				OrganizationID: d.OrganizationID, Name: d.Name, Kind: d.Kind, Content: d.Content, Rel: d.Rel,
+			}}, nil
+		},
+	})
+	r := sessionlib.Runtime{Directives: func(ctx context.Context, projectID string, repoLinkIDs []string) (string, error) {
+		return resolver.ResolveDirectives(ctx, promptresolver.Input{ProjectID: projectID, RepoLinkIDs: repoLinkIDs})
+	}}
+	if got := r.SystemPrompt(ctx, admin, org, project, "ticket"); !strings.Contains(got, d.Content) {
+		t.Fatalf("approved directive missing: %q", got)
+	}
+	if got := r.SystemPrompt(ctx, admin, org, memorytest.ID(11), "ticket"); got != sessionlib.BuildSystemPrompt(nil, "") {
+		t.Fatalf("another project's directive changed the prompt: %q", got)
 	}
 }
 

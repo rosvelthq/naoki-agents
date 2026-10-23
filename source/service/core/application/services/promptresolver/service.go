@@ -18,6 +18,7 @@ import (
 
 type Service interface {
 	ResolveSystem(ctx context.Context, in Input) (string, error)
+	ResolveDirectives(ctx context.Context, in Input) (string, error)
 }
 
 type service struct {
@@ -79,6 +80,26 @@ func (s *service) ResolveSystem(ctx context.Context, in Input) (string, error) {
 
 	appendJobSystemFrame(&b, in)
 
+	directives, err := s.ResolveDirectives(ctx, in)
+	if err != nil {
+		return "", err
+	}
+	b.WriteString(directives)
+
+	if in.JobKind == string(job.KindExecution) {
+		appendExecutionContext(&b, in.Ticket, in.EvaluationSummary, in.Workspaces)
+	}
+	if in.JobKind == agenticprompt.JobKind {
+		b.WriteString(agenticprompt.TicketContext(in.Ticket))
+	}
+
+	return strings.TrimSpace(b.String()), nil
+}
+
+// ResolveDirectives loads and renders the same scoped directives for agent and
+// built-in session prompts. No agent catalog entry is required for sessions.
+func (s *service) ResolveDirectives(ctx context.Context, in Input) (string, error) {
+	var b strings.Builder
 	all, err := s.directives.ListByOrganization(ctx)
 	if err != nil {
 		return "", fmt.Errorf("list directives: %w", err)
@@ -118,14 +139,7 @@ func (s *service) ResolveSystem(ctx context.Context, in Input) (string, error) {
 		}
 	}
 
-	if in.JobKind == string(job.KindExecution) {
-		appendExecutionContext(&b, in.Ticket, in.EvaluationSummary, in.Workspaces)
-	}
-	if in.JobKind == agenticprompt.JobKind {
-		b.WriteString(agenticprompt.TicketContext(in.Ticket))
-	}
-
-	return strings.TrimSpace(b.String()), nil
+	return b.String(), nil
 }
 
 func purposeMatchesDirective(d organization.Directive, t *ticket.Ticket, jobKind string) bool {

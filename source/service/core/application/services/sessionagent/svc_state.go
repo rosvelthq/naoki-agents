@@ -22,6 +22,7 @@ func (s *service) keepState(ctx context.Context, req interfaces.SessionAgentTurn
 	}
 	s.stateKeeper.Keep(ctx, interfaces.SessionStateTurn{
 		OrganizationID: orgID,
+		ProjectID:      req.ProjectID,
 		TicketID:       req.Ticket.ID,
 		ThreadID:       req.ThreadID,
 		TurnID:         req.TurnID,

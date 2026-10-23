@@ -15,6 +15,7 @@ type SessionStateKeeperService interface {
 // SessionStateTurn is what the keeper reads about one finished turn.
 type SessionStateTurn struct {
 	OrganizationID string
+	ProjectID      string
 	TicketID       string
 	// ThreadID is the session's CHAT thread: where the state event is stored.
 	ThreadID string

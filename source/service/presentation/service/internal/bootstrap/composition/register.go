@@ -1493,6 +1493,15 @@ func registerChatUseCases(app *App, deps RegisterDeps) {
 }
 
 func registerSessionUseCases(app *App, deps RegisterDeps) {
+	sessionDirectives := func(r di.Resolver) func(context.Context, string, []string) (string, error) {
+		prompts := di.MustGet[promptresolver.Service](r)
+		return func(ctx context.Context, projectID string, repoLinkIDs []string) (string, error) {
+			return prompts.ResolveDirectives(ctx, promptresolver.Input{
+				ProjectID: projectID, RepoLinkIDs: repoLinkIDs, JobKind: sessionagent.SessionJobKind,
+			})
+		}
+	}
+
 	AddScoped(app, func(r di.Resolver) (interfaces.SessionAgentService, error) {
 		var lifecycle interfaces.EnvironmentLifecycleService
 		var appRetrier interface {
@@ -1587,11 +1596,12 @@ func registerSessionUseCases(app *App, deps RegisterDeps) {
 			Logger:            deps.Logger,
 			// One cheap one-shot call after every turn, off the turn's path.
 			StateKeeper: statekeeper.NewService(statekeeper.Deps{
-				LLM:     deps.LLMRegistry.StrictRoutingClient(),
-				History: conversationHistory{deps.Conversations},
-				Tickets: di.MustGet[output.TicketRepository](r),
-				Model:   deps.Sessions.StateModel,
-				Logger:  deps.Logger,
+				Completer: di.MustGet[interfaces.MeteredCompleter](r),
+				LLM:       deps.LLMRegistry.StrictRoutingClient(),
+				History:   conversationHistory{deps.Conversations},
+				Tickets:   di.MustGet[output.TicketRepository](r),
+				Model:     deps.Sessions.StateModel,
+				Logger:    deps.Logger,
 			}),
 		}), nil
 	})
@@ -1679,6 +1689,7 @@ func registerSessionUseCases(app *App, deps RegisterDeps) {
 				PublicBaseURL:     deps.EnvironmentPublicBaseURL,
 			},
 		).WithAttachments(di.MustGet[interfaces.MessageAttachmentsService](r)).WithEntitlements(di.MustGet[interfaces.EntitlementsService](r)).WithMonthlyLLMLimits(di.MustGet[interfaces.MonthlyLLMLimitService](r)).WithBroadcast(deps.Broadcast).
+			WithDirectives(sessionDirectives(r)).
 			WithMemory(di.MustGet[interfaces.UserMemoryService](r), di.MustGet[interfaces.SessionMemoryService](r), deps.Logger).WithModelPolicy(di.MustGet[interfaces.ModelPolicyService](r))
 		if deps.Ecosystem != nil {
 			uc.WithReferenceHints(deps.Ecosystem)
@@ -1715,6 +1726,7 @@ func registerSessionUseCases(app *App, deps RegisterDeps) {
 				PublicBaseURL:     deps.EnvironmentPublicBaseURL,
 			},
 		).WithAttachments(di.MustGet[interfaces.MessageAttachmentsService](r)).WithBroadcast(deps.Broadcast).
+			WithDirectives(sessionDirectives(r)).
 			WithMemory(di.MustGet[interfaces.UserMemoryService](r), di.MustGet[interfaces.SessionMemoryService](r), deps.Logger).WithModelPolicy(di.MustGet[interfaces.ModelPolicyService](r))
 		if deps.Ecosystem != nil {
 			uc.WithReferenceHints(deps.Ecosystem)

@@ -8,6 +8,7 @@ import (
 
 	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/application/library/sessionstate"
+	"naokiagents/service/core/domain/llmusage"
 	domainlog "naokiagents/service/core/domain/log"
 	"naokiagents/service/core/ports/output"
 	"naokiagents/services/conversations"
@@ -37,7 +38,16 @@ func (s *service) keep(ctx context.Context, turn interfaces.SessionStateTurn) er
 	if model == "" {
 		return fmt.Errorf("statekeeper: no model configured")
 	}
-	res, err := s.llm.Complete(ctx, []output.LLMMessage{
+	// Like persist usage, auxiliary work belongs to the ticket plate.
+	attr := llmusage.Attribution{
+		OrganizationID: turn.OrganizationID,
+		ProjectID:      turn.ProjectID,
+		AccountID:      turn.AccountID,
+		TurnKind:       llmusage.TurnKindSession,
+		PlateKind:      llmusage.PlateTicket,
+		PlateID:        turn.TicketID,
+	}
+	res, err := s.completer.Complete(ctx, s.llm, attr, []output.LLMMessage{
 		{Role: output.LLMRoleSystem, Content: systemPrompt},
 		{Role: output.LLMRoleUser, Content: userPrompt(prev, turn)},
 	}, output.LLMCompleteOptions{Model: model, Temperature: temperature, MaxTokens: maxTokens})

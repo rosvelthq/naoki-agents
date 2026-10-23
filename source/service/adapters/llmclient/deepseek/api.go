@@ -16,6 +16,9 @@ type chatRequest struct {
 	// StreamOptions is set on streamed requests so the last chunk carries usage.
 	StreamOptions *openaicompat.StreamOptions `json:"stream_options,omitempty"`
 	Thinking      *thinkingOpt                `json:"thinking,omitempty"`
+	// ChatTemplateKwargs is the Vertex MaaS reasoning switch; Vertex ignores
+	// the native thinking field and reasons only with {"thinking": true}.
+	ChatTemplateKwargs map[string]any `json:"chat_template_kwargs,omitempty"`
 }
 
 type thinkingOpt struct {

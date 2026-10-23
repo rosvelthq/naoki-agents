@@ -40,8 +40,9 @@ func TestVertexRequests(t *testing.T) {
 						t.Errorf("auth = %q", r.Header.Get("Authorization"))
 					}
 					var body struct {
-						Model    string       `json:"model"`
-						Thinking *thinkingOpt `json:"thinking"`
+						Model    string         `json:"model"`
+						Thinking *thinkingOpt   `json:"thinking"`
+						Kwargs   map[string]any `json:"chat_template_kwargs"`
 						Messages []struct {
 							Content []contentPart `json:"content"`
 						} `json:"messages"`
@@ -52,12 +53,11 @@ func TestVertexRequests(t *testing.T) {
 					if body.Model != "deepseek-ai/"+cfg.DefaultModel {
 						t.Errorf("wire model = %q", body.Model)
 					}
-					if level == "" {
-						if body.Thinking == nil || body.Thinking.Type != "disabled" {
-							t.Errorf("thinking = %+v", body.Thinking)
-						}
-					} else if body.Thinking != nil {
-						t.Errorf("reasoning must omit override: %+v", body.Thinking)
+					if body.Thinking != nil {
+						t.Errorf("Vertex ignores the native thinking field; got %+v", body.Thinking)
+					}
+					if on, _ := body.Kwargs["thinking"].(bool); on != (level != "") {
+						t.Errorf("chat_template_kwargs = %+v for level %q", body.Kwargs, level)
 					}
 					parts := body.Messages[0].Content
 					if len(parts) != 3 || parts[0].Text != "describe" || parts[1].ImageURL.URL != "https://images.invalid/photo.png" || parts[2].ImageURL.URL != "data:image/png;base64,YWJj" {

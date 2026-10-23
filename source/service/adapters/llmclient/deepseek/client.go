@@ -67,10 +67,11 @@ func (c *Client) Complete(ctx context.Context, messages []output.LLMMessage, opt
 	defer cancel()
 	model := c.resolveModel(opts.Model)
 	req := chatRequest{
-		Model:    c.wireModel(model),
-		Messages: toAPIMessages(messages),
-		Stream:   false,
-		Thinking: c.thinking(model),
+		Model:              c.wireModel(model),
+		Messages:           toAPIMessages(messages),
+		Stream:             false,
+		Thinking:           c.thinking(model),
+		ChatTemplateKwargs: c.chatTemplateKwargs(model),
 	}
 	if opts.Temperature != 0 {
 		t := opts.Temperature
@@ -106,11 +107,12 @@ func (c *Client) SendMessage(
 	model := c.resolveModel(opts.Model)
 	streaming := opts.OnContentDelta != nil || opts.OnToolCallStarted != nil
 	req := chatRequest{
-		Model:    c.wireModel(model),
-		Messages: toAPIMessages(msgs),
-		Tools:    toAPITools(tools),
-		Stream:   streaming,
-		Thinking: c.thinking(model),
+		Model:              c.wireModel(model),
+		Messages:           toAPIMessages(msgs),
+		Tools:              toAPITools(tools),
+		Stream:             streaming,
+		Thinking:           c.thinking(model),
+		ChatTemplateKwargs: c.chatTemplateKwargs(model),
 	}
 	if streaming {
 		req.StreamOptions = openaicompat.UsageStreamOptions
@@ -329,13 +331,22 @@ func (c *Client) wireModel(model string) string {
 	return model
 }
 
-// Vertex exposes an on/off switch: every catalog reasoning level enables it
-// by omitting the override. Native DeepSeek retains the D6 disabled policy.
-func (c *Client) thinking(model string) *thinkingOpt {
-	if c.cfg.vertexMode() && c.cfg.ReasoningDefault != nil && c.cfg.ReasoningDefault(model) != "" {
+// Native DeepSeek retains the D6 disabled policy. Vertex ignores this field.
+func (c *Client) thinking(string) *thinkingOpt {
+	if c.cfg.vertexMode() {
 		return nil
 	}
 	return thinkingDisabled
+}
+
+// Vertex reasoning is off unless requested: every catalog reasoning level
+// turns it on, and no level sends an explicit off.
+func (c *Client) chatTemplateKwargs(model string) map[string]any {
+	if !c.cfg.vertexMode() {
+		return nil
+	}
+	on := c.cfg.ReasoningDefault != nil && c.cfg.ReasoningDefault(model) != ""
+	return map[string]any{"thinking": on}
 }
 
 func (c *Client) authorize(req *http.Request) error {

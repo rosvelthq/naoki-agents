@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"naokiagents/service/adapters/llmclient/openaicompat"
@@ -24,8 +25,16 @@ type Client struct {
 var _ output.LLMClient = (*Client)(nil)
 
 func New(cfg Config) (*Client, error) {
-	if cfg.APIKey == "" {
-		return nil, errors.New("deepseek: API key is required")
+	if cfg.vertexMode() {
+		if cfg.Location != "global" {
+			return nil, errors.New("deepseek: Vertex MaaS requires location global")
+		}
+		if cfg.TokenSource == nil {
+			return nil, errors.New("deepseek: Vertex MaaS requires an OAuth token source")
+		}
+		cfg.BaseURL = fmt.Sprintf("https://aiplatform.googleapis.com/v1/projects/%s/locations/%s/endpoints/openapi", cfg.Project, cfg.Location)
+	} else if cfg.APIKey == "" {
+		return nil, errors.New("deepseek: API key or Vertex project/location is required")
 	}
 	if cfg.BaseURL == "" {
 		cfg.BaseURL = "https://api.deepseek.com"
@@ -58,10 +67,10 @@ func (c *Client) Complete(ctx context.Context, messages []output.LLMMessage, opt
 	defer cancel()
 	model := c.resolveModel(opts.Model)
 	req := chatRequest{
-		Model:    model,
+		Model:    c.wireModel(model),
 		Messages: toAPIMessages(messages),
 		Stream:   false,
-		Thinking: thinkingDisabled,
+		Thinking: c.thinking(model),
 	}
 	if opts.Temperature != 0 {
 		t := opts.Temperature
@@ -97,10 +106,11 @@ func (c *Client) SendMessage(
 	model := c.resolveModel(opts.Model)
 	streaming := opts.OnContentDelta != nil || opts.OnToolCallStarted != nil
 	req := chatRequest{
-		Model:    model,
+		Model:    c.wireModel(model),
 		Messages: toAPIMessages(msgs),
 		Tools:    toAPITools(tools),
 		Stream:   streaming,
+		Thinking: c.thinking(model),
 	}
 	if streaming {
 		req.StreamOptions = openaicompat.UsageStreamOptions
@@ -152,7 +162,9 @@ func (c *Client) doHTTPCall(ctx context.Context, body []byte) (chatResponse, err
 	if err != nil {
 		return chatResponse{}, fmt.Errorf("deepseek: build request: %w", err)
 	}
-	httpReq.Header.Set("Authorization", "Bearer "+c.cfg.APIKey)
+	if err := c.authorize(httpReq); err != nil {
+		return chatResponse{}, err
+	}
 	httpReq.Header.Set("Content-Type", "application/json")
 
 	httpResp, err := c.http.Do(httpReq)
@@ -206,7 +218,9 @@ func (c *Client) doStreamHTTPCall(ctx context.Context, body []byte, onDelta func
 	if err != nil {
 		return chatResponse{}, fmt.Errorf("deepseek: build request: %w", err)
 	}
-	httpReq.Header.Set("Authorization", "Bearer "+c.cfg.APIKey)
+	if err := c.authorize(httpReq); err != nil {
+		return chatResponse{}, err
+	}
 	httpReq.Header.Set("Content-Type", "application/json")
 	httpReq.Header.Set("Accept", "text/event-stream")
 
@@ -306,4 +320,36 @@ func withCallTimeout(ctx context.Context, d time.Duration) (context.Context, con
 		d = DefaultConfig().Timeout
 	}
 	return context.WithTimeout(ctx, d)
+}
+
+func (c *Client) wireModel(model string) string {
+	if c.cfg.vertexMode() && !strings.HasPrefix(model, "deepseek-ai/") {
+		return "deepseek-ai/" + model
+	}
+	return model
+}
+
+// Vertex exposes an on/off switch: every catalog reasoning level enables it
+// by omitting the override. Native DeepSeek retains the D6 disabled policy.
+func (c *Client) thinking(model string) *thinkingOpt {
+	if c.cfg.vertexMode() && c.cfg.ReasoningDefault != nil && c.cfg.ReasoningDefault(model) != "" {
+		return nil
+	}
+	return thinkingDisabled
+}
+
+func (c *Client) authorize(req *http.Request) error {
+	token := c.cfg.APIKey
+	if c.cfg.vertexMode() {
+		var err error
+		token, err = c.cfg.TokenSource()
+		if err != nil {
+			return fmt.Errorf("deepseek: OAuth token: %w", err)
+		}
+		if token == "" {
+			return errors.New("deepseek: OAuth token is empty")
+		}
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	return nil
 }

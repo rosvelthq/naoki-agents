@@ -38,6 +38,7 @@ type chatToolFunc struct {
 type chatMessage struct {
 	Role             string         `json:"role"`
 	Content          string         `json:"content"`
+	ContentParts     []contentPart  `json:"-"`
 	ReasoningContent string         `json:"reasoning_content"`
 	ToolCalls        []chatToolCall `json:"tool_calls,omitempty"`
 	ToolCallID       string         `json:"tool_call_id,omitempty"`
@@ -69,9 +70,12 @@ type chatChoice struct {
 }
 
 type chatUsage struct {
-	PromptTokens          int `json:"prompt_tokens"`
-	CompletionTokens      int `json:"completion_tokens"`
-	TotalTokens           int `json:"total_tokens"`
+	PromptTokens        int `json:"prompt_tokens"`
+	CompletionTokens    int `json:"completion_tokens"`
+	TotalTokens         int `json:"total_tokens"`
+	PromptTokensDetails *struct {
+		CachedTokens int `json:"cached_tokens"`
+	} `json:"prompt_tokens_details"`
 	PromptCacheHitTokens  int `json:"prompt_cache_hit_tokens"`
 	PromptCacheMissTokens int `json:"prompt_cache_miss_tokens"`
 }
@@ -82,4 +86,24 @@ type apiError struct {
 		Type    string `json:"type"`
 		Code    string `json:"code"`
 	} `json:"error"`
+}
+
+type contentPart struct {
+	Type     string    `json:"type"`
+	Text     string    `json:"text,omitempty"`
+	ImageURL *imageURL `json:"image_url,omitempty"`
+}
+type imageURL struct {
+	URL string `json:"url"`
+}
+
+func (m chatMessage) MarshalJSON() ([]byte, error) {
+	type message chatMessage
+	if len(m.ContentParts) == 0 {
+		return json.Marshal(message(m))
+	}
+	return json.Marshal(struct {
+		message
+		Content []contentPart `json:"content"`
+	}{message: message(m), Content: m.ContentParts})
 }

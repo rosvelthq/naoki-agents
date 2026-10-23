@@ -22,7 +22,10 @@ SELECT model.id, pricing.tier, pricing.cpm_ich_scaled,
     pricing.cpm_icm_scaled, pricing.cpm_out_scaled, 'USD', 1000000,
     pricing.utc_active_start, pricing.utc_active_end,
     pricing.prompt_tokens_from, pricing.prompt_tokens_to,
-    pricing.effective_from, NULL
+    pricing.effective_from,
+    CASE WHEN pricing.model = 'gemini-3.8-flash'
+        AND pricing.effective_from < TIMESTAMPTZ '2027-01-01 00:00:00+00'
+        THEN TIMESTAMPTZ '2027-01-01 00:00:00+00' END
 FROM (VALUES
     -- anthropic
     ('anthropic', 'claude-fable-5', '20260609', 'OFF_PEAK',
@@ -51,7 +54,13 @@ FROM (VALUES
         /* prompt_tokens */ 0, NULL::INTEGER,
         to_timestamp('202601010000', 'YYYYMMDDHH24MI')),
 
-    -- deepseek
+    -- Vertex MaaS global: no recurring peak/off-peak windows.
+    ('deepseek', 'deepseek-v4.1-flash-maas', '4.1', 'OFF_PEAK',
+        30000::BIGINT, 300000::BIGINT, 1200000::BIGINT,
+        NULL::TIME, NULL::TIME, 0, NULL::INTEGER,
+        TIMESTAMPTZ '2026-10-23 00:00:00+00'),
+
+    -- deepseek native
     -- Official 2026-09-15: https://api-docs.deepseek.com/quick_start/pricing
     -- deepseek-v4-flash id still used in Naoki; API serves V4.1-Flash at Flash rates.
     ('deepseek', 'deepseek-v4-flash', '0731', 'OFF_PEAK',
@@ -94,6 +103,11 @@ FROM (VALUES
         /* utc_active */ NULL::TIME, NULL::TIME,
         /* prompt_tokens */ 0, NULL::INTEGER,
         to_timestamp('202609020000', 'YYYYMMDDHH24MI')),
+    -- Global standard pricing starts at the exclusive end of the intro period.
+    ('gemini', 'gemini-3.8-flash', '3.8', 'OFF_PEAK',
+        150000::BIGINT, 1500000::BIGINT, 7500000::BIGINT,
+        NULL::TIME, NULL::TIME, 0, NULL::INTEGER,
+        TIMESTAMPTZ '2027-01-01 00:00:00+00'),
     ('gemini', 'gemini-3.6-flash', '3.6', 'OFF_PEAK',
         150000::BIGINT, 1500000::BIGINT, 7500000::BIGINT,
         /* utc_active */ NULL::TIME, NULL::TIME,
@@ -185,4 +199,14 @@ FROM (VALUES
 JOIN apv_llm_models model
     ON model.provider = pricing.provider
     AND model.model = pricing.model
-    AND model.release = pricing.release;
+    AND model.release = pricing.release
+WHERE NOT EXISTS (
+    SELECT 1 FROM apv_llm_model_pricings existing
+    WHERE existing.model_id = model.id
+        AND existing.tier = pricing.tier
+        AND existing.effective_from = pricing.effective_from
+        AND existing.utc_active_start IS NOT DISTINCT FROM pricing.utc_active_start
+        AND existing.utc_active_end IS NOT DISTINCT FROM pricing.utc_active_end
+        AND existing.prompt_tokens_from = pricing.prompt_tokens_from
+        AND existing.prompt_tokens_to IS NOT DISTINCT FROM pricing.prompt_tokens_to
+);

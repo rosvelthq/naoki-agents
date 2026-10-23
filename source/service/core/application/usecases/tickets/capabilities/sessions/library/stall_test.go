@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 	"naokiagents/service/core/application/services/agentloop/engines/hatsu"
 	"naokiagents/service/core/application/services/sessionagent"
 	"naokiagents/service/core/application/usecases/testutil"
+	"naokiagents/service/core/domain/appvars"
 	"naokiagents/service/core/domain/llmusage"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/web"
@@ -82,6 +84,7 @@ func TestSessionFailureAfterToolResultIsPersisted(t *testing.T) {
 	}{
 		{name: "blocked model"},
 		{name: "provider error", err: output.ErrLLMTransient},
+		{name: "pricing refusal", err: appvars.ErrModelNotPriced},
 		{name: "wall clock", wallClock: 150 * time.Millisecond},
 		{name: "disconnected stream", disconnect: true},
 	} {
@@ -164,6 +167,9 @@ func TestSessionFailureAfterToolResultIsPersisted(t *testing.T) {
 			if len(views) != 2 || views[0].Kind != conversations.EventNotice || views[0].Text == "" ||
 				views[1].Kind != conversations.EventTurnEnded || views[1].Status != conversations.TurnFailed || views[1].StopReason != stopReason {
 				t.Fatalf("persisted events = %+v", views)
+			}
+			if errors.Is(tc.err, appvars.ErrModelNotPriced) && !strings.Contains(views[0].Text, "request was not sent") {
+				t.Fatalf("pricing notice = %q", views[0].Text)
 			}
 			if usage.finalized == nil || usage.finalized.Patch.StopReason != stopReason || usage.finalized.Patch.IterationCount != 2 {
 				t.Fatalf("usage turn was not completed: %+v", usage.finalized)

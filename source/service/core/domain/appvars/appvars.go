@@ -14,6 +14,8 @@ import (
 )
 
 var (
+	// ErrModelNotPriced refuses platform calls without a usable billing quote.
+	ErrModelNotPriced   = errors.New("llm: model has no active pricing")
 	ErrCatalogMiss      = errors.New("appvars: catalog revision not found")
 	ErrCatalogInactive  = errors.New("appvars: catalog identity has no active revision")
 	ErrCatalogAmbiguous = errors.New("appvars: catalog revision is ambiguous")

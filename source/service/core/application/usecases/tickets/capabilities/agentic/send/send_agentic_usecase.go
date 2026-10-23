@@ -15,7 +15,7 @@ import (
 // LLMClient is the agentic send LLM contract (routing + preflight).
 type LLMClient interface {
 	output.LLMClient
-	PreflightModel(model string) error
+	PreflightModel(ctx context.Context, model string) error
 }
 
 type Options struct {

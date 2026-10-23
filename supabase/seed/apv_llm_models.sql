@@ -8,7 +8,7 @@
  *   openai     https://developers.openai.com/api/docs/pricing
  *
  * max_token_capacity is the vendor context window.
- * soft_capacity_limit_percentage is Naoki policy (85%), not a vendor field.
+ * soft_capacity_limit_percentage is Naoki policy (usually 85%), not a vendor field.
  * supports_vision is per-row (authoritative); hosted DeepSeek V4 is text-only.
  *
  * capabilities JSONB (default {}):
@@ -52,6 +52,12 @@ INSERT INTO apv_llm_models (
         1000000, 85, false,
         '{"sampling":{"temperature":{"min":0,"max":2,"default":1,"decimals":1}}}'::jsonb,
         to_timestamp('202608130000', 'YYYYMMDDHH24MI'), NULL),
+
+    -- Vertex MaaS: LOW/MEDIUM/HIGH all enable reasoning (omit thinking override).
+    ('deepseek', 'V4_1_FLASH_MAAS', 'deepseek-v4.1-flash-maas', '4.1',
+        1000000, 75, true,
+        '{"reasoning":{"levels":["LOW","MEDIUM","HIGH"],"default":"MEDIUM"}}'::jsonb,
+        TIMESTAMPTZ '2026-10-23 00:00:00+00', NULL),
 
     -- gemini 3.x: reasoning dial; sampling omitted (temp/top_* ignored by Google)
     ('gemini', '3_8_FLASH', 'gemini-3.8-flash', '3.8',
@@ -104,4 +110,5 @@ INSERT INTO apv_llm_models (
     ('openai', 'GPT_4O', 'gpt-4o', '4o',
         128000, 85, true,
         '{"sampling":{"temperature":{"min":0,"max":2,"default":1,"decimals":1}}}'::jsonb,
-        to_timestamp('202408060000', 'YYYYMMDDHH24MI'), NULL);
+        to_timestamp('202408060000', 'YYYYMMDDHH24MI'), NULL)
+ON CONFLICT DO NOTHING;

@@ -20,6 +20,7 @@ import (
 	"naokiagents/service/core/application/services/chat/contextanalysis"
 	sendlib "naokiagents/service/core/application/usecases/chat/capabilities/messages/send/library"
 	convlib "naokiagents/service/core/application/usecases/chat/resources/conversations/library"
+	"naokiagents/service/core/domain/appvars"
 	"naokiagents/service/core/domain/chat"
 	"naokiagents/service/core/domain/llmusage"
 	domainlog "naokiagents/service/core/domain/log"
@@ -37,7 +38,9 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if err != nil {
 		return Response{}, err
 	}
-	if err := u.llm.PreflightModel(model); err != nil {
+	// Pricing refusals are surfaced inside the turn by the runner's failure notice.
+	// The strict client checks again before sending anything to the provider.
+	if err := u.llm.PreflightModel(ctx, model); err != nil && !errors.Is(err, appvars.ErrModelNotPriced) {
 		return Response{}, mapLLMRoutingErr(err)
 	}
 	if strings.TrimSpace(cmd.Content) == "" && len(cmd.AttachmentIDs) == 0 {

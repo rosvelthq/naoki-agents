@@ -4,6 +4,8 @@ package e2e_test
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -320,5 +322,73 @@ func TestLLMUsage_CorrectionBeforeFinalizeClosesWithEffectiveCost(t *testing.T) 
 	}
 	if closed.CostScaled == 0 || plate.CostScaled != closed.CostScaled || plate.UnpricedMessages != 0 {
 		t.Fatalf("closed=%+v plate=%+v", closed, plate)
+	}
+}
+
+// Run after a local supabase db reset: exercises migration/seed coexistence and
+// quotes through the real repository snapshot, including the UTC price boundary.
+func TestAppvars_VertexAndGeminiCatalog(t *testing.T) {
+	deps := integration.Dependencies(t)
+	ctx := context.Background()
+	tx, err := deps.DB.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	for _, name := range []string{
+		"migrations/20261023000000_vertex_deepseek_and_gemini_flash_pricing.sql",
+		"migrations/20261023000000_vertex_deepseek_and_gemini_flash_pricing.sql",
+		"seed/apv_llm_models.sql", "seed/apv_llm_models_pricings.sql",
+	} {
+		sql, err := os.ReadFile(filepath.Join("../../../../../supabase", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tx.ExecContext(ctx, string(sql)); err != nil {
+			t.Fatalf("reapply %s: %v", name, err)
+		}
+	}
+	for _, tc := range []struct {
+		model  string
+		prices int
+	}{{"deepseek-v4.1-flash-maas", 1}, {"gemini-3.8-flash", 2}} {
+		var models, prices int
+		if err := tx.QueryRowContext(ctx, `SELECT count(DISTINCT m.id), count(p.id)
+   FROM apv_llm_models m JOIN apv_llm_model_pricings p ON p.model_id = m.id
+   WHERE m.model = $1`, tc.model).Scan(&models, &prices); err != nil {
+			t.Fatal(err)
+		}
+		if models != 1 || prices != tc.prices {
+			t.Fatalf("%s: models=%d prices=%d", tc.model, models, prices)
+		}
+	}
+	if err := tx.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		model, at string
+		cost      int64
+		limit     int
+	}{
+		{"deepseek-v4.1-flash-maas", "2026-10-23T12:00:00Z", 1530000, 750000},
+		{"gemini-3.8-flash", "2026-12-31T23:59:59.999999999Z", 4575000, 891289},
+		{"gemini-3.8-flash", "2027-01-01T00:00:00Z", 9150000, 891289},
+	} {
+		at, err := time.Parse(time.RFC3339Nano, tc.at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		quote, err := deps.Infra.LLMPricing.QuoteLLMUsage(appvars.PriceInput{Model: tc.model, At: at, PromptTokens: 1000000, CacheReadTokens: 1000000, CompletionTokens: 1000000})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if quote.CostScaled != tc.cost || quote.CostScaleFactor != 1000000 || quote.ModelPricingID == "" || quote.USDCreditID == "" {
+			t.Fatalf("%s at %s: quote=%+v", tc.model, tc.at, quote)
+		}
+		limit, err := deps.Infra.LLMPricing.ModelLimits(tc.model, at)
+		if err != nil || limit != tc.limit || !deps.Infra.LLMPricing.SupportsVision(tc.model, at) || deps.Infra.LLMPricing.ModelCapabilities(tc.model, at).ReasoningDefault() != "MEDIUM" {
+			t.Fatalf("%s: limit=%d err=%v", tc.model, limit, err)
+		}
 	}
 }

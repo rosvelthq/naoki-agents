@@ -17,7 +17,7 @@ type conversationHistory = interfaces.ConversationHistory
 // before opening SSE without runtime type assertions.
 type LLMClient interface {
 	output.LLMClient
-	PreflightModel(model string) error
+	PreflightModel(ctx context.Context, model string) error
 }
 
 type UseCase struct {

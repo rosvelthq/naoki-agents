@@ -2,12 +2,14 @@ package send
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
 	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/application/library/pendingask"
 	sessionlib "naokiagents/service/core/application/usecases/tickets/capabilities/sessions/library"
+	"naokiagents/service/core/domain/appvars"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/ports/input"
 	"naokiagents/service/core/ports/output"
@@ -23,7 +25,9 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if err != nil {
 		return Response{}, fmt.Errorf("%w: %v", ticket.ErrInvalidSession, err)
 	}
-	if err := u.llm.PreflightModel(model); err != nil {
+	// Pricing refusals are surfaced inside the turn by the runner's failure notice.
+	// The strict client checks again before sending anything to the provider.
+	if err := u.llm.PreflightModel(ctx, model); err != nil && !errors.Is(err, appvars.ErrModelNotPriced) {
 		return Response{}, fmt.Errorf("%w: %v", ticket.ErrInvalidSession, err)
 	}
 	if strings.TrimSpace(cmd.Content) == "" && len(cmd.AttachmentIDs) == 0 {

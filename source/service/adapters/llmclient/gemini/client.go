@@ -65,7 +65,7 @@ func ensureRegionalTokenSource(cfg *Config, profile EndpointProfile) error {
 	if cfg.AccessToken != "" || cfg.TokenSource != nil {
 		return nil
 	}
-	ts, err := defaultADCTokenSource(context.Background())
+	ts, err := NewADCTokenSource(context.Background())
 	if err != nil {
 		return fmt.Errorf("gemini: regional ADC: %w", err)
 	}

@@ -33,6 +33,8 @@ type Registry struct {
 	byok      *byokState
 	// customHTTPClient is test-only injection for a loopback httptest server.
 	customHTTPClient func() *http.Client
+	// googleTokenSource allows offline wiring tests; production uses Gemini ADC.
+	googleTokenSource func(context.Context) (geminillm.TokenSource, error)
 }
 
 var _ output.LLMProviderAvailability = (*Registry)(nil)
@@ -86,10 +88,12 @@ func (r *Registry) ReloadFromEnv() {
 		cfg.APIKey = variable("EXTERNALS:LLMS:DEEPSEEK:API_KEY", "EXTERNALS:DEEPSEEK:API_KEY", "")
 		cfg.BaseURL = variable("EXTERNALS:LLMS:DEEPSEEK:BASE_URL", "EXTERNALS:DEEPSEEK:BASE_URL", cfg.BaseURL)
 		cfg.DefaultModel = defaultModelVar("DEEPSEEK", cfg.DefaultModel)
-		if cfg.APIKey == "" {
+		cfg.Project = variable("EXTERNALS:LLMS:DEEPSEEK:PROJECT", "EXTERNALS:DEEPSEEK:PROJECT", "")
+		cfg.Location = variable("EXTERNALS:LLMS:DEEPSEEK:LOCATION", "EXTERNALS:DEEPSEEK:LOCATION", "")
+		if cfg.APIKey == "" && (cfg.Project == "" || cfg.Location == "") {
 			return nil, false
 		}
-		c, err := deepseekllm.New(cfg)
+		c, err := r.newDeepSeek(cfg)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "deepseek init failed: %v\n", err)
 			return nil, false
@@ -142,7 +146,7 @@ func (r *Registry) buildConnection(id, adapter string) (output.LLMClient, bool) 
 	case "gemini_native", "gemini":
 		return r.buildGeminiNative(id)
 	case "openai_compat", "openai", "deepseek":
-		return buildOpenAICompat(id, adapter)
+		return r.buildOpenAICompat(id, adapter)
 	case "anthropic_messages", "anthropic":
 		return buildAnthropic(id)
 	case "mock":
@@ -193,18 +197,20 @@ func geminiCapsFromCatalog(pricing output.LLMPricingCatalog) geminillm.Capabilit
 	})
 }
 
-func buildOpenAICompat(id, adapter string) (output.LLMClient, bool) {
-	// DeepSeek stays on the deepseek adapter (openai-compatible wire + Thinking:disabled)
+func (r *Registry) buildOpenAICompat(id, adapter string) (output.LLMClient, bool) {
+	// DeepSeek stays on the deepseek adapter (native D6 policy or Vertex MaaS)
 	// even when ADAPTER is declared as openai_compat (D6).
 	if strings.EqualFold(adapter, "deepseek") || CanonicalConnectionID(id) == "DEEPSEEK" {
 		cfg := deepseekllm.DefaultConfig()
 		cfg.APIKey = connectionVar(id, "API_KEY", "")
 		cfg.BaseURL = connectionVar(id, "BASE_URL", cfg.BaseURL)
 		cfg.DefaultModel = connectionDefaultModel(id, cfg.DefaultModel)
-		if cfg.APIKey == "" {
+		cfg.Project = connectionVar(id, "PROJECT", "")
+		cfg.Location = connectionVar(id, "LOCATION", "")
+		if cfg.APIKey == "" && (cfg.Project == "" || cfg.Location == "") {
 			return nil, false
 		}
-		c, err := deepseekllm.New(cfg)
+		c, err := r.newDeepSeek(cfg)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "openai_compat/deepseek %q init failed: %v\n", id, err)
 			return nil, false
@@ -399,7 +405,7 @@ func (r *Registry) IsDeclared(provider string) bool {
 // before opening a stream without runtime type assertions.
 type LLMClient interface {
 	output.LLMClient
-	PreflightModel(model string) error
+	PreflightModel(ctx context.Context, model string) error
 }
 
 func (r *Registry) StrictRoutingClient() LLMClient {
@@ -410,12 +416,33 @@ type strictRoutingClient struct {
 	registry *Registry
 }
 
-func (c strictRoutingClient) PreflightModel(model string) error {
-	_, err := c.clientForModel(model)
-	if errors.Is(err, output.ErrLLMProviderNotConfigured) && c.registry.canBYOKModel(model) {
+func (c strictRoutingClient) PreflightModel(ctx context.Context, model string) error {
+	if org, err := c.UsesOrgCredential(ctx, model); err != nil {
+		return err
+	} else if org {
 		return nil
 	}
-	return err
+	if _, err := c.clientForModel(model); err != nil {
+		return err
+	}
+	return c.requirePricing(model)
+}
+
+func (c strictRoutingClient) requirePricing(model string) error {
+	if c.registry.pricing == nil {
+		return fmt.Errorf("%w: %s (catalog unavailable)", appvars.ErrModelNotPriced, model)
+	}
+	// Connection ids are routing aliases, not catalog identities. Preserve vendor
+	// and release when supplied; otherwise price the API model id.
+	catalogModel := model
+	route, _ := RouteProviderForModel(model)
+	if _, known := knownProviders[route]; !known {
+		catalogModel = APIModelID(model)
+	}
+	if _, err := c.registry.pricing.QuoteLLMUsage(appvars.PriceInput{Model: catalogModel, At: time.Now().UTC()}); err != nil {
+		return fmt.Errorf("%w: %s: %w", appvars.ErrModelNotPriced, model, err)
+	}
+	return nil
 }
 
 func (c strictRoutingClient) Complete(ctx context.Context, messages []output.LLMMessage, opts output.LLMCompleteOptions) (output.LLMCompleteResult, error) {
@@ -487,5 +514,41 @@ func (c strictRoutingClient) clientForContext(ctx context.Context, model string)
 		return client, credential, nil
 	}
 	client, err = c.clientForModel(model)
+	if err == nil {
+		err = c.requirePricing(model)
+	}
 	return client, nil, err
+}
+
+func (r *Registry) newDeepSeek(cfg deepseekllm.Config) (*deepseekllm.Client, error) {
+	cfg.ReasoningDefault = func(model string) string {
+		if r.pricing == nil {
+			return ""
+		}
+		return r.pricing.ModelCapabilities(model, time.Now().UTC()).ReasoningDefault()
+	}
+	if cfg.APIKey == "" && cfg.Project != "" && cfg.Location != "" {
+		if cfg.Location != "global" {
+			return nil, fmt.Errorf("deepseek: Vertex MaaS requires location global")
+		}
+		factory := r.googleTokenSource
+		if factory == nil {
+			factory = geminillm.NewADCTokenSource
+		}
+		source, err := factory(context.Background())
+		if err != nil {
+			return nil, fmt.Errorf("deepseek: ADC: %w", err)
+		}
+		cfg.TokenSource = func() (string, error) {
+			token, err := source.Token()
+			if err != nil {
+				return "", err
+			}
+			if token == nil {
+				return "", fmt.Errorf("deepseek: nil OAuth token")
+			}
+			return token.AccessToken, nil
+		}
+	}
+	return deepseekllm.New(cfg)
 }

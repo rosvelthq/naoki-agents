@@ -28,6 +28,7 @@ func toAPIMessages(msgs []output.LLMMessage) []chatMessage {
 		out = append(out, chatMessage{
 			Role:             toAPIRole(m.Role),
 			Content:          m.Content,
+			ContentParts:     toContentParts(m.ContentParts),
 			ReasoningContent: m.ReasoningContent,
 			ToolCalls:        toAPIToolCalls(m.ToolCalls),
 		})
@@ -157,6 +158,13 @@ func fromAPIFinishReason(s string, hasToolCalls bool) output.FinishReason {
 func tokenUsage(model string, u chatUsage) output.LLMTokenUsage {
 	hit := u.PromptCacheHitTokens
 	miss := u.PromptCacheMissTokens
+	if u.PromptTokensDetails != nil {
+		hit = u.PromptTokensDetails.CachedTokens
+		miss = u.PromptTokens - hit
+		if miss < 0 {
+			miss = 0
+		}
+	}
 	if miss == 0 && hit == 0 {
 		miss = u.PromptTokens
 	} else if miss == 0 {
@@ -178,4 +186,22 @@ func tokenUsage(model string, u chatUsage) output.LLMTokenUsage {
 
 func errf(sentinel error, format string, args ...any) error {
 	return fmt.Errorf(format+": %w", append(args, sentinel)...)
+}
+
+func toContentParts(parts []output.LLMContentPart) []contentPart {
+	var out []contentPart
+	for _, p := range parts {
+		if p.Type == "image" {
+			url := p.ImageURL
+			if url == "" && p.ImageB64 != "" {
+				url = "data:" + p.MediaType + ";base64," + p.ImageB64
+			}
+			if url != "" {
+				out = append(out, contentPart{Type: "image_url", ImageURL: &imageURL{URL: url}})
+			}
+		} else if p.Text != "" {
+			out = append(out, contentPart{Type: "text", Text: p.Text})
+		}
+	}
+	return out
 }

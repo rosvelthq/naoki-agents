@@ -185,5 +185,5 @@ func (handlerFakeLLM) Complete(context.Context, []output.LLMMessage, output.LLMC
 func (handlerFakeLLM) SendMessage(context.Context, []output.LLMMessage, []output.ToolSchema, output.LLMSendOptions) (output.LLMSendResponse, error) {
 	return output.LLMSendResponse{FinishReason: output.FinishStop}, nil
 }
-func (handlerFakeLLM) ModelLimits(string) output.ModelLimits { return output.ModelLimits{} }
-func (handlerFakeLLM) PreflightModel(string) error           { return nil }
+func (handlerFakeLLM) ModelLimits(string) output.ModelLimits        { return output.ModelLimits{} }
+func (handlerFakeLLM) PreflightModel(context.Context, string) error { return nil }

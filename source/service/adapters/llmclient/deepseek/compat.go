@@ -14,6 +14,11 @@ func fromCompatResponse(resp openaicompat.ChatResponse) chatResponse {
 			PromptCacheMissTokens: resp.Usage.PromptCacheMissTokens,
 		},
 	}
+	if cached := resp.Usage.PromptTokensDetails.CachedTokens; cached != 0 {
+		out.Usage.PromptTokensDetails = &struct {
+			CachedTokens int `json:"cached_tokens"`
+		}{CachedTokens: cached}
+	}
 	for _, c := range resp.Choices {
 		msg := chatMessage{
 			Role:             c.Message.Role,

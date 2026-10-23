@@ -1,6 +1,7 @@
 package llmregistry
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"time"
@@ -23,8 +24,8 @@ type fixedLimitsCatalog struct {
 	err           error
 }
 
-func (fixedLimitsCatalog) QuoteLLMUsage(appvars.PriceInput) (appvars.PriceQuote, error) {
-	return appvars.PriceQuote{}, appvars.ErrCatalogMiss
+func (c fixedLimitsCatalog) QuoteLLMUsage(appvars.PriceInput) (appvars.PriceQuote, error) {
+	return appvars.PriceQuote{}, c.err
 }
 
 func (c fixedLimitsCatalog) ModelLimits(string, time.Time) (int, error) {
@@ -48,7 +49,7 @@ func TestRegistry_Client_UnknownProviderUsesMock(t *testing.T) {
 
 func TestStrictRoutingClient_PreflightModel_UnknownProvider(t *testing.T) {
 	r := NewFromEnv()
-	err := r.StrictRoutingClient().PreflightModel("unknown/model")
+	err := r.StrictRoutingClient().PreflightModel(context.Background(), "unknown/model")
 	if !errors.Is(err, output.ErrLLMUnknownProvider) {
 		t.Fatalf("err = %v, want ErrLLMUnknownProvider", err)
 	}
@@ -63,12 +64,12 @@ func TestStrictRoutingClient_ConnectionRefResolvesRegionalClient(t *testing.T) {
 	t.Setenv("EXTERNALS__LLMS__VERTEX_US_EAST1__ACCESS_TOKEN", "tok-test")
 	t.Setenv("EXTERNALS__LLMS__VERTEX_US_EAST1__BASE_URL", "https://example.invalid")
 
-	r := NewFromEnv()
+	r := NewFromEnv(fixedLimitsCatalog{})
 	client, ok := r.ClientIfConfigured("vertex-us-east1")
 	if !ok || client == nil {
 		t.Fatal("expected regional connection client from LLMS_ENUM")
 	}
-	if err := r.StrictRoutingClient().PreflightModel("vertex-us-east1/gemini-3.8-flash"); err != nil {
+	if err := r.StrictRoutingClient().PreflightModel(context.Background(), "vertex-us-east1/gemini-3.8-flash"); err != nil {
 		t.Fatalf("connection ref should resolve: %v", err)
 	}
 	if got := APIModelID("vertex-us-east1/gemini-3.8-flash"); got != "gemini-3.8-flash" {
@@ -77,18 +78,18 @@ func TestStrictRoutingClient_ConnectionRefResolvesRegionalClient(t *testing.T) {
 }
 
 func TestStrictRoutingClient_PreflightModel_UnprefixedJobModel(t *testing.T) {
-	r := NewFromEnv()
+	r := NewFromEnv(fixedLimitsCatalog{})
 	r.mu.Lock()
 	r.byName = map[string]output.LLMClient{"openai": r.mock}
 	r.mu.Unlock()
-	if err := r.StrictRoutingClient().PreflightModel("gpt-4o"); err != nil {
+	if err := r.StrictRoutingClient().PreflightModel(context.Background(), "gpt-4o"); err != nil {
 		t.Fatalf("unprefixed job model should route: %v", err)
 	}
 }
 
 func TestStrictRoutingClient_PreflightModel_ProviderNotConfigured(t *testing.T) {
 	r := NewFromEnv()
-	err := r.StrictRoutingClient().PreflightModel("openai/gpt-4o")
+	err := r.StrictRoutingClient().PreflightModel(context.Background(), "openai/gpt-4o")
 	if !errors.Is(err, output.ErrLLMProviderNotConfigured) {
 		t.Fatalf("err = %v, want ErrLLMProviderNotConfigured", err)
 	}

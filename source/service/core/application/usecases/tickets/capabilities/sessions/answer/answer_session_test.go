@@ -20,8 +20,8 @@ func (stubLLM) Complete(context.Context, []output.LLMMessage, output.LLMComplete
 func (stubLLM) SendMessage(context.Context, []output.LLMMessage, []output.ToolSchema, output.LLMSendOptions) (output.LLMSendResponse, error) {
 	return output.LLMSendResponse{}, nil
 }
-func (stubLLM) ModelLimits(string) output.ModelLimits { return output.ModelLimits{} }
-func (stubLLM) PreflightModel(string) error           { return nil }
+func (stubLLM) ModelLimits(string) output.ModelLimits        { return output.ModelLimits{} }
+func (stubLLM) PreflightModel(context.Context, string) error { return nil }
 
 type stubSessionAgent struct{}
 

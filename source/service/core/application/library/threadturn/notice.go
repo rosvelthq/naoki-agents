@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"naokiagents/service/core/application/interfaces"
+	"naokiagents/service/core/domain/appvars"
 	"naokiagents/service/core/domain/llmcredential"
 	"naokiagents/service/core/domain/llmspendlimit"
 	"naokiagents/services/conversations"
@@ -26,6 +27,9 @@ const ProviderNotConfiguredNotice = "The model for this conversation has no key 
 // can fix; empty when the failure is ours to fix. Turns that used to end as a
 // bare "failed" left an organization guessing why its own key stopped working.
 func FailureNotice(err error) string {
+	if errors.Is(err, appvars.ErrModelNotPriced) {
+		return "This model has no active pricing in the catalog, so the request was not sent. Choose another model or ask an admin to update the catalog."
+	}
 	var monthly *llmspendlimit.ErrMonthlyLimitReached
 	if errors.As(err, &monthly) {
 		return fmt.Sprintf("This organization reached its monthly AI limit (%s). An admin can raise it in Settings → Models.", monthly.Dimension)

@@ -90,7 +90,7 @@ func TestStrictRoutingClient_UsesOrgCredentialWhenPresent(t *testing.T) {
 func TestStrictRoutingClient_UsesPlatformWithoutOrgCredential(t *testing.T) {
 	repo := &byokTestRepo{}
 	orgClient, platformClient := &byokTestClient{}, &byokTestClient{}
-	r := &Registry{byName: map[string]output.LLMClient{"openai": platformClient}, declared: map[string]struct{}{"openai": {}}, providers: map[string]string{}, byok: &byokState{repo: repo, keys: byokTestKeys{}, cache: map[string]cachedOrgClient{}}}
+	r := &Registry{pricing: fixedLimitsCatalog{}, byName: map[string]output.LLMClient{"openai": platformClient}, declared: map[string]struct{}{"openai": {}}, providers: map[string]string{}, byok: &byokState{repo: repo, keys: byokTestKeys{}, cache: map[string]cachedOrgClient{}}}
 	ctx := input.WithContextOrganizationID(context.Background(), "org-1")
 	if _, err := r.StrictRoutingClient().Complete(ctx, nil, output.LLMCompleteOptions{Model: "openai/gpt-4o"}); err != nil {
 		t.Fatal(err)

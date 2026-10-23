@@ -47,7 +47,8 @@ func (s ecsHydratingTokenSource) Token() (*oauth2.Token, error) {
 	return s.inner.Token()
 }
 
-func defaultADCTokenSource(ctx context.Context) (TokenSource, error) {
+// NewADCTokenSource shares ADC / WIF / ECS authentication with Vertex MaaS adapters.
+func NewADCTokenSource(ctx context.Context) (TokenSource, error) {
 	// OAuth token sources retain their construction context, not the model
 	// request context. Bound refresh HTTP calls even when constructed at startup.
 	ctx = withADCHTTPTimeout(ctx)

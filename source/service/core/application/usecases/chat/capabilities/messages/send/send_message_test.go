@@ -20,6 +20,7 @@ import (
 	sendmessage "naokiagents/service/core/application/usecases/chat/capabilities/messages/send"
 	sendlib "naokiagents/service/core/application/usecases/chat/capabilities/messages/send/library"
 	"naokiagents/service/core/application/usecases/testutil"
+	"naokiagents/service/core/domain/appvars"
 	"naokiagents/service/core/domain/billing"
 	"naokiagents/service/core/domain/chat"
 	"naokiagents/service/core/domain/memory"
@@ -157,15 +158,15 @@ func (fakeLLM) Complete(_ context.Context, _ []output.LLMMessage, _ output.LLMCo
 func (fakeLLM) SendMessage(_ context.Context, _ []output.LLMMessage, _ []output.ToolSchema, _ output.LLMSendOptions) (output.LLMSendResponse, error) {
 	return output.LLMSendResponse{FinishReason: output.FinishStop}, nil
 }
-func (fakeLLM) ModelLimits(_ string) output.ModelLimits { return output.ModelLimits{} }
-func (fakeLLM) PreflightModel(_ string) error           { return nil }
+func (fakeLLM) ModelLimits(_ string) output.ModelLimits          { return output.ModelLimits{} }
+func (fakeLLM) PreflightModel(_ context.Context, _ string) error { return nil }
 
 type fakeLLMPreflight struct {
 	fakeLLM
 	err error
 }
 
-func (f *fakeLLMPreflight) PreflightModel(_ string) error { return f.err }
+func (f *fakeLLMPreflight) PreflightModel(_ context.Context, _ string) error { return f.err }
 
 // ── helpers ───────────────────────────────────────────────────────────────────
 
@@ -965,4 +966,28 @@ func TestSend_NonOwner_ReturnsNotFound_BeforeTakingTheLease(t *testing.T) {
 	if repo.acquireCalls != 0 {
 		t.Fatalf("AcquireSendLease called %d times for a non-owner", repo.acquireCalls)
 	}
+}
+
+func TestSend_UnpricedModelRecordsVisibleNotice(t *testing.T) {
+	repo := &fakeChatRepo{conv: goodConv(), leaseResult: chat.LeaseAcquired}
+	history := &recordingConversationHistory{}
+	loop := &fakeLoop{result: agentloopsvc.RunResult{StopReason: agentloopsvc.StopProviderError, ProviderErr: fmt.Errorf("route: %w", appvars.ErrModelNotPriced)}}
+	llm := &fakeLLMPreflight{err: appvars.ErrModelNotPriced}
+	uc := sendmessage.NewUseCase(repo, history, loop, llm, stubAssistantReads{}, nil, nil, nil, nil, turngate.NewService(), sendmessage.Options{
+		DefaultModel: "deepseek/deepseek-v4.1-flash-maas", LeaseTimeout: 10 * time.Minute, MaxMessages: 50,
+	})
+	resp, err := uc.Execute(context.Background(), baseCmd())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = drainEvents(resp)
+	for _, append := range history.appends {
+		for _, message := range append.Messages {
+			var event conversations.EventView
+			if message.Type == conversations.TypeEvent && message.Payload.DecodeView(&event) == nil && strings.Contains(event.Text, "request was not sent") {
+				return
+			}
+		}
+	}
+	t.Fatalf("pricing notice was not appended: %+v", history.appends)
 }

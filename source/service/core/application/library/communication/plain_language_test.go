@@ -12,3 +12,11 @@ func TestPlainLanguage_DefaultsToNonTechnicalWithDetailsLast(t *testing.T) {
 		}
 	}
 }
+
+func TestReplyLanguage_FollowsThePersonNotThePrompt(t *testing.T) {
+	for _, want := range []string{"language the person writes in", "latest message", "even though these instructions are in English", "page copy"} {
+		if !strings.Contains(ReplyLanguage, want) {
+			t.Fatalf("ReplyLanguage missing %q", want)
+		}
+	}
+}

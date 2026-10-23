@@ -233,5 +233,8 @@ func BuildSystemPrompt(repoLines []string, environmentBlock string) string {
 		b.WriteString(block)
 		b.WriteByte('\n')
 	}
+	b.WriteString("\n")
+	b.WriteString(communication.ReplyLanguage)
+	b.WriteByte('\n')
 	return b.String()
 }

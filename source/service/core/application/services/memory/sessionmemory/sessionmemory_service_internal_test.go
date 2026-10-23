@@ -11,7 +11,7 @@ import (
 )
 
 func TestSaveRejectsTextStillSensitiveAfterScrubbing(t *testing.T) {
-	svc := NewService(memorytest.NewOrgNotes())
+	svc := NewService(memorytest.NewOrgNotes(), &memorytest.PlatformNotes{})
 	svc.scrubFloor = func(string) bool { return true }
 	_, err := svc.Save(context.Background(), interfaces.SessionMemorySaveRequest{
 		Scope:    interfaces.SessionMemoryScope{OrganizationID: memorytest.ID(1), ProjectID: memorytest.ID(2)},

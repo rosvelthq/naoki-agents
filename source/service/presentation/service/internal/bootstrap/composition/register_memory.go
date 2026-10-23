@@ -57,7 +57,10 @@ func registerMemory(app *App, deps RegisterDeps) {
 		return usermemory.NewService(di.MustGet[output.UserMemoryRepository](r)), nil
 	})
 	AddSingleton(app, func(r di.Resolver) (interfaces.SessionMemoryService, error) {
-		return sessionmemory.NewService(di.MustGet[output.OrgNoteManagementRepository](r)), nil
+		return sessionmemory.NewService(
+			di.MustGet[output.OrgNoteManagementRepository](r),
+			di.MustGet[output.PlatformNoteReader](r),
+		), nil
 	})
 	AddSingleton(app, func(r di.Resolver) (interfaces.OrgMemoryService, error) {
 		return orgmemory.NewService(

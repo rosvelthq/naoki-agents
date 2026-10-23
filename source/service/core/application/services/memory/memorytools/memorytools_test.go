@@ -108,7 +108,7 @@ func TestRememberReportsWhatWasNotSaved(t *testing.T) {
 }
 
 func sessionTools(repo *memorytest.OrgNotes) (*memorytools.Search, *memorytools.Read, *memorytools.ProposeDirective) {
-	svc := sessionmemory.NewService(repo)
+	svc := sessionmemory.NewService(repo, &memorytest.PlatformNotes{})
 	session := memorytools.Session{
 		Scope:     interfaces.SessionMemoryScope{OrganizationID: org, ProjectID: project},
 		AccountID: account,
@@ -182,7 +182,7 @@ func TestProposeDirectiveTool(t *testing.T) {
 func TestSaveToolLimitsWritesWithoutReturningAnError(t *testing.T) {
 	ctx := context.Background()
 	repo := memorytest.NewOrgNotes()
-	tool := memorytools.NewSave(sessionmemory.NewService(repo), memorytools.Session{
+	tool := memorytools.NewSave(sessionmemory.NewService(repo, &memorytest.PlatformNotes{}), memorytools.Session{
 		Scope:     interfaces.SessionMemoryScope{OrganizationID: org, ProjectID: project},
 		AccountID: account, ThreadID: thread, TurnID: memorytest.ID(41),
 	})

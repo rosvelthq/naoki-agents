@@ -37,7 +37,7 @@ func (r *Repository) ListIndex(ctx context.Context, audience string, tags []stri
 		 WHERE status = 'ACTIVE'
 		   AND ($1::text = '' OR $1::text = ANY(audience))
 		   AND (cardinality($2::text[]) = 0 OR tags && $2::text[])
-		 ORDER BY kind, title`,
+		 ORDER BY source_key`,
 		audience, textArray(tags))
 	if err != nil {
 		return nil, fmt.Errorf("list platform notes: %w", err)

@@ -53,6 +53,25 @@ func TestHelpSeedsArePublicAssistantFAQs(t *testing.T) {
 	}
 }
 
+func TestVisualSitesImageryIsAPublicSessionGuide(t *testing.T) {
+	notes, err := Platform()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range notes {
+		if n.SourceKey != "platform/visual-sites-imagery.md" {
+			continue
+		}
+		if n.Kind != memory.PlatformFAQ || n.Visibility != memory.VisibilityPublic ||
+			!slices.Equal(n.Audience, []string{"session"}) || n.PublicSummary == "" ||
+			!slices.Equal(n.Tags, []string{"design", "images", "landing", "frontend"}) {
+			t.Fatalf("unexpected imagery guide: %+v", n)
+		}
+		return
+	}
+	t.Fatal("visual sites imagery guide not embedded")
+}
+
 const good = `---
 key: recipe/x
 scope: PLATFORM

@@ -101,7 +101,7 @@ func NewSave(svc interfaces.SessionMemoryService, session Session) *Save {
 func (*Search) Schema() output.ToolSchema {
 	return definition.MustOutput(definition.ToolDefinition{
 		Name: SearchName,
-		Description: "Search this organization's notes that apply to this project and its repositories. " +
+		Description: "Search this organization's notes that apply to this project and its repositories, and platform notes for sessions. " +
 			"Returns up to 8 lines '[id] (KIND) Title'; open one with memory_read.",
 		Parameters: definition.ToolSchema{
 			Type: definition.SchemaObject,

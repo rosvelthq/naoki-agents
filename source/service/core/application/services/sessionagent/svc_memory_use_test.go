@@ -89,7 +89,7 @@ func TestRunTurnRecordsReadMemoryOnce(t *testing.T) {
 	notes := &counterNotes{OrgNotes: memorytest.NewOrgNotes()}
 	id := notes.Put(memory.OrgNote{OrganizationID: orgID, ProjectID: projectID, RepositoryID: repoID,
 		Kind: memory.NoteLesson, Status: memory.NoteActive, Origin: memory.OriginAgent, Title: "Run tests", Body: "go test ./...", ContentHash: "tests"})
-	memorySvc := sessionmemory.NewService(notes)
+	memorySvc := sessionmemory.NewService(notes, &memorytest.PlatformNotes{})
 	svc := memoryUseService(t, memorySvc, projectID, repoID, memoryToolLoop{name: "memory_read", id: id}, nil)
 	uses := memorySvc.NewUseCollector()
 	uses.Use(id) // The same note was also present in the prompt body.
@@ -112,7 +112,7 @@ func TestRunTurnDoesNotRecordMemorySearch(t *testing.T) {
 	notes := &counterNotes{OrgNotes: memorytest.NewOrgNotes()}
 	id := notes.Put(memory.OrgNote{OrganizationID: orgID, ProjectID: projectID, RepositoryID: repoID,
 		Kind: memory.NoteLesson, Status: memory.NoteActive, Origin: memory.OriginAgent, Title: "Searchable", Body: "find this", ContentHash: "search"})
-	memorySvc := sessionmemory.NewService(notes)
+	memorySvc := sessionmemory.NewService(notes, &memorytest.PlatformNotes{})
 	svc := memoryUseService(t, memorySvc, projectID, repoID, memoryToolLoop{name: "memory_search", id: id}, nil)
 
 	if _, err := svc.RunTurn(context.Background(), memoryUseRequest(orgID, projectID, memorySvc.NewUseCollector())); err != nil {
@@ -128,7 +128,7 @@ func TestRunTurnLogsCounterRecordingFailure(t *testing.T) {
 	notes := &counterNotes{OrgNotes: memorytest.NewOrgNotes(), err: errors.New("database unavailable")}
 	id := notes.Put(memory.OrgNote{OrganizationID: orgID, ProjectID: projectID, RepositoryID: repoID,
 		Kind: memory.NoteLesson, Status: memory.NoteActive, Origin: memory.OriginAgent, Title: "Read me", Body: "body", ContentHash: "failure"})
-	memorySvc := sessionmemory.NewService(notes)
+	memorySvc := sessionmemory.NewService(notes, &memorytest.PlatformNotes{})
 	logger := &memoryUseLogger{}
 	svc := memoryUseService(t, memorySvc, projectID, repoID, memoryToolLoop{name: "memory_read", id: id}, logger)
 

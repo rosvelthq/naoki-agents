@@ -74,8 +74,7 @@ func capRefs(refs []memory.NoteRef, max int) []memory.NoteRef {
 }
 
 // Read opens one organization note visible to the assistant. Platform notes
-// deliberately read as missing: session memory_read is organization-only and
-// the assistant keeps the same contract.
+// deliberately read as missing: the assistant's reader is organization-only.
 func (s *AgentMemoryService) Read(ctx context.Context, scope interfaces.AssistantMemoryScope, id string) (*memory.OrgNote, error) {
 	if strings.TrimSpace(scope.OrganizationID) == "" || !memory.IsID(id) {
 		return nil, memory.ErrNoteNotFound

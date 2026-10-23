@@ -58,7 +58,7 @@ func TestSectionShowsMapsAndRepoDocsOfLinkedRepositories(t *testing.T) {
 	otherOrgMap.Kind, otherOrgMap.RepositoryID, otherOrgMap.Body = memory.NoteMap, repoA, "OTHER-ORG-MAP"
 	repo.Put(otherOrgMap)
 
-	got, err := sessionmemory.NewService(repo).Section(context.Background(), scope(), nil)
+	got, err := sessionmemory.NewService(repo, &memorytest.PlatformNotes{}).Section(context.Background(), scope(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +85,7 @@ func TestSectionTracksOnlyFullPromptBodies(t *testing.T) {
 		Origin: memory.OriginAgent, Title: "Map", Body: "cmd/ holds the server", ContentHash: "map",
 	})
 	indexID := repo.Put(active(org, "Index only lesson"))
-	svc := sessionmemory.NewService(repo)
+	svc := sessionmemory.NewService(repo, &memorytest.PlatformNotes{})
 	uses := svc.NewUseCollector()
 
 	if _, err := svc.Section(context.Background(), scope(), uses); err != nil {
@@ -98,7 +98,7 @@ func TestSectionTracksOnlyFullPromptBodies(t *testing.T) {
 }
 
 func TestSectionIsEmptyWithoutNotes(t *testing.T) {
-	got, err := sessionmemory.NewService(memorytest.NewOrgNotes()).Section(context.Background(), scope(), nil)
+	got, err := sessionmemory.NewService(memorytest.NewOrgNotes(), &memorytest.PlatformNotes{}).Section(context.Background(), scope(), nil)
 	if err != nil || got != "" {
 		t.Fatalf("section = %q, %v", got, err)
 	}
@@ -122,7 +122,7 @@ func TestSectionIndexIsScopedAndCapped(t *testing.T) {
 	foreignRepo.RepositoryID = foreign
 	repo.Put(foreignRepo)
 
-	got, err := sessionmemory.NewService(repo).Section(context.Background(), scope(), nil)
+	got, err := sessionmemory.NewService(repo, &memorytest.PlatformNotes{}).Section(context.Background(), scope(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +152,7 @@ func TestSectionStaysUnderTheCap(t *testing.T) {
 	for i := 0; i < 25; i++ {
 		repo.Put(active(org, fmt.Sprintf("Lesson with a long title to fill the index %02d %s", i, strings.Repeat("t", 90))))
 	}
-	got, err := sessionmemory.NewService(repo).Section(context.Background(), scope(), nil)
+	got, err := sessionmemory.NewService(repo, &memorytest.PlatformNotes{}).Section(context.Background(), scope(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -170,7 +170,7 @@ func TestSectionStaysUnderTheCap(t *testing.T) {
 func TestReadIsBoundToTheSessionScope(t *testing.T) {
 	ctx := context.Background()
 	repo := memorytest.NewOrgNotes()
-	svc := sessionmemory.NewService(repo)
+	svc := sessionmemory.NewService(repo, &memorytest.PlatformNotes{})
 
 	visible := active(org, "Org-wide lesson")
 	ok := repo.Put(visible)
@@ -217,7 +217,7 @@ func TestSearchIsBoundToTheSessionScope(t *testing.T) {
 	p.ProjectID = otherProj
 	repo.Put(p)
 
-	hits, err := sessionmemory.NewService(repo).Search(context.Background(), scope(), "pnpm")
+	hits, err := sessionmemory.NewService(repo, &memorytest.PlatformNotes{}).Search(context.Background(), scope(), "pnpm")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -235,7 +235,7 @@ func proposal(name string) interfaces.DirectiveProposalRequest {
 
 func TestProposeDirectiveStoresTheProposalShape(t *testing.T) {
 	repo := memorytest.NewOrgNotes()
-	id, err := sessionmemory.NewService(repo).ProposeDirective(context.Background(), proposal("Branch naming"))
+	id, err := sessionmemory.NewService(repo, &memorytest.PlatformNotes{}).ProposeDirective(context.Background(), proposal("Branch naming"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -260,7 +260,7 @@ func TestProposeDirectiveStoresTheProposalShape(t *testing.T) {
 func TestProposeDirectiveCapsPendingAtThreePerOrg(t *testing.T) {
 	ctx := context.Background()
 	repo := memorytest.NewOrgNotes()
-	svc := sessionmemory.NewService(repo)
+	svc := sessionmemory.NewService(repo, &memorytest.PlatformNotes{})
 	for i := 0; i < memory.ProposalsPendingMax; i++ {
 		if _, err := svc.ProposeDirective(ctx, proposal(fmt.Sprintf("Rule %d", i))); err != nil {
 			t.Fatal(err)
@@ -279,7 +279,7 @@ func TestProposeDirectiveCapsPendingAtThreePerOrg(t *testing.T) {
 
 func TestProposeDirectiveRefusesBadInput(t *testing.T) {
 	ctx := context.Background()
-	svc := sessionmemory.NewService(memorytest.NewOrgNotes())
+	svc := sessionmemory.NewService(memorytest.NewOrgNotes(), &memorytest.PlatformNotes{})
 	cases := map[string]func(*interfaces.DirectiveProposalRequest){
 		"unknown kind":   func(r *interfaces.DirectiveProposalRequest) { r.Kind = "COMMAND" },
 		"no why":         func(r *interfaces.DirectiveProposalRequest) { r.Why = " " },
@@ -306,7 +306,7 @@ func TestProposeDirectiveMasksSecrets(t *testing.T) {
 	repo := memorytest.NewOrgNotes()
 	req := proposal("Use the deploy key")
 	req.Content = "Deploy with token=ghp_abcdefghijklmnopqrstuvwxyz0123 from CI."
-	id, err := sessionmemory.NewService(repo).ProposeDirective(context.Background(), req)
+	id, err := sessionmemory.NewService(repo, &memorytest.PlatformNotes{}).ProposeDirective(context.Background(), req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -326,7 +326,7 @@ func saveRequest(kind, title, body, scopeKind string) interfaces.SessionMemorySa
 func TestSaveStoresSessionEvidenceAndReachesTheNextSession(t *testing.T) {
 	ctx := context.Background()
 	repo := memorytest.NewOrgNotes()
-	svc := sessionmemory.NewService(repo)
+	svc := sessionmemory.NewService(repo, &memorytest.PlatformNotes{})
 	res, err := svc.Save(ctx, saveRequest("LESSON", "Run checks", "Run go test ./... after changing handlers.", "project"))
 	if err != nil || res.Updated || res.NoteID == "" {
 		t.Fatalf("save = %+v, %v", res, err)
@@ -340,7 +340,7 @@ func TestSaveStoresSessionEvidenceAndReachesTheNextSession(t *testing.T) {
 		note.Sources[1] != (memory.NoteSource{Kind: memory.SourceMessage, RefID: memorytest.ID(41)}) {
 		t.Fatalf("sources = %+v", note.Sources)
 	}
-	next := sessionmemory.NewService(repo)
+	next := sessionmemory.NewService(repo, &memorytest.PlatformNotes{})
 	section, err := next.Section(ctx, scope(), nil)
 	if err != nil || !strings.Contains(section, "Run checks") {
 		t.Fatalf("next section = %q, %v", section, err)
@@ -353,7 +353,7 @@ func TestSaveStoresSessionEvidenceAndReachesTheNextSession(t *testing.T) {
 
 func TestSaveScrubsAndRejectsSensitiveText(t *testing.T) {
 	repo := memorytest.NewOrgNotes()
-	svc := sessionmemory.NewService(repo)
+	svc := sessionmemory.NewService(repo, &memorytest.PlatformNotes{})
 	res, err := svc.Save(context.Background(), saveRequest("LESSON", "Deploy note", "Use token=ghp_abcdefghijklmnopqrstuvwxyz0123 in CI.", "project"))
 	if err != nil {
 		t.Fatal(err)
@@ -365,7 +365,7 @@ func TestSaveScrubsAndRejectsSensitiveText(t *testing.T) {
 }
 
 func TestSaveRejectsInvalidBoundsAndKinds(t *testing.T) {
-	svc := sessionmemory.NewService(memorytest.NewOrgNotes())
+	svc := sessionmemory.NewService(memorytest.NewOrgNotes(), &memorytest.PlatformNotes{})
 	cases := map[string]func(*interfaces.SessionMemorySaveRequest){
 		"kind":  func(r *interfaces.SessionMemorySaveRequest) { r.Kind = "FACT" },
 		"title": func(r *interfaces.SessionMemorySaveRequest) { r.Title = strings.Repeat("t", 81) },
@@ -387,7 +387,7 @@ func TestSaveRejectsInvalidBoundsAndKinds(t *testing.T) {
 func TestSaveUpdatesSameContentOrNormalizedTitle(t *testing.T) {
 	ctx := context.Background()
 	repo := memorytest.NewOrgNotes()
-	svc := sessionmemory.NewService(repo)
+	svc := sessionmemory.NewService(repo, &memorytest.PlatformNotes{})
 	first, err := svc.Save(ctx, saveRequest("LESSON", "Run checks", "Run the full test suite.", "project"))
 	if err != nil {
 		t.Fatal(err)
@@ -412,7 +412,7 @@ func TestSaveUpdatesSameContentOrNormalizedTitle(t *testing.T) {
 }
 
 func TestSaveResolvesOnlyProjectOrLinkedRepository(t *testing.T) {
-	svc := sessionmemory.NewService(memorytest.NewOrgNotes())
+	svc := sessionmemory.NewService(memorytest.NewOrgNotes(), &memorytest.PlatformNotes{})
 	cases := map[string]func(*interfaces.SessionMemorySaveRequest){
 		"organization": func(r *interfaces.SessionMemorySaveRequest) { r.ScopeKind = "organization" },
 		"platform":     func(r *interfaces.SessionMemorySaveRequest) { r.ScopeKind = "platform" },
@@ -464,7 +464,7 @@ func TestSaveArchivesTheLeastUsedOldestRepositoryNoteAtTheCap(t *testing.T) {
 			oldest = id
 		}
 	}
-	svc := sessionmemory.NewService(repo)
+	svc := sessionmemory.NewService(repo, &memorytest.PlatformNotes{})
 	req := saveRequest("LESSON", "Fresh lesson", "This was verified after searching.", "repository")
 	req.Workspace = "api"
 	if _, err := svc.Save(ctx, req); err != nil {
@@ -481,7 +481,7 @@ func TestSaveArchivesTheLeastUsedOldestRepositoryNoteAtTheCap(t *testing.T) {
 }
 
 func TestToolsNeedAScope(t *testing.T) {
-	svc := sessionmemory.NewService(memorytest.NewOrgNotes())
+	svc := sessionmemory.NewService(memorytest.NewOrgNotes(), &memorytest.PlatformNotes{})
 	if tools := svc.Tools(interfaces.SessionMemoryScope{OrganizationID: org}, account, thread, "turn", nil); len(tools) != 0 {
 		t.Fatalf("tools without a project: %d", len(tools))
 	}
@@ -509,7 +509,7 @@ func TestSectionListsCurrentProfileNotesAndHidesObsoleteOnes(t *testing.T) {
 		repo.Put(active(org, fmt.Sprintf("Lesson %02d", i)))
 	}
 
-	got, err := sessionmemory.NewService(repo).Section(context.Background(), scope(), nil)
+	got, err := sessionmemory.NewService(repo, &memorytest.PlatformNotes{}).Section(context.Background(), scope(), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -532,7 +532,7 @@ func TestSectionListsCurrentProfileNotesAndHidesObsoleteOnes(t *testing.T) {
 
 func TestSaveKeepsDistinctLocationLessonsSideBySide(t *testing.T) {
 	ctx := context.Background()
-	svc := sessionmemory.NewService(memorytest.NewOrgNotes())
+	svc := sessionmemory.NewService(memorytest.NewOrgNotes(), &memorytest.PlatformNotes{})
 	heroReq := saveRequest("LESSON", "Hero copy", "The hero text lives in src/landing/landing.tsx.", "repository")
 	heroReq.Workspace = "web"
 	hero, err := svc.Save(ctx, heroReq)

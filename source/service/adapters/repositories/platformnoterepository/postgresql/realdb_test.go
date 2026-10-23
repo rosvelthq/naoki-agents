@@ -83,6 +83,9 @@ func TestRealDB_SeedSyncIsIdempotentAndArchivesMissing(t *testing.T) {
 	if c, ar := sync(keep, a, b); c != 0 || ar != 0 {
 		t.Fatalf("second sync should be a no-op, changed=%d archived=%d", c, ar)
 	}
+	if refs, err := r.ListIndex(ctx, "naokifile", []string{"vite", "rails"}); err != nil || len(refs) != 2 || refs[0].Title != a.Title || refs[1].Title != b.Title {
+		t.Fatalf("index must follow source keys, not titles: %v, %v", refs, err)
+	}
 
 	refs, err := r.Search(ctx, "vite", nil, 5)
 	if err != nil || len(refs) != 1 || refs[0].Title != "Vite bind host" {

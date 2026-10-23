@@ -12,6 +12,7 @@ import (
 type PlatformNoteReader interface {
 	// ListIndex returns the titles of notes whose audience contains audience
 	// (empty audience: any) and, when tags is not empty, whose tags overlap.
+	// Results are ordered by source key.
 	ListIndex(ctx context.Context, audience string, tags []string) ([]memory.NoteRef, error)
 	// Get returns nil, nil when the note does not exist or is archived.
 	Get(ctx context.Context, id string) (*memory.PlatformNote, error)

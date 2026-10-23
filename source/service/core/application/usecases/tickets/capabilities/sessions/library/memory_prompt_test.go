@@ -58,7 +58,7 @@ func TestSystemPromptAddsPreferencesAndProjectMemory(t *testing.T) {
 	r := Runtime{
 		Links:         linksTo(memRepo, "acme/api"),
 		UserMemory:    usermemory.NewService(users),
-		SessionMemory: sessionmemory.NewService(notes),
+		SessionMemory: sessionmemory.NewService(notes, &memorytest.PlatformNotes{}),
 	}
 	got := r.SystemPrompt(ctx, memAccount, memOrg, memProject, "ticket")
 	for _, want := range []string{
@@ -85,13 +85,13 @@ func TestSystemPromptAddsMemoryRuleOnlyWhenMemoryIsAvailable(t *testing.T) {
 		t.Fatalf("memory rule without memory:\n%s", got)
 	}
 	// Wired but empty, or failing: nothing to check, so no rule either.
-	empty := Runtime{Links: linksTo(memRepo, "acme/api"), SessionMemory: sessionmemory.NewService(memorytest.NewOrgNotes())}
+	empty := Runtime{Links: linksTo(memRepo, "acme/api"), SessionMemory: sessionmemory.NewService(memorytest.NewOrgNotes(), &memorytest.PlatformNotes{})}
 	if got := empty.SystemPrompt(ctx, memAccount, memOrg, memProject, "ticket"); strings.Contains(got, memoryprompt.MemoryOnDemandRule) {
 		t.Fatalf("memory rule with empty memory:\n%s", got)
 	}
 	failing := memorytest.NewOrgNotes()
 	failing.Err = errors.New("down")
-	empty.SessionMemory = sessionmemory.NewService(failing)
+	empty.SessionMemory = sessionmemory.NewService(failing, &memorytest.PlatformNotes{})
 	if got := empty.SystemPrompt(ctx, memAccount, memOrg, memProject, "ticket"); strings.Contains(got, memoryprompt.MemoryOnDemandRule) {
 		t.Fatalf("memory rule with failing memory:\n%s", got)
 	}
@@ -102,7 +102,7 @@ func TestSystemPromptAddsMemoryRuleOnlyWhenMemoryIsAvailable(t *testing.T) {
 		Origin: memory.OriginAgent, Title: "Conventions", Body: "keep Go formatting", ContentHash: "p",
 		Tags: []string{"profile:conventions"},
 	})
-	wired := Runtime{Links: linksTo(memRepo, "acme/api"), SessionMemory: sessionmemory.NewService(notes)}
+	wired := Runtime{Links: linksTo(memRepo, "acme/api"), SessionMemory: sessionmemory.NewService(notes, &memorytest.PlatformNotes{})}
 	got := wired.SystemPrompt(ctx, memAccount, memOrg, memProject, "ticket")
 	if strings.Count(got, memoryprompt.MemoryOnDemandRule) != 1 || !strings.Contains(got, "] Conventions (acme/api)") {
 		t.Fatalf("wired memory prompt:\n%s", got)
@@ -117,7 +117,7 @@ func TestSystemPromptSurvivesMemoryFailures(t *testing.T) {
 	r := Runtime{
 		Links:         linksTo(memRepo, "acme/api"),
 		UserMemory:    usermemory.NewService(users),
-		SessionMemory: sessionmemory.NewService(notes),
+		SessionMemory: sessionmemory.NewService(notes, &memorytest.PlatformNotes{}),
 	}
 	got := r.SystemPrompt(context.Background(), memAccount, memOrg, memProject, "ticket")
 	if !strings.Contains(got, "acme/api") || strings.Contains(got, "## Project memory") || strings.Contains(got, "How to talk to this person") {
@@ -137,7 +137,7 @@ func TestSystemPromptSkipsProjectMemoryWhenTheRepositoriesAreUnknown(t *testing.
 				return nil, errors.New("down")
 			},
 		},
-		SessionMemory: sessionmemory.NewService(notes),
+		SessionMemory: sessionmemory.NewService(notes, &memorytest.PlatformNotes{}),
 	}
 	if got := r.SystemPrompt(context.Background(), memAccount, memOrg, memProject, "ticket"); strings.Contains(got, "Org lesson") {
 		t.Fatalf("memory section without knowing the repositories:\n%s", got)

@@ -2,8 +2,8 @@
 // memory: a system-prompt section with the maps and repo docs of the
 // project's repositories plus an index of the notes that apply, the
 // memory_search / memory_read tools over that same scope, and directive
-// proposals. Every read is bound to one org, one project and the project's
-// linked repositories; a note outside them reads as missing.
+// proposals. Organization reads are bound to one org, one project and its
+// linked repositories; platform notes are read-only and audience-filtered.
 package sessionmemory
 
 import (
@@ -46,17 +46,18 @@ const (
 
 type Service struct {
 	repo       output.OrgNoteManagementRepository
+	platform   output.PlatformNoteReader
 	now        func() time.Time
 	scrubFloor func(string) bool
 }
 
 var _ interfaces.SessionMemoryService = (*Service)(nil)
 
-func NewService(repo output.OrgNoteManagementRepository) *Service {
-	if repo == nil {
-		panic("sessionmemory: org note repository is required")
+func NewService(repo output.OrgNoteManagementRepository, platform output.PlatformNoteReader) *Service {
+	if repo == nil || platform == nil {
+		panic("sessionmemory: org note repository and platform reader are required")
 	}
-	return &Service{repo: repo, now: time.Now, scrubFloor: memory.Sensitive}
+	return &Service{repo: repo, platform: platform, now: time.Now, scrubFloor: memory.Sensitive}
 }
 
 func (s *Service) Section(ctx context.Context, scope interfaces.SessionMemoryScope, uses interfaces.MemoryUseCollector) (string, error) {
@@ -107,7 +108,11 @@ func (s *Service) Section(ctx context.Context, scope interfaces.SessionMemorySco
 	if len(other) > IndexMax-len(profile) {
 		other = other[:IndexMax-len(profile)]
 	}
-	if repositories == "" && len(profile) == 0 && len(other) == 0 {
+	platform, err := s.platform.ListIndex(ctx, Audience, nil)
+	if err != nil {
+		return "", fmt.Errorf("platform index: %w", err)
+	}
+	if repositories == "" && len(profile) == 0 && len(other) == 0 && len(platform) == 0 {
 		return "", nil
 	}
 
@@ -118,6 +123,15 @@ func (s *Service) Section(ctx context.Context, scope interfaces.SessionMemorySco
 	b.WriteString(repositories)
 	writeIndex(&b, "How to work in this repository (notes; open with memory_read when relevant):", profile)
 	writeIndex(&b, "Other notes that apply here (open one with memory_read, or use memory_search):", other)
+	var platformLines []string
+	for _, ref := range platform {
+		platformLines = append(platformLines, fmt.Sprintf("- [%s] %s", ref.ID, oneLine(ref.Title)))
+	}
+	// Project notes get first use of the budget. Do not leave an empty heading.
+	const platformTitle = "Platform notes (open with memory_read when relevant):"
+	if len(platformLines) > 0 && b.Len()+len(platformTitle)+len(platformLines[0])+3 <= SectionMax {
+		writeIndex(&b, platformTitle, platformLines)
+	}
 	// The budgets above keep this a no-op; it is the hard guarantee.
 	return cut(b.String(), SectionMax), nil
 }
@@ -200,7 +214,56 @@ func (s *Service) Search(ctx context.Context, scope interfaces.SessionMemoryScop
 	if err != nil {
 		return nil, err
 	}
-	return visibleRefs(refs), nil
+	refs = visibleRefs(refs)
+	platform, err := s.searchPlatform(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+	// Alternate owners so neither can hide the other behind the search cap.
+	var hits []memory.NoteRef
+	for i := 0; len(hits) < searchLimit && (i < len(refs) || i < len(platform)); i++ {
+		if i < len(refs) {
+			hits = append(hits, refs[i])
+		}
+		if i < len(platform) && len(hits) < searchLimit {
+			hits = append(hits, platform[i])
+		}
+	}
+	return hits, nil
+}
+
+func (s *Service) searchPlatform(ctx context.Context, query string) ([]memory.NoteRef, error) {
+	eligible, err := s.platform.ListIndex(ctx, Audience, nil)
+	if err != nil {
+		return nil, fmt.Errorf("platform index: %w", err)
+	}
+	if len(eligible) == 0 {
+		return nil, nil
+	}
+	allowed := make(map[string]bool, len(eligible))
+	for _, ref := range eligible {
+		allowed[ref.ID] = true
+	}
+	// Search has no audience parameter. Its limit must cover the catalogue so
+	// matches for other agents cannot crowd session notes out before filtering.
+	all, err := s.platform.ListIndex(ctx, "", nil)
+	if err != nil {
+		return nil, fmt.Errorf("platform index: %w", err)
+	}
+	refs, err := s.platform.Search(ctx, query, nil, len(all))
+	if err != nil {
+		return nil, fmt.Errorf("search platform notes: %w", err)
+	}
+	var hits []memory.NoteRef
+	for _, ref := range refs {
+		if allowed[ref.ID] {
+			hits = append(hits, ref)
+			if len(hits) == searchLimit {
+				break
+			}
+		}
+	}
+	return hits, nil
 }
 
 func (s *Service) Read(ctx context.Context, scope interfaces.SessionMemoryScope, id string) (*memory.OrgNote, error) {
@@ -214,10 +277,22 @@ func (s *Service) Read(ctx context.Context, scope interfaces.SessionMemoryScope,
 	if err != nil {
 		return nil, err
 	}
-	if n == nil || repoprofile.IsObsolete(n.Tags) || !visible(*n, scope) {
+	if n != nil {
+		if repoprofile.IsObsolete(n.Tags) || !visible(*n, scope) {
+			return nil, memory.ErrNoteNotFound
+		}
+		return n, nil
+	}
+	p, err := s.platform.Get(ctx, id)
+	if err != nil {
+		return nil, fmt.Errorf("read platform note: %w", err)
+	}
+	if p == nil || p.Status != memory.PlatformActive || !slices.Contains(p.Audience, Audience) {
 		return nil, memory.ErrNoteNotFound
 	}
-	return n, nil
+	// Adapt the read-only view to memory_read's existing note result. No org
+	// ownership is assigned, so this delivery is not an organization-note use.
+	return &memory.OrgNote{ID: p.ID, Kind: memory.NoteKind(p.Kind), Title: p.Title, Body: p.Body, Tags: p.Tags}, nil
 }
 
 func visibleRefs(refs []memory.NoteRef) []memory.NoteRef {
@@ -463,11 +538,13 @@ func (s *Service) Tools(scope interfaces.SessionMemoryScope, accountID, threadID
 	session := memorytools.Session{Scope: scope, AccountID: accountID, ThreadID: threadID, TurnID: turnID}
 	return []agentloopsvc.Tool{
 		memorytools.NewSearch(s, session),
-		memorytools.NewReadWithUse(s, session, func(id string) {
-			if uses != nil {
-				uses.Use(id)
+		memorytools.NewReadFunc(func(ctx context.Context, id string) (*memory.OrgNote, error) {
+			n, err := s.Read(ctx, scope, id)
+			if err == nil && n.OrganizationID != "" && uses != nil {
+				uses.Use(n.ID)
 			}
-		}),
+			return n, err
+		}, nil),
 		memorytools.NewSave(s, session),
 		memorytools.NewProposeDirective(s, session),
 	}

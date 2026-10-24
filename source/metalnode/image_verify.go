@@ -14,12 +14,12 @@ import (
 func verifyParallelFromEnv() int {
 	value := strings.TrimSpace(os.Getenv("NAOKI_VERIFY_PARALLEL"))
 	if value == "" {
-		return 4
+		return 8
 	}
 	n, err := strconv.Atoi(value)
 	if err != nil || n < 1 || n > 16 {
-		log.Printf("invalid NAOKI_VERIFY_PARALLEL %q: expected an integer from 1 to 16; using 4", value)
-		return 4
+		log.Printf("invalid NAOKI_VERIFY_PARALLEL %q: expected an integer from 1 to 16; using 8", value)
+		return 8
 	}
 	return n
 }

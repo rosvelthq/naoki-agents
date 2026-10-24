@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -271,7 +272,10 @@ func jailArgs(j *vmJail, vcpu, memMiB int) ([]string, error) {
 	return append(args, "--", "--api-sock", "/run/firecracker.sock", "--config-file", "/resources/config.json"), nil
 }
 
-func inJailResource(vmDir, hostPath string) (string, error) {
+func inJailResource(vmDir, hostPath string, readOnly ...string) (string, error) {
+	if slices.Contains(readOnly, hostPath) {
+		return "/resources/lower.ext4", nil
+	}
 	if hostPath == initramfsPath() {
 		return "/resources/initramfs.cpio", nil
 	}
@@ -282,13 +286,13 @@ func inJailResource(vmDir, hostPath string) (string, error) {
 	if err != nil || filepath.Dir(rel) != "." || rel == "." || rel == ".." {
 		return "", fmt.Errorf("resource outside VM directory: %s", hostPath)
 	}
-	if rel != "rootfs.ext4" && rel != "config.json" && !(strings.HasPrefix(rel, "ephemeral-") && strings.HasSuffix(rel, ".ext4")) {
+	if rel != "rootfs.ext4" && rel != "upper.ext4" && rel != "config.json" && !(strings.HasPrefix(rel, "ephemeral-") && strings.HasSuffix(rel, ".ext4")) {
 		return "", fmt.Errorf("unexpected jail resource: %s", rel)
 	}
 	return "/resources/" + rel, nil
 }
 
-func translateJailConfig(cfg map[string]any, vmDir string) error {
+func translateJailConfig(cfg map[string]any, vmDir string, readOnly ...string) error {
 	boot := cfg["boot-source"].(map[string]any)
 	kernel, err := inJailResource(vmDir, boot["kernel_image_path"].(string))
 	if err != nil {
@@ -304,7 +308,11 @@ func translateJailConfig(cfg map[string]any, vmDir string) error {
 	}
 	for _, item := range cfg["drives"].([]any) {
 		drive := item.(map[string]any)
-		path, err := inJailResource(vmDir, drive["path_on_host"].(string))
+		hostPath := drive["path_on_host"].(string)
+		if slices.Contains(readOnly, hostPath) && drive["is_read_only"] != true {
+			return fmt.Errorf("shared photo must be a read-only drive")
+		}
+		path, err := inJailResource(vmDir, hostPath, readOnly...)
 		if err != nil {
 			return err
 		}
@@ -319,7 +327,7 @@ func translateJailConfig(cfg map[string]any, vmDir string) error {
 	return nil
 }
 
-func stageJail(j *vmJail, resources []string) error {
+func stageJail(j *vmJail, resources []string, readOnly ...string) error {
 	if err := os.MkdirAll(filepath.Dir(j.dir()), 0o700); err != nil {
 		return err
 	}
@@ -344,7 +352,7 @@ func stageJail(j *vmJail, resources []string) error {
 		return err
 	}
 	for _, src := range resources {
-		inside, err := inJailResource(j.VMDir, src)
+		inside, err := inJailResource(j.VMDir, src, readOnly...)
 		if err != nil {
 			return err
 		}
@@ -359,7 +367,7 @@ func stageJail(j *vmJail, resources []string) error {
 		if err := os.Link(src, dst); err != nil {
 			return fmt.Errorf("hard link jail resource (same filesystem required): %w", err)
 		}
-		if strings.HasSuffix(src, ".ext4") && src != initramfsPath() {
+		if strings.HasSuffix(src, ".ext4") && src != initramfsPath() && !slices.Contains(readOnly, src) {
 			if err := os.Chown(dst, j.UID, j.GID); err != nil {
 				return err
 			}
@@ -367,7 +375,7 @@ func stageJail(j *vmJail, resources []string) error {
 				return err
 			}
 		} else {
-			// Do not change the shared kernel inode's owner or permissions.
+			// Never chown/chmod shared kernel, initramfs or verify photo inodes.
 			if !readOnlyJailResource(info) {
 				return fmt.Errorf("read-only jail resource must be root-owned and world-readable: %s", src)
 			}

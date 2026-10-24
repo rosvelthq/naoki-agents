@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -13,6 +14,8 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"syscall"
+	"time"
 
 	"naokiagents/services/ecosystem"
 )
@@ -106,6 +109,41 @@ func (v *verifiedBootArtifacts) verify(kernel, initrd, kernelPin, initrdPin stri
 	return nil
 }
 
+// keepStoppedGuestRoot turns the stopped build VM's root into the verify photo
+// without copying it. The VM must already be stopped: the disk inode is then
+// unused, and its jail hardlink goes away with the jail. Ownership returns to
+// root so a later VM that reuses the jail UID cannot open it.
+func keepStoppedGuestRoot(root, dest string) error {
+	if err := os.MkdirAll(filepath.Dir(dest), 0700); err != nil {
+		return err
+	}
+	if err := os.Chown(filepath.Dir(dest), 0, 0); err != nil {
+		return err
+	}
+	if err := os.Chmod(filepath.Dir(dest), 0700); err != nil {
+		return err
+	}
+	info, err := os.Lstat(root)
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("build root is not a regular file")
+	}
+	if err := os.Rename(root, dest); err != nil {
+		if !errors.Is(err, syscall.EXDEV) {
+			return err
+		}
+		if err := cloneGuestRootfs(root, dest, 0); err != nil {
+			return err
+		}
+	}
+	if err := os.Lchown(dest, 0, 0); err != nil {
+		return err
+	}
+	return os.Chmod(dest, 0644)
+}
+
 func cloneGuestRootfs(template, dest string, sizeMB int) error {
 	if sizeMB < 0 || sizeMB > 32768 {
 		return fmt.Errorf("guest rootfs size must be between 0 and 32768 MiB")
@@ -171,12 +209,19 @@ func checkBuildDisksForBackend(backend string, paths ...string) error {
 }
 
 func bootSource(backend, kernel, initrd, podIP, gateway string, mounts []ecosystem.WireMount, importing ...bool) (map[string]any, error) {
+	return bootSourceWithOverlay(backend, kernel, initrd, podIP, gateway, mounts, len(importing) > 0 && importing[0], false)
+}
+
+func bootSourceWithOverlay(backend, kernel, initrd, podIP, gateway string, mounts []ecosystem.WireMount, importing, overlay bool) (map[string]any, error) {
 	args := fmt.Sprintf("console=ttyS0 reboot=k panic=1 pci=off systemd.unified_cgroup_hierarchy=0 init=/sbin/init ip=%s::%s:255.255.255.0", podIP, gateway)
 	source := map[string]any{"kernel_image_path": kernel}
 	if backend == guestDisksBackend {
-		disks := []ecosystem.BootDisk{{Device: "vda", Path: "/", Import: len(importing) > 0 && importing[0]}}
-		for i, m := range mounts {
-			disks = append(disks, ecosystem.BootDisk{Device: fmt.Sprintf("vd%c", 'b'+i), Path: m.Path, New: true})
+		disks := []ecosystem.BootDisk{{Device: "vda", Path: "/", Import: importing, Overlay: overlay}}
+		if overlay {
+			disks = append(disks, ecosystem.BootDisk{Device: "vdb", Upper: true, New: true})
+		}
+		for _, m := range mounts {
+			disks = append(disks, ecosystem.BootDisk{Device: fmt.Sprintf("vd%c", 'a'+len(disks)), Path: m.Path, New: true})
 		}
 		descriptor, err := ecosystem.EncodeBootDisks(disks)
 		if err != nil {
@@ -225,4 +270,50 @@ func createVMWorkDisk(backend, path string, sizeMB int) error {
 
 func bootRootDrive(backend, path string) map[string]any {
 	return map[string]any{"drive_id": "rootfs", "path_on_host": path, "is_root_device": backend != guestDisksBackend, "is_read_only": false}
+}
+
+// VERIFY is request-scoped. Stop its shared-photo users before pending-build
+// recovery/expiry and let normal orphan GC remove their private disks/jails.
+func cleanupOverlayVerifies(live []liveVM) ([]liveVM, error) {
+	kept := make([]liveVM, 0, len(live))
+	for _, v := range live {
+		overlay := false
+		if v.DiskBackend == guestDisksBackend {
+			raw, err := os.ReadFile(v.CfgPath)
+			if err != nil {
+				return nil, err
+			}
+			var cfg fcConfigFile
+			if err := json.Unmarshal(raw, &cfg); err != nil {
+				return nil, err
+			}
+			for _, arg := range strings.Fields(cfg.BootSource.BootArgs) {
+				if descriptor, ok := strings.CutPrefix(arg, "naoki.disks="); ok {
+					disks, err := ecosystem.ParseBootDisks(descriptor)
+					if err != nil {
+						return nil, err
+					}
+					overlay = disks[0].Overlay
+				}
+			}
+		}
+		if !overlay {
+			kept = append(kept, v)
+			continue
+		}
+		if !isFirecrackerPID(v.FcPID, v.VmDir) {
+			return nil, fmt.Errorf("overlay verify process identity changed")
+		}
+		if err := stopFirecracker(v.FcPID); err != nil {
+			return nil, err
+		}
+		deadline := time.Now().Add(2 * time.Second)
+		for processAlive(v.FcPID) {
+			if time.Now().After(deadline) {
+				return nil, fmt.Errorf("overlay verify process still alive after stop")
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	return kept, nil
 }

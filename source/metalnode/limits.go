@@ -82,7 +82,7 @@ func admissionResources(ctx context.Context, env ecosystem.WireUnitSpec) (resour
 	if selectedDiskBackend() != guestDisksBackend || env.RootfsTemplate != "" || env.Image == "" {
 		return requestedResources(env), nil
 	}
-	source, err := resolveGuestImage(ctx, env.Image)
+	source, err := resolveGuestImageOnce(ctx, env.Image)
 	if err != nil {
 		return resourceCommitment{}, err
 	}
@@ -234,12 +234,22 @@ func (s *server) reserveResources(p *project, units []ecosystem.WireUnitSpec, co
 	if len(contexts) > 0 {
 		ctx = contexts[0]
 	}
+	return s.reserveResourcesWithOverlay(p, units, ctx, false)
+}
+
+func (s *server) reserveResourcesWithOverlay(p *project, units []ecosystem.WireUnitSpec, ctx context.Context, overlay bool) error {
 	var extra resourceCommitment
 	costs := make(map[string]resourceCommitment, len(units))
 	for _, env := range units {
 		cost, err := admissionResources(ctx, env)
 		if err != nil {
 			return err
+		}
+		if overlay {
+			// The photo is already counted by statfs; only the new sparse upper
+			// needs the same write estimate as other new work disks.
+			cost.disk = addResource(cost.disk-cost.rootfs, ephemeralEstimateBytes)
+			cost.rootfs = ephemeralEstimateBytes
 		}
 		extra = extra.add(cost)
 		costs[strings.TrimSpace(env.Name)] = cost

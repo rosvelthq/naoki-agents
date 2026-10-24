@@ -113,3 +113,22 @@ func TestUnmountWithRetry(t *testing.T) {
 		}
 	})
 }
+
+// Clones share a template; only builders and eviction need it exclusively.
+func TestTemplateLockSharesClonesAndExcludesWriters(t *testing.T) {
+	lock := templateLock(filepath.Join(t.TempDir(), "shared.ext4"))
+	for clone := range 2 {
+		if !lock.TryRLock() {
+			t.Fatalf("clone %d could not share the template", clone)
+		}
+	}
+	if lock.TryLock() {
+		t.Fatal("a writer acquired a template that clones were reading")
+	}
+	lock.RUnlock()
+	lock.RUnlock()
+	if !lock.TryLock() {
+		t.Fatal("writer blocked after clones finished")
+	}
+	lock.Unlock()
+}

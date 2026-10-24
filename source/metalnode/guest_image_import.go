@@ -41,6 +41,38 @@ var resolveGuestImage = func(ctx context.Context, refString string) (*guestImage
 	return inspectGuestImage(image)
 }
 
+type guestResolveKey struct{}
+
+// One request resolves each image reference once: admission and the boot both
+// need it, and every resolve is several registry round trips. The cache lives
+// only as long as the request, so a moved tag is seen by the next request.
+type guestResolveCache struct {
+	mu      sync.Mutex
+	entries map[string]*guestImageSource
+}
+
+func withGuestResolveCache(ctx context.Context) context.Context {
+	return context.WithValue(ctx, guestResolveKey{}, &guestResolveCache{entries: map[string]*guestImageSource{}})
+}
+
+func resolveGuestImageOnce(ctx context.Context, ref string) (*guestImageSource, error) {
+	cache, _ := ctx.Value(guestResolveKey{}).(*guestResolveCache)
+	if cache == nil {
+		return resolveGuestImage(ctx, ref)
+	}
+	cache.mu.Lock()
+	defer cache.mu.Unlock()
+	if source, ok := cache.entries[ref]; ok {
+		return source, nil
+	}
+	source, err := resolveGuestImage(ctx, ref)
+	if err != nil {
+		return nil, err
+	}
+	cache.entries[ref] = source
+	return source, nil
+}
+
 func inspectGuestImage(image v1.Image) (*guestImageSource, error) {
 	m, err := image.Manifest()
 	if err != nil {
@@ -104,7 +136,7 @@ type guestImportSession struct {
 	phaseDone    func()
 	source       *guestImageSource
 	template     string
-	lock         *sync.Mutex
+	lock         *sync.RWMutex
 	cache        string
 	releaseBlobs func()
 	listener     net.Listener
@@ -169,13 +201,29 @@ func prepareGuestImage(ctx context.Context, image, root string, sizeMB int, clon
 		}
 	}()
 	resolveDone := startPhase(ctx, "template-resolve")
-	source, err := resolveGuestImage(ctx, image)
+	source, err := resolveGuestImageOnce(ctx, image)
 	resolveDone()
 	if err != nil {
 		return nil, ecosystem.OCIStartSpec{}, err
 	}
 	session := &guestImportSession{phaseCtx: ctx, phaseDone: totalDone, source: source, template: guestTemplateRootfsPath(source.digest)}
 	transferred = true
+	spec := guestStartSpec(source.config.Config)
+	// Warm path: an existing photo only needs the read lock, shared with other
+	// boots of the same image. A missing photo falls through to the write lock.
+	if lock := templateLock(session.template); lock.TryRLock() {
+		if _, err := os.Stat(session.template); err == nil {
+			err := validateGuestPhoto(session.template, source.digest)
+			if err == nil {
+				touchTemplateLRU(session.template)
+				err = clone(session.template)
+			}
+			lock.RUnlock()
+			session.close()
+			return nil, spec, err
+		}
+		lock.RUnlock()
+	}
 	lockDone := startPhase(ctx, "template-lock-wait")
 	session.lock = templateLock(session.template)
 	for !session.lock.TryLock() {
@@ -194,7 +242,6 @@ func prepareGuestImage(ctx context.Context, image, root string, sizeMB int, clon
 			session.close()
 		}
 	}()
-	spec := guestStartSpec(source.config.Config)
 	if _, err := os.Stat(session.template); err == nil {
 		if err := validateGuestPhoto(session.template, source.digest); err != nil {
 			return nil, spec, err

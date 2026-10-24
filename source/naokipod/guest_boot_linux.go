@@ -84,12 +84,17 @@ func (linuxInit) Apply(step initStep) error {
 			return err
 		}
 		return disk.Sync()
-	case "mount":
+	case "mount", "lower":
 		if err := waitGuestDevice(step.Device); err != nil {
 			return err
 		}
 		if err := initMountDir(step.Target); err != nil {
 			return err
+		}
+		if step.Kind == "lower" {
+			// The block device is read-only too. Recovery must fail, never be
+			// skipped with noload or write to the shared photo.
+			return unix.Mount(step.Device, step.Target, "ext4", unix.MS_RDONLY, "ro")
 		}
 		// Online resize zeroes new inode tables when noinit_itable is set (the
 		// groups are marked INODE_ZEROED), which allocates the host's sparse
@@ -103,6 +108,13 @@ func (linuxInit) Apply(step initStep) error {
 		return unix.Mount("", step.Target, "", unix.MS_REMOUNT, "noinit_itable")
 	case "empty":
 		return os.RemoveAll(filepath.Join(step.Target, "lost+found"))
+	case "overlay":
+		for _, target := range []string{"/upper/upper", "/upper/work", step.Target} {
+			if err := initMountDir(target); err != nil {
+				return err
+			}
+		}
+		return unix.Mount("overlay", step.Target, "overlay", 0, "lowerdir=/lower,upperdir=/upper/upper,workdir=/upper/work")
 	case "trusted":
 		if err := initMountDir(step.Target); err != nil {
 			return err
@@ -228,7 +240,9 @@ func switchGuestRoot(root string) error {
 		return err
 	}
 	// Like busybox, release initramfs files before MS_MOVE. Never traverse another
-	// filesystem (newroot, work disks, proc, sysfs and devtmpfs are all excluded).
+	// filesystem (including /lower and /upper). Those mounts stay on the old
+	// initramfs: only newroot is moved, then chroot/cwd and exec discard access
+	// to the old root. No old-root directory descriptor reaches the workload.
 	if err := removeInitramfs("/", uint64(st.Dev)); err != nil {
 		return err
 	}

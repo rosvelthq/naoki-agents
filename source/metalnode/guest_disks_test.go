@@ -158,12 +158,18 @@ func TestGuestDiskFileOperations(t *testing.T) {
 // Network/Firecracker are the existing PATH fakes, resource admission uses the
 // existing fake host. A deliberately invalid ext4 proves no superblock read.
 func TestGuestDisksBootExecGuard(t *testing.T) {
-	for _, build := range []bool{false, true} {
-		t.Run(fmt.Sprintf("build=%v", build), func(t *testing.T) {
+	oldShareable := verifyPhotoShareable
+	t.Cleanup(func() { verifyPhotoShareable = oldShareable })
+	verifyPhotoShareable = func(info os.FileInfo) bool { return info.Mode().Perm() == 0o644 }
+	for _, mode := range []string{"env", "build", "verify"} {
+		t.Run(mode, func(t *testing.T) {
+			overlay := mode == "verify"
 			isolateLimits(t)
 			t.Setenv("NAOKI_GUEST_DISKS", "1")
 			t.Setenv("NAOKI_DISK_HELPER", "1")
 			t.Setenv("NAOKI_FIRECRACKER_JAILER", "")
+			t.Setenv("NAOKI_METALNODE_DISABLE_POD_EGRESS", "1")
+			t.Setenv("NAOKI_METALNODE_DISABLE_GUEST_FIREWALL", "1")
 			t.Setenv("NAOKI_INITRAMFS", filepath.Join(dataDir, "init.cpio"))
 			for path, contents := range map[string]string{filepath.Join(dataDir, "vmlinux"): "kernel", initramfsPath(): "initrd"} {
 				writeTestFile(t, path, contents, 0444)
@@ -177,7 +183,12 @@ func TestGuestDisksBootExecGuard(t *testing.T) {
 			writeTestFile(t, filepath.Join(bin, "firecracker"), "#!/bin/sh\nexec sleep 30\n", 0755)
 			t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 			template := filepath.Join(dataDir, "template.ext4")
-			writeTestFile(t, template, "not an ext4 superblock", 0600)
+			writeTestFile(t, template, "not an ext4 superblock", 0644)
+			if overlay {
+				if err := os.Truncate(template, 128<<20); err != nil {
+					t.Fatal(err)
+				}
+			}
 			writeTestFile(t, template+".oci.json", `{"cmd":["/app"]}`, 0600)
 			oldCommand, oldReady := diskToolCommand, bootReady
 			t.Cleanup(func() { diskToolCommand = oldCommand; bootReady = oldReady })
@@ -221,10 +232,45 @@ func TestGuestDisksBootExecGuard(t *testing.T) {
 					t.Error(boot)
 				}
 				drives := cfg["drives"].([]any)
-				if len(drives) != 2 || drives[0].(map[string]any)["is_root_device"] != false {
+				count := 2
+				if overlay {
+					count++
+				}
+				if len(drives) != count || drives[0].(map[string]any)["is_root_device"] != false {
 					t.Error(drives)
 				}
-				for _, name := range []string{"rootfs.ext4", "ephemeral-0.ext4"} {
+				files := []string{"rootfs.ext4", "ephemeral-0.ext4"}
+				if overlay {
+					files[0] = "upper.ext4"
+					if !templateInUse(template) {
+						t.Error("photo not retained")
+					}
+					root := drives[0].(map[string]any)
+					if root["path_on_host"] != template || root["is_read_only"] != true {
+						t.Error(root)
+					}
+					upper := drives[1].(map[string]any)
+					if upper["path_on_host"] != filepath.Join(v.vmDir, "upper.ext4") || upper["is_read_only"] != false {
+						t.Error(upper)
+					}
+					info, err := os.Stat(filepath.Join(v.vmDir, "upper.ext4"))
+					if err != nil || info.Size() != 128<<20 {
+						t.Fatal(info, err)
+					}
+					if n, err := allocatedFileBytes(filepath.Join(v.vmDir, "upper.ext4")); err != nil || n != 0 {
+						t.Errorf("upper not empty sparse: %d %v", n, err)
+					}
+					if _, err := os.Stat(filepath.Join(v.vmDir, "rootfs.ext4")); !os.IsNotExist(err) {
+						t.Error("root clone exists", err)
+					}
+					_, encoded, _ := strings.Cut(boot["boot_args"].(string), "naoki.disks=")
+					disks, err := ecosystem.ParseBootDisks(encoded)
+					want := []ecosystem.BootDisk{{Device: "vda", Path: "/", Overlay: true}, {Device: "vdb", New: true, Upper: true}, {Device: "vdc", Path: "/workspace", New: true}}
+					if err != nil || !reflect.DeepEqual(disks, want) {
+						t.Error(disks, err)
+					}
+				}
+				for _, name := range files {
 					info, err := os.Stat(filepath.Join(v.vmDir, name))
 					if err != nil || info.Mode().Perm() != 0600 {
 						t.Error(info, err)
@@ -238,16 +284,29 @@ func TestGuestDisksBootExecGuard(t *testing.T) {
 				return reached
 			}
 			s := limitsServer()
-			p := &project{jobID: "guard", vms: map[string]*vm{}, buildLimited: build, gateway: "10.57.1.1", subnetOctet: 1, nextPodHost: 2}
+			p := &project{jobID: "guard", vms: map[string]*vm{}, buildLimited: mode == "build", gateway: "10.57.1.1", subnetOctet: 1, nextPodHost: 2}
 			spec := ecosystem.WireUnitSpec{Name: "vm", RootfsTemplate: template, RootfsSizeMB: 64}
 			if err := s.reserveResources(p, []ecosystem.WireUnitSpec{spec}); err != nil {
 				t.Fatal(err)
 			}
-			_, err := s.bootEnvWithControlUpgrade(context.Background(), p, spec, true)
+			var err error
+			if overlay {
+				s.releaseResources(p)
+				err = s.verifyImageBuildStep(context.Background(), &pendingImageBuild{fp: strings.Repeat("a", 64), ext4Path: template, diskBackend: guestDisksBackend}, "/", "true", 0)
+			} else {
+				_, err = s.bootEnvWithControlUpgrade(context.Background(), p, spec, true)
+			}
 			if !errors.Is(err, reached) {
 				t.Fatal("boot did not reach readiness", err)
 			}
-			if !reflect.DeepEqual(calls, []string{"cp"}) {
+			wantCalls := []string{"cp"}
+			if overlay {
+				wantCalls = []string{}
+			}
+			if templateInUse(template) {
+				t.Error("failed boot retained photo")
+			}
+			if !reflect.DeepEqual(calls, wantCalls) {
 				t.Fatal(calls)
 			}
 		})
@@ -366,6 +425,194 @@ func TestGuestBackendDiscoveredFromConfig(t *testing.T) {
 		}
 		if (got == guestDisksBackend) != (backend == guestDisksBackend) {
 			t.Fatal(got)
+		}
+	}
+}
+
+func TestKeepStoppedGuestRootMovesWithoutCopy(t *testing.T) {
+	dir := t.TempDir()
+	root := filepath.Join(dir, "vm", "rootfs.ext4")
+	if err := os.MkdirAll(filepath.Dir(root), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(root, []byte("disk"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.Stat(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dest := filepath.Join(dir, "builds", "rootfs.ext4")
+	err = keepStoppedGuestRoot(root, dest)
+	if os.Geteuid() != 0 {
+		if err == nil {
+			t.Fatal("non-root photo retention must fail closed")
+		}
+		return
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.Stat(dest)
+	if err != nil || !os.SameFile(before, after) || after.Mode().Perm() != 0o644 || !readOnlyJailResource(after) {
+		t.Fatalf("photo %v %v, want the same root-owned inode with mode 0644", after, err)
+	}
+	parent, err := os.Stat(filepath.Dir(dest))
+	if err != nil || parent.Mode().Perm() != 0700 || parent.Sys().(*syscall.Stat_t).Uid != 0 {
+		t.Fatal(parent, err)
+	}
+	if _, err := os.Lstat(root); !os.IsNotExist(err) {
+		t.Fatalf("build root still present: %v", err)
+	}
+	if err := os.Symlink(dest, root); err != nil {
+		t.Fatal(err)
+	}
+	if err := keepStoppedGuestRoot(root, filepath.Join(dir, "other.ext4")); err == nil {
+		t.Fatal("followed a symlinked build root")
+	}
+}
+
+func TestOverlayPhotoJailStaging(t *testing.T) {
+	c := jailTestData(t)
+	photo := filepath.Join(dataDir, "image-builds", "build", "template.ext4")
+	if err := os.MkdirAll(filepath.Dir(photo), 0700); err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, photo, "photo", 0644)
+	before, err := os.Stat(photo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"verify1", "verify2"} {
+		j := jailTestReservation(t, c, name)
+		if os.Geteuid() != 0 {
+			j.UID, j.GID = os.Getuid(), os.Getgid()
+		}
+		if err := os.MkdirAll(j.VMDir, 0755); err != nil {
+			t.Fatal(err)
+		}
+		cfg := map[string]any{
+			"boot-source": map[string]any{"kernel_image_path": filepath.Join(dataDir, "vmlinux")},
+			"drives":      []any{map[string]any{"path_on_host": photo, "is_read_only": true}},
+		}
+		if err := translateJailConfig(cfg, j.VMDir, photo); err != nil {
+			t.Fatal(err)
+		}
+		if cfg["drives"].([]any)[0].(map[string]any)["path_on_host"] != "/resources/lower.ext4" {
+			t.Fatal(cfg)
+		}
+		err := stageJail(j, []string{photo}, photo)
+		if os.Geteuid() == 0 && err != nil || os.Geteuid() != 0 && err == nil {
+			t.Fatal("photo owner validation", err)
+		}
+		for _, path := range []string{photo, filepath.Join(j.root(), "resources", "lower.ext4")} {
+			info, err := os.Stat(path)
+			if err != nil || !os.SameFile(before, info) || info.Mode().Perm() != 0644 || info.Sys().(*syscall.Stat_t).Uid != before.Sys().(*syscall.Stat_t).Uid {
+				t.Fatalf("shared inode changed: %s %v %v", path, info, err)
+			}
+			if os.Geteuid() == 0 && (!readOnlyJailResource(info) || info.Sys().(*syscall.Stat_t).Uid == uint32(j.UID)) {
+				t.Fatal("VM UID can write photo", info)
+			}
+		}
+	}
+	for _, mode := range []os.FileMode{0644, 0444, 0600, 0664, 0646} {
+		if err := os.Chmod(photo, mode); err != nil {
+			t.Fatal(err)
+		}
+		info, _ := os.Stat(photo)
+		want := mode == 0644 || mode == 0444
+		if readOnlyJailResource(rootOwnedInfo{info, 0}) != want || readOnlyJailResource(rootOwnedInfo{info, 200000}) {
+			t.Fatalf("unsafe photo mode/owner: %o", mode)
+		}
+	}
+}
+
+func TestOverlayVerifyReservation(t *testing.T) {
+	isolateLimits(t)
+	s := limitsServer()
+	p := &project{vms: map[string]*vm{}}
+	photo := filepath.Join(dataDir, "photo.ext4")
+	writeTestFile(t, photo, strings.Repeat("x", 8192), 0644)
+	env := ecosystem.WireUnitSpec{Name: "verify", RootfsTemplate: photo, Mounts: []ecosystem.WireMount{{Path: "/data"}, {Path: "/cache"}}}
+	if err := s.reserveResourcesWithOverlay(p, []ecosystem.WireUnitSpec{env}, context.Background(), true); err != nil {
+		t.Fatal(err)
+	}
+	cost := s.reservations[p][env.Name]
+	want := uint64(1+len(resolveEphemeralMounts(env.Mounts))) * ephemeralEstimateBytes
+	if cost.rootfs != ephemeralEstimateBytes || cost.disk != want {
+		t.Fatalf("reservation: %+v, want disk %d", cost, want)
+	}
+	s.releaseResources(p)
+	if len(s.reservations) != 0 {
+		t.Fatal("reservation leaked")
+	}
+}
+
+func TestRestartCleansOverlayVerify(t *testing.T) {
+	isolateLimits(t)
+	vmDir := filepath.Join(dataDir, "vms", "verify", "build")
+	if err := os.MkdirAll(vmDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	photo := filepath.Join(dataDir, "photo.ext4")
+	writeTestFile(t, photo, "photo", 0644)
+	writeTestFile(t, filepath.Join(vmDir, "upper.ext4"), "upper", 0600)
+	boot, err := bootSourceWithOverlay(guestDisksBackend, "/kernel", "/initrd", "", "", nil, false, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := filepath.Join(vmDir, "config.json")
+	if err := writeJSONFile(cfg, map[string]any{"boot-source": boot}); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("sleep", "30")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	pid := cmd.Process.Pid
+	launchedVMMs.Store(pid, cmd)
+	t.Cleanup(func() { _ = stopFirecracker(pid) })
+	oldRead := readCmdline
+	readCmdline = func(int) (string, error) { return "firecracker --config-file " + cfg, nil }
+	t.Cleanup(func() { readCmdline = oldRead })
+	normal := liveVM{DiskBackend: legacyDisksBackend, VmDir: "keep"}
+	live, err := cleanupOverlayVerifies([]liveVM{normal, {DiskBackend: guestDisksBackend, VmDir: vmDir, CfgPath: cfg, FcPID: pid}})
+	if err != nil || !reflect.DeepEqual(live, []liveVM{normal}) || processAlive(pid) {
+		t.Fatal(live, err)
+	}
+	gcOrphanVMDirs(map[string]struct{}{"keep": {}})
+	if _, err := os.Stat(vmDir); !os.IsNotExist(err) {
+		t.Fatal("verify disk survived GC", err)
+	}
+	if _, err := os.Stat(photo); err != nil {
+		t.Fatal("GC removed photo", err)
+	}
+}
+
+func TestVerifyOverlayOnlyForShareablePhotos(t *testing.T) {
+	oldShareable := verifyPhotoShareable
+	t.Cleanup(func() { verifyPhotoShareable = oldShareable })
+	verifyPhotoShareable = func(info os.FileInfo) bool { return info.Mode().Perm() == 0o644 }
+	dir := t.TempDir()
+	shared, legacy := filepath.Join(dir, "shared.ext4"), filepath.Join(dir, "legacy.ext4")
+	writeTestFile(t, shared, "photo", 0o644)
+	writeTestFile(t, legacy, "photo", 0o600)
+	link := filepath.Join(dir, "link.ext4")
+	if err := os.Symlink(shared, link); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		backend, photo string
+		want           bool
+	}{
+		{guestDisksBackend, shared, true},
+		{guestDisksBackend, legacy, false},
+		{guestDisksBackend, link, false},
+		{guestDisksBackend, filepath.Join(dir, "missing.ext4"), false},
+		{legacyDisksBackend, shared, false},
+	} {
+		if got := verifyUsesOverlay(tc.backend, tc.photo); got != tc.want {
+			t.Errorf("verifyUsesOverlay(%s, %s) = %v, want %v", tc.backend, filepath.Base(tc.photo), got, tc.want)
 		}
 	}
 }

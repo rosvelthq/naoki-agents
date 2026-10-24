@@ -1,8 +1,11 @@
 package main
 
 import (
+	"context"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -219,4 +222,31 @@ func TestFindDNSOutsideKeepsLiveBridges(t *testing.T) {
 func pidAlive(t *testing.T, pid string) bool {
 	t.Helper()
 	return exec.Command("kill", "-0", pid).Run() == nil
+}
+
+// Concurrent project DNS servers must not race on dnsmasq's default pid file.
+func TestProjectDNSDisablesSharedPidFile(t *testing.T) {
+	dir := t.TempDir()
+	trace := filepath.Join(dir, "commands")
+	t.Setenv("DNS_TRACE", trace)
+	writeTestFile(t, filepath.Join(dir, "sudo"), "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$DNS_TRACE\"\ncase \"$1\" in dnsmasq) exec sleep 5 ;; esac\n", 0o755)
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	p := &project{jobID: "dns-pid", bridge: "br-nab12", gateway: "127.0.0.1", vms: map[string]*vm{"web": {podIP: "10.57.1.2"}}}
+	if err := refreshJobDNS(context.Background(), p); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { stopJobDNS(p) })
+	raw, err := os.ReadFile(trace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		if strings.HasPrefix(line, "dnsmasq ") {
+			if !slices.Contains(strings.Fields(line), "--pid-file=") {
+				t.Fatalf("dnsmasq without --pid-file=: %s", line)
+			}
+			return
+		}
+	}
+	t.Fatalf("no dnsmasq started:\n%s", raw)
 }

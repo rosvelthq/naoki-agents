@@ -95,6 +95,42 @@ func TestGuestInitPlan(t *testing.T) {
 	}
 }
 
+func TestOverlayGuestInitPlan(t *testing.T) {
+	descriptor, err := ecosystem.EncodeBootDisks([]ecosystem.BootDisk{
+		{Device: "vda", Path: "/", Overlay: true}, {Device: "vdb", New: true, Upper: true},
+		{Device: "vdc", Path: "/data", New: true}, {Device: "vdd", Path: "/cache"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan, err := planGuestInit("naoki.mode=boot naoki.disks=" + descriptor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []initStep{
+		{"lower", "/dev/vda", "/lower"},
+		{"seed", "/dev/vdb", ""}, {"mount", "/dev/vdb", "/upper"},
+		{"grow", "/dev/vdb", "/upper"}, {"empty", "", "/upper"},
+		{"overlay", "", "/newroot"},
+		{"seed", "/dev/vdc", ""}, {"mount", "/dev/vdc", "/newroot/data"},
+		{"grow", "/dev/vdc", "/newroot/data"}, {"empty", "", "/newroot/data"},
+		{"mount", "/dev/vdd", "/newroot/cache"}, {"grow", "/dev/vdd", "/newroot/cache"},
+		{"trusted", "", "/newroot/.naoki"}, {"switch", "", "/newroot"},
+	}
+	if !reflect.DeepEqual(plan, want) {
+		t.Fatalf("plan: %+v", plan)
+	}
+	for i, step := range plan {
+		recorder := &recordingInit{fail: step.Kind}
+		if err := executeGuestInit(plan[:i+1], recorder); err == nil {
+			t.Fatalf("ignored %s failure", step.Kind)
+		}
+		if step.Kind == "lower" && len(recorder.steps) != 1 {
+			t.Fatal("did not fail closed on lower mount")
+		}
+	}
+}
+
 func TestGuestResizeTarget(t *testing.T) {
 	for _, size := range []uint64{64 << 20, 2 << 30, 32 << 30} {
 		for _, block := range []uint64{1024, 4096} {

@@ -349,6 +349,10 @@ func refreshJobDNS(ctx context.Context, p *project) error {
 	args := []string{
 		"dnsmasq",
 		"--keep-in-foreground",
+		// Every project dnsmasq (and any other nknode instance's) would share
+		// /var/run/dnsmasq.pid; two starting at once fail with "File exists".
+		// The node tracks its own pids.
+		"--pid-file=",
 		"--bind-interfaces",
 		"--except-interface=lo",
 		"--interface=" + p.bridge,

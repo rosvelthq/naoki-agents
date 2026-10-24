@@ -77,9 +77,12 @@ func templateInUse(path string) bool {
 	return templateUsers.paths[filepath.Clean(path)] > 0
 }
 
-func templateLock(template string) *sync.Mutex {
-	lockValue, _ := templateBuildLocks.LoadOrStore(filepath.Clean(template), &sync.Mutex{})
-	return lockValue.(*sync.Mutex)
+// templateLock guards a template file. Building, importing, publishing and
+// evicting it take the write lock; cloning only reads it and takes the read
+// lock, so concurrent boots from one template no longer queue behind each other.
+func templateLock(template string) *sync.RWMutex {
+	lockValue, _ := templateBuildLocks.LoadOrStore(filepath.Clean(template), &sync.RWMutex{})
+	return lockValue.(*sync.RWMutex)
 }
 
 // withTemplateRootfs builds (or reuses) the template for image and runs use on it

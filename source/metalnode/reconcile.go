@@ -35,6 +35,11 @@ func (s *server) reconcileRuntime() error {
 		}
 	} else {
 		log.Printf("reconcile: discovered %d live firecracker vm(s)", len(live))
+		var err error
+		live, err = cleanupOverlayVerifies(live)
+		if err != nil {
+			return err
+		}
 	}
 
 	st, loadErr := loadRuntimeState(path)

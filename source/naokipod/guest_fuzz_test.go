@@ -270,6 +270,7 @@ func fuzzTarChecksum(header []byte) {
 func FuzzPlanGuestInit(f *testing.F) {
 	for _, disks := range [][]ecosystem.BootDisk{
 		{{Device: "vda", Path: "/"}},
+		{{Device: "vda", Path: "/", Overlay: true}, {Device: "vdb", New: true, Upper: true}, {Device: "vdc", Path: "/data", New: true}},
 		{{Device: "vda", Path: "/", Import: true}},
 		{{Device: "vda", Path: "/"}, {Device: "vdb", Path: "/data", New: true}, {Device: "vdc", Path: "/cache"}},
 		{{Device: "vda", Path: "/"}, {Device: "vdb", Path: "/work space:semicolon;colon:", New: true}},
@@ -313,23 +314,37 @@ func FuzzPlanGuestInit(f *testing.F) {
 			if disk.Path == "/" {
 				target = "/newroot"
 			}
+			if disk.Overlay {
+				target = "/lower"
+			}
+			if disk.Upper {
+				target = "/upper"
+			}
 			declared["/dev/"+disk.Device] = target
 		}
 		for _, step := range steps {
 			switch step.Kind {
-			case "seed", "mount", "grow", "import":
+			case "seed", "mount", "grow", "import", "lower":
 				if !devicePattern.MatchString(step.Device) || declared[step.Device] == "" {
 					t.Fatalf("invalid device: %+v", step)
 				}
 				if step.Kind != "seed" && step.Target != declared[step.Device] {
 					t.Fatalf("undeclared mount: %+v", step)
 				}
-			case "empty", "trusted", "switch":
+			case "empty", "trusted", "switch", "overlay":
 				if step.Device != "" {
 					t.Fatalf("unexpected device: %+v", step)
 				}
 			default:
 				t.Fatalf("unknown step: %+v", step)
+			}
+			if disks[0].Overlay {
+				if step.Device == "/dev/vda" && step.Kind != "lower" {
+					t.Fatalf("overlay lower modified: %+v", step)
+				}
+				if step.Target == "/lower" || step.Target == "/upper" {
+					continue
+				}
 			}
 			if step.Target == "" && step.Kind == "seed" {
 				continue

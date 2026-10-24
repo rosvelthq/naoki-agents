@@ -87,6 +87,7 @@ func FuzzGuestImageRecord(f *testing.F) {
 func FuzzBootDisks(f *testing.F) {
 	for _, disks := range [][]BootDisk{
 		{{Device: "vda", Path: "/"}},
+		{{Device: "vda", Path: "/", Overlay: true}, {Device: "vdb", New: true, Upper: true}, {Device: "vdc", Path: "/data", New: true}},
 		{{Device: "vda", Path: "/", Import: true}, {Device: "vdb", Path: "/work space:semicolon;colon:", New: true}, {Device: "vdc", Path: "/cache"}},
 	} {
 		encoded, err := EncodeBootDisks(disks)
@@ -127,9 +128,18 @@ func FuzzBootDisks(f *testing.F) {
 		if len(disks) < 1 || len(disks) > 26 || len(encoded) > 2048 {
 			t.Fatal("disk count or encoding limit exceeded")
 		}
+		if disks[0].Overlay && (disks[0].Import || len(disks) < 2 || !disks[1].Upper) {
+			t.Fatal("invalid overlay root")
+		}
 		for i, disk := range disks {
 			if disk.Device != "vd"+string(rune('a'+i)) {
 				t.Fatalf("invalid device %q", disk.Device)
+			}
+			if disk.Upper {
+				if i != 1 || !disks[0].Overlay || !disk.New || disk.Path != "" || disk.Import || disk.Overlay {
+					t.Fatal("invalid upper disk")
+				}
+				continue
 			}
 			if !strings.HasPrefix(disk.Path, "/") || path.Clean(disk.Path) != disk.Path || strings.ContainsAny(disk.Path, "\x00\r\n") {
 				t.Fatalf("unsafe path %q", disk.Path)
@@ -140,7 +150,7 @@ func FuzzBootDisks(f *testing.F) {
 				}
 				continue
 			}
-			if disk.Import {
+			if disk.Import || disk.Overlay {
 				t.Fatal("work disk imports")
 			}
 			for _, reserved := range []string{"/", "/.naoki", "/proc", "/sys", "/dev", "/run", "/tmp", "/var/tmp"} {
@@ -149,6 +159,9 @@ func FuzzBootDisks(f *testing.F) {
 				}
 			}
 			for _, previous := range disks[1:i] {
+				if previous.Upper {
+					continue
+				}
 				if disk.Path == previous.Path || strings.HasPrefix(disk.Path, previous.Path+"/") || strings.HasPrefix(previous.Path, disk.Path+"/") {
 					t.Fatal("overlapping mounts")
 				}

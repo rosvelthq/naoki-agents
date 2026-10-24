@@ -27,28 +27,39 @@ type BootSpec struct {
 
 // Devices are addressed by the fixed Firecracker drive order, never by UUID.
 type BootDisk struct {
-	Device string `json:"device"`
-	Path   string `json:"path"`
-	New    bool   `json:"new,omitempty"`
-	Import bool   `json:"import,omitempty"`
+	Device  string `json:"device"`
+	Path    string `json:"path"`
+	New     bool   `json:"new,omitempty"`
+	Import  bool   `json:"import,omitempty"`
+	Overlay bool   `json:"overlay,omitempty"`
+	Upper   bool   `json:"upper,omitempty"`
 }
 
 func ValidateBootDisks(disks []BootDisk) error {
 	if len(disks) == 0 || len(disks) > 26 {
 		return fmt.Errorf("invalid disk count")
 	}
+	if disks[0].Overlay && (disks[0].Import || len(disks) < 2 || !disks[1].Upper) {
+		return fmt.Errorf("overlay root requires an upper disk and cannot import")
+	}
 	for i, d := range disks {
 		if d.Device != fmt.Sprintf("vd%c", 'a'+i) {
 			return fmt.Errorf("invalid disk order")
 		}
 		if i == 0 {
-			if d.Path != "/" || d.New {
+			if d.Path != "/" || d.New || d.Upper {
 				return fmt.Errorf("invalid root disk")
 			}
 			continue
 		}
-		if d.Import {
-			return fmt.Errorf("only root may import")
+		if d.Import || d.Overlay {
+			return fmt.Errorf("only root may import or overlay")
+		}
+		if d.Upper {
+			if i != 1 || !disks[0].Overlay || !d.New || d.Path != "" {
+				return fmt.Errorf("invalid overlay upper disk")
+			}
+			continue
 		}
 		if !strings.HasPrefix(d.Path, "/") || path.Clean(d.Path) != d.Path || strings.ContainsAny(d.Path, "\x00\n\r") {
 			return fmt.Errorf("invalid mount path")
@@ -59,6 +70,9 @@ func ValidateBootDisks(disks []BootDisk) error {
 			}
 		}
 		for _, previous := range disks[1:i] {
+			if previous.Upper {
+				continue
+			}
 			if d.Path == previous.Path || strings.HasPrefix(d.Path, previous.Path+"/") || strings.HasPrefix(previous.Path, d.Path+"/") {
 				return fmt.Errorf("overlapping mounts")
 			}

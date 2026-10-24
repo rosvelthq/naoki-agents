@@ -160,8 +160,9 @@ The jail layout is `<base>/<firecracker executable basename>/<id>/root/`:
 
 - `resources/vmlinux`, `resources/config.json`: root-owned, readable hard links.
 - `resources/rootfs.ext4`, `resources/ephemeral-N.ext4`: hard links to per-VM
-  writable disks, owned by the VM UID/GID with mode 0600. Shared templates are
-  never chowned or linked into a jail.
+  writable disks, owned by the VM UID/GID with mode 0600. VERIFY also has a
+  private `resources/upper.ext4`; its shared `resources/lower.ext4` photo is
+  root-owned 0644 and is never chowned. Other shared templates are not linked.
 - `run/firecracker.sock`: API socket. `run/vsock.sock`: guest control socket.
   `run/` is private to the VM UID; `<vmDir>/vsock.sock` is a host-side symlink
   to the latter socket. The VMM config uses `/run/vsock.sock` inside the jail.
@@ -544,7 +545,9 @@ Private verify photos are `image-builds/<repository-scoped-key>/template.ext4`.
 Running VMs retain template references; active VERIFY/publish references protect
 pending photos from expiry. Cache budgets may temporarily be exceeded while in use.
 
-`NAOKI_VERIFY_PARALLEL` bounds concurrent VERIFY steps per request (default `4`, range `1`–`16`; `1` runs sequentially; invalid values log a warning and use `4`).
+`NAOKI_VERIFY_PARALLEL` bounds concurrent VERIFY steps per request (default `8`, range `1`–`16`; `1` runs sequentially; invalid values log a warning and use `8`).
+
+Every VM drive and interface gets a generous Firecracker rate limiter, so one VM cannot take the node's whole disk or uplink: `NAOKI_VM_DISK_MBPS` (default `1000`), `NAOKI_VM_DISK_IOPS` (default `50000`) and `NAOKI_VM_NET_MBITPS` (default `500`, each direction). Each allows a one-time burst of twice its rate; `0` disables that limit.
 
 Phase timings are nknode log records `phase op=… id=… name=… ms=…` (service
 journal or foreground stderr): resolve/pull, clone/import/photo, VMM start,
@@ -629,9 +632,22 @@ outputs. Raw bytes determine the DiffID; BestSpeed gzip produces the blob hash.
 It writes OCI JSON directly from base image metadata plus IMAGE.CMD and a default
 PATH only when missing; build environment variables never enter the config.
 
-After successful export the host stops that VM, takes one sparse verify-only
-photo, and retains it with the pending build. Each VERIFY step clones that
-private photo and reapplies IMAGE.ENV/WORKDIR. Expiry or successful publication
-removes it. Publication uses the existing OCI uploader; later boots of the
+After successful export the host stops that VM and retains its sparse root as
+a verify-only photo, root-owned 0644 in a root-owned 0700 host directory. Each
+VERIFY step shares that photo as read-only vda and gets a fresh, truncate-only
+sparse vdb of the same logical size, reserved like a new work disk. Existing
+work disks follow at vdc onward. Trusted init mounts vda at `/lower` with `ro`
+(no `noload`, no resize; journal recovery fails on the read-only device), seeds
+and grows vdb at `/upper`, creates `upper` and `work` directories there (0755),
+and mounts overlayfs at `/newroot`. Work disks and trusted tmpfs follow as usual.
+Switch-root cleanup skips the lower/upper device IDs and leaves those mounts on
+the old initramfs; only `/newroot` is moved, followed by chroot, cwd reset and
+exec, with no old-root directory descriptors retained. Thus the private backing
+mounts are outside the workload root and cannot be reached through `/lower` or
+`/upper` there. IMAGE.ENV/WORKDIR are reapplied. The photo stays read-locked during
+setup and reference-counted while in use; jail staging hardlinks it read-only
+without changing ownership. Interrupted overlay VERIFY VMs are stopped during
+restart reconciliation and their private disks/jails are garbage-collected.
+Expiry or successful publication removes the photo after its users finish. Publication uses the existing OCI uploader; later boots of the
 published image use the normal guest import path. With the flag off, the legacy
 and H3 paths retain their existing behavior.

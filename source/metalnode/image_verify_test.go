@@ -266,7 +266,7 @@ func TestVerifyParallelFromEnv(t *testing.T) {
 	for _, tc := range []struct {
 		value string
 		want  int
-	}{{"", 4}, {"1", 1}, {"16", 16}, {" 2 ", 2}, {"0", 4}, {"-1", 4}, {"17", 4}, {"bad", 4}} {
+	}{{"", 8}, {"1", 1}, {"16", 16}, {" 2 ", 2}, {"0", 8}, {"-1", 8}, {"17", 8}, {"bad", 8}} {
 		t.Run(tc.value, func(t *testing.T) {
 			t.Setenv("NAOKI_VERIFY_PARALLEL", tc.value)
 			if got := verifyParallelFromEnv(); got != tc.want {

@@ -346,7 +346,7 @@ func (s *server) handleCreate(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, ecosystem.CodeInvalid, "invalid projectId")
 		return
 	}
-	ctxPhases := withPhases(r.Context(), "env", projectID)
+	ctxPhases := withGuestResolveCache(withPhases(r.Context(), "env", projectID))
 	defer startPhase(ctxPhases, "total")()
 	admissionDone := startPhase(ctxPhases, "admission-reserve")
 	defer admissionDone()
@@ -777,6 +777,10 @@ func (s *server) bootEnvWithControlUpgrade(ctx context.Context, p *project, env 
 }
 
 func (s *server) bootEnvUsingBackend(ctx context.Context, p *project, env ecosystem.WireUnitSpec, upgradeControl bool, backend string) (ecosystem.WireUnit, error) {
+	return s.bootEnvWithOverlay(ctx, p, env, upgradeControl, backend, false)
+}
+
+func (s *server) bootEnvWithOverlay(ctx context.Context, p *project, env ecosystem.WireUnitSpec, upgradeControl bool, backend string, overlay bool) (ecosystem.WireUnit, error) {
 	if ctx.Value(phaseKey{}) == nil && validRuntimeID(p.jobID) {
 		ctx = withPhases(ctx, "env", p.jobID)
 		defer startPhase(ctx, "total")()
@@ -794,6 +798,9 @@ func (s *server) bootEnvUsingBackend(ctx context.Context, p *project, env ecosys
 	name := strings.TrimSpace(env.Name)
 	image := strings.TrimSpace(env.Image)
 	rootfsTemplate := strings.TrimSpace(env.RootfsTemplate)
+	if overlay && (backend != guestDisksBackend || rootfsTemplate == "") {
+		return ecosystem.WireUnit{}, errors.New("overlay requires a guest-disks verify photo")
+	}
 	if name == "" || (image == "" && rootfsTemplate == "") {
 		return ecosystem.WireUnit{}, errors.New("name and image or rootfs template required")
 	}
@@ -881,9 +888,19 @@ func (s *server) bootEnvUsingBackend(ctx context.Context, p *project, env ecosys
 	}()
 	if rootfsTemplate != "" {
 		lock := templateLock(rootfsTemplate)
-		lock.Lock()
-		rootfsErr = cloneTemplate(rootfsTemplate)
-		lock.Unlock()
+		lock.RLock()
+		if overlay {
+			retainTemplate(rootfsTemplate)
+			retainedTemplate = rootfsTemplate
+			rootfs = rootfsTemplate
+			ociSpec, rootfsErr = readTemplateStartSpec(rootfsTemplate)
+			if rootfsErr == nil {
+				rootfsErr = s.reserveRootfsBytes(p, name, ephemeralEstimateBytes)
+			}
+		} else {
+			rootfsErr = cloneTemplate(rootfsTemplate)
+		}
+		lock.RUnlock()
 	} else if backend == guestDisksBackend {
 		importing, ociSpec, rootfsErr = prepareGuestImage(ctx, image, rootfs, env.RootfsSizeMB, cloneTemplate, func(size uint64) error { return s.reserveRootfsBytes(p, name, addResource(size, size)) })
 		if rootfsErr == nil && importing != nil {
@@ -940,6 +957,27 @@ func (s *server) bootEnvUsingBackend(ctx context.Context, p *project, env ecosys
 	ephemeralMounts := resolveEphemeralMounts(env.Mounts)
 	drives := []any{bootRootDrive(backend, rootfs)}
 	resources := []string{filepath.Join(dataDir, "vmlinux"), rootfs, filepath.Join(vmDir, "config.json")}
+	var readOnly []string
+	if overlay {
+		drives[0].(map[string]any)["is_read_only"] = true
+		readOnly = append(readOnly, rootfs)
+		upper := filepath.Join(vmDir, "upper.ext4")
+		info, err := os.Stat(rootfs)
+		if err != nil {
+			abortNet()
+			return ecosystem.WireUnit{}, err
+		}
+		if info.Size()%(1<<20) != 0 {
+			abortNet()
+			return ecosystem.WireUnit{}, errors.New("verify photo size must be whole MiB")
+		}
+		if err := createGuestWorkDisk(upper, int(info.Size()>>20)); err != nil {
+			abortNet()
+			return ecosystem.WireUnit{}, err
+		}
+		resources = append(resources, upper)
+		drives = append(drives, map[string]any{"drive_id": "upper", "path_on_host": upper, "is_root_device": false, "is_read_only": false})
+	}
 	if backend == guestDisksBackend {
 		resources = append(resources, initramfsPath())
 	}
@@ -964,7 +1002,7 @@ func (s *server) bootEnvUsingBackend(ctx context.Context, p *project, env ecosys
 
 	fcSock := filepath.Join(vmDir, "firecracker.sock")
 	cfgPath := filepath.Join(vmDir, "config.json")
-	boot, err := bootSource(backend, filepath.Join(dataDir, "vmlinux"), initramfsPath(), podIP, p.gateway, ephemeralMounts, importing != nil)
+	boot, err := bootSourceWithOverlay(backend, filepath.Join(dataDir, "vmlinux"), initramfsPath(), podIP, p.gateway, ephemeralMounts, importing != nil, overlay)
 	if err != nil {
 		abortNet()
 		return ecosystem.WireUnit{}, err
@@ -987,8 +1025,9 @@ func (s *server) bootEnvUsingBackend(ctx context.Context, p *project, env ecosys
 		},
 	}
 	applyNestedVirtPolicy(cfg, runtime.GOARCH, os.Getenv("NAOKI_EXPOSE_NESTED_VIRT"))
+	applyIOLimits(cfg)
 	if jail != nil {
-		if err := translateJailConfig(cfg, vmDir); err != nil {
+		if err := translateJailConfig(cfg, vmDir, readOnly...); err != nil {
 			abortNet()
 			return ecosystem.WireUnit{}, err
 		}
@@ -1000,7 +1039,7 @@ func (s *server) bootEnvUsingBackend(ctx context.Context, p *project, env ecosys
 
 	if jail != nil {
 		stageDone := startPhase(ctx, "jail-stage")
-		err := stageJail(jail, resources)
+		err := stageJail(jail, resources, readOnly...)
 		stageDone()
 		if err != nil {
 			abortNet()

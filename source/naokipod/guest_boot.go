@@ -43,11 +43,24 @@ func planGuestInit(cmdline string) ([]initStep, error) {
 		return nil, err
 	}
 	steps := []initStep{{Kind: "mount", Device: "/dev/vda", Target: "/newroot"}, {Kind: "grow", Device: "/dev/vda", Target: "/newroot"}}
+	if disks[0].Overlay {
+		steps = []initStep{
+			{Kind: "lower", Device: "/dev/vda", Target: "/lower"},
+			{Kind: "seed", Device: "/dev/vdb"},
+			{Kind: "mount", Device: "/dev/vdb", Target: "/upper"},
+			{Kind: "grow", Device: "/dev/vdb", Target: "/upper"},
+			{Kind: "empty", Target: "/upper"},
+			{Kind: "overlay", Target: "/newroot"},
+		}
+	}
 	if disks[0].Import {
 		steps = append([]initStep{{Kind: "seed", Device: "/dev/vda"}}, steps...)
 		steps = append(steps, initStep{Kind: "empty", Target: "/newroot"}, initStep{Kind: "import", Device: "/dev/vda", Target: "/newroot"}, initStep{Kind: "grow", Device: "/dev/vda", Target: "/newroot"})
 	}
 	for _, disk := range disks[1:] {
+		if disk.Upper {
+			continue
+		}
 		dev, dest := "/dev/"+disk.Device, "/newroot"+disk.Path
 		if disk.New {
 			steps = append(steps, initStep{Kind: "seed", Device: dev})

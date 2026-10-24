@@ -219,7 +219,7 @@ func (s *server) materializeImageBuild(ctx context.Context, fp string, req image
 	if err != nil {
 		return imageBuildResponse{}, err
 	}
-	ctx = withPhases(ctx, "build", tag[:16])
+	ctx = withGuestResolveCache(withPhases(ctx, "build", tag[:16]))
 	defer startPhase(ctx, "total")()
 	admissionDone := startPhase(ctx, "admission-reserve")
 	defer admissionDone()
@@ -440,7 +440,7 @@ func (s *server) materializeImageBuild(ctx context.Context, fp string, req image
 		}
 		// The only retained disk is a sparse verify-only photo of the clean RO root.
 		photoDone := startPhase(ctx, "build-root-photo")
-		err = cloneGuestRootfs(rootfs, ext4Path, 0)
+		err = keepStoppedGuestRoot(rootfs, ext4Path)
 		photoDone()
 		if err != nil {
 			return fail(err)
@@ -536,6 +536,18 @@ func fingerprintTag(fp string) (string, error) {
 	return fp, nil
 }
 
+// Tests run unprivileged and cannot create root-owned photos.
+var verifyPhotoShareable = readOnlyJailResource
+
+// Photos kept before overlay verify are root 0600: clone those as before.
+func verifyUsesOverlay(backend, photo string) bool {
+	if backend != guestDisksBackend {
+		return false
+	}
+	info, err := os.Lstat(photo)
+	return err == nil && info.Mode().IsRegular() && verifyPhotoShareable(info)
+}
+
 func (s *server) verifyImageBuildStep(ctx context.Context, pend *pendingImageBuild, workdir, step string, index int) error {
 	if pend.restored {
 		if pend.hadEnv {
@@ -569,10 +581,15 @@ func (s *server) verifyImageBuildStep(ctx context.Context, pend *pendingImageBui
 		CPU:            cmp.Or(pend.vcpu, defaultBuildVCPU),
 		Memory:         cmp.Or(pend.memMiB, defaultBuildMemMiB) * 1024 * 1024,
 		Ports:          []ecosystem.WirePort{{Port: 8022}},
-		// Reapply the BUILD environment to the verification clone.
+		// Reapply the BUILD environment to the verification VM.
 		Env: pend.env,
 	}
-	if err := s.reserveResources(p, []ecosystem.WireUnitSpec{env}, ctx); err != nil {
+	backend := pend.diskBackend
+	if backend == "" {
+		backend = legacyDisksBackend
+	}
+	overlay := verifyUsesOverlay(backend, pend.ext4Path)
+	if err := s.reserveResourcesWithOverlay(p, []ecosystem.WireUnitSpec{env}, ctx, overlay); err != nil {
 		return err
 	}
 	admissionDone()
@@ -580,11 +597,7 @@ func (s *server) verifyImageBuildStep(ctx context.Context, pend *pendingImageBui
 	if err := ensureJobBridge(ctx, p); err != nil {
 		return fmt.Errorf("bridge: %w", err)
 	}
-	backend := pend.diskBackend
-	if backend == "" {
-		backend = legacyDisksBackend
-	}
-	if _, err := s.bootEnvUsingBackend(ctx, p, env, pend.restored, backend); err != nil {
+	if _, err := s.bootEnvWithOverlay(ctx, p, env, pend.restored, backend, overlay); err != nil {
 		return fmt.Errorf("boot image: %w", err)
 	}
 	if err := refreshJobDNS(ctx, p); err != nil {

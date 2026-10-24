@@ -360,21 +360,6 @@ func (s *server) materializeImageBuild(ctx context.Context, fp string, req image
 	}
 
 	rootfs := v.rootfs
-	if v.diskBackend == guestDisksBackend {
-		// The disk checks and the export cap below measure the root's host
-		// allocation. Writes from the last steps (git-ensure installs git on
-		// minimal bases) are still in the guest page cache until synced, so an
-		// unsynced root looks smaller and its export overruns the cap. A guest
-		// that refuses to sync only shrinks its own cap.
-		syncDone := startPhase(ctx, "guest-sync")
-		syncCtx, syncCancel := context.WithTimeout(ctx, 2*time.Minute)
-		_, _ = podExec(syncCtx, v, ecosystem.WirePodExecRequest{
-			Argv:           []string{"/bin/sh", "-c", "sync"},
-			TimeoutSeconds: 60,
-		})
-		syncCancel()
-		syncDone()
-	}
 	if v.diskBackend != guestDisksBackend {
 		// Persist filesystem before we kill Firecracker and mount the disk.
 		quiesceDone := startPhase(ctx, "export-quiesce")
@@ -400,12 +385,16 @@ func (s *server) materializeImageBuild(ctx context.Context, fp string, req image
 		time.Sleep(2 * time.Second)
 		stopDone()
 	}
-	disks, err := buildVMDisks(v)
-	if err != nil {
-		return fail(err)
-	}
-	if err := checkBuildDisksForBackend(v.diskBackend, disks...); err != nil {
-		return fail(err)
+	// A guest-disks VM is still running here, so its disks are measured after
+	// the export freezes them (validateGuestExport), never now.
+	if v.diskBackend != guestDisksBackend {
+		disks, err := buildVMDisks(v)
+		if err != nil {
+			return fail(err)
+		}
+		if err := checkBuildDisksForBackend(v.diskBackend, disks...); err != nil {
+			return fail(err)
+		}
 	}
 
 	cmd := append([]string(nil), req.Cmd...)
@@ -417,8 +406,12 @@ func (s *server) materializeImageBuild(ctx context.Context, fp string, req image
 		return fail(fmt.Errorf("encode IMAGE.CMD: %w", err))
 	}
 
-	if err := s.reserveBuildOutput(p, rootfs); err != nil {
-		return fail(err)
+	// Legacy builds copy and export after this point, so they reserve the
+	// output ahead. Guest-disks output is authorized chunk by chunk as written.
+	if v.diskBackend != guestDisksBackend {
+		if err := s.reserveBuildOutput(p, rootfs); err != nil {
+			return fail(err)
+		}
 	}
 
 	buildsDir := filepath.Join(dataDir, "image-builds")

@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -62,9 +63,6 @@ func exportFixture(t *testing.T) (*server, *project, string, string) {
 		t.Fatal(err)
 	}
 	s.reservations = map[*project]map[string]resourceCommitment{p: {}}
-	if err := s.reserveBuildOutput(p, root); err != nil {
-		t.Fatal(err)
-	}
 	return s, p, root, filepath.Join(t.TempDir(), "layout")
 }
 
@@ -125,18 +123,7 @@ func TestGuestExportRejectsHTTPEncoding(t *testing.T) {
 }
 
 func TestGuestExportCapsAndHeadroom(t *testing.T) {
-	isolateLimits(t)
-	t.Setenv("NAOKI_NODE_BUILD_MAX_BYTES", "9000")
-	t.Setenv("NAOKI_NODE_BUILD_MAX_FILES", "2")
-	for _, tc := range []struct {
-		root, reserve uint64
-		want          int64
-	}{{1000, 20000, 3148}, {10000, 20000, 9000}, {10000, 4000, 4000}} {
-		if got := guestExportCap(tc.root, tc.reserve); got != tc.want {
-			t.Fatalf("cap=%d want %d", got, tc.want)
-		}
-	}
-	for _, stage := range []string{"before", "during", "inodes", "root-growth", "output-reservation", "cap"} {
+	for _, stage := range []string{"before", "during", "inodes", "chunk", "root-growth", "cap"} {
 		t.Run(stage, func(t *testing.T) {
 			s, p, root, out := exportFixture(t)
 			calls := 0
@@ -149,18 +136,19 @@ func TestGuestExportCapsAndHeadroom(t *testing.T) {
 				if stage == "inodes" && calls >= 4 {
 					fs.freeInodes = 1
 				}
+				if stage == "chunk" {
+					// Room for the request itself but not for one more chunk.
+					fs.free = fs.total - percent(fs.total, 80) + 128<<10
+				}
 				return fs, nil
 			}
-			if stage == "cap" {
+			switch stage {
+			case "cap":
 				t.Setenv("NAOKI_NODE_BUILD_MAX_BYTES", "100")
+			case "root-growth":
+				t.Setenv("NAOKI_NODE_BUILD_MAX_BYTES", strconv.Itoa(3<<20))
 			}
 			body := bytes.Repeat([]byte("x"), 1<<20)
-			if stage == "output-reservation" {
-				body = make([]byte, 1536<<10)
-				if _, err := rand.Read(body); err != nil {
-					t.Fatal(err)
-				}
-			}
 			fakeExportAgent(t, http.Header{"Content-Type": {"application/x-tar"}}, body, func() {
 				if stage == "root-growth" {
 					if err := os.WriteFile(root, bytes.Repeat([]byte("x"), 4<<20), 0600); err != nil {
@@ -180,6 +168,27 @@ func TestGuestExportCapsAndHeadroom(t *testing.T) {
 				t.Fatal("stream guard never exercised")
 			}
 		})
+	}
+}
+
+// The export may be far larger than the root's allocated blocks: sparse files
+// stream at their full size, and a guest may still be flushing when the host
+// asks. Neither is a reason to fail; only the node budget and the build limit are.
+func TestGuestExportLargerThanRootAllocation(t *testing.T) {
+	s, p, root, out := exportFixture(t)
+	if err := os.WriteFile(root, []byte("tiny"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(root, 1<<30); err != nil {
+		t.Fatal(err)
+	}
+	body := make([]byte, 8<<20)
+	if _, err := rand.Read(body); err != nil {
+		t.Fatal(err)
+	}
+	fakeExportAgent(t, http.Header{"Content-Type": {"application/x-tar"}}, body, nil)
+	if _, err := s.exportGuestImage(context.Background(), p, &vm{}, root, out, nil); err != nil {
+		t.Fatal(err)
 	}
 }
 

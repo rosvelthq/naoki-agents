@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"log"
 	"math"
 	"net/http"
 	"os"
@@ -149,8 +148,8 @@ func copyGuestExport(dst io.Writer, src io.Reader) (int64, error) {
 }
 
 func (s *server) exportGuestImage(ctx context.Context, p *project, v *vm, root, layout string, cmd []string) (digest string, result error) {
-	guard, err := s.guestExportGuard(p, root)
-	if err != nil {
+	gate := exportWriteGate{s: s}
+	if err := gate.allow(0); err != nil {
 		return "", err
 	}
 	defer func() {
@@ -187,7 +186,7 @@ func (s *server) exportGuestImage(ctx context.Context, p *project, v *vm, root, 
 	// times overlap; they are not additive phases.
 	defer startPhase(ctx, "export-stream")()
 	defer startPhase(ctx, "gzip-digest")()
-	digest, err = buildGuestOCI(&checkedExportReader{Reader: resp.Body, check: guard.check}, layout, exportedGuestConfig(v.ociSpec, cmd), guard.capBytes)
+	digest, err = buildGuestOCI(&checkedExportReader{Reader: resp.Body, allow: gate.allow}, layout, exportedGuestConfig(v.ociSpec, cmd), buildMaxBytes())
 	if err != nil {
 		return "", err
 	}
@@ -199,46 +198,38 @@ func (s *server) exportGuestImage(ctx context.Context, p *project, v *vm, root, 
 
 type checkedExportReader struct {
 	io.Reader
-	check func() error
+	allow func(int) error
 }
 
+// Each chunk is authorized before it is read, so the host stops before the
+// output would cross the disk budget instead of after.
 func (r *checkedExportReader) Read(p []byte) (int, error) {
-	if err := r.check(); err != nil {
+	if err := r.allow(len(p)); err != nil {
 		return 0, err
 	}
 	return r.Reader.Read(p)
 }
 
-type guestExportGuard struct {
-	capBytes int64
-	check    func() error
+// exportWriteGate is the one place that authorizes host disk writes for a
+// guest-disks build export. It never estimates the output from the guest's
+// disk: the guest may still be writing it, and sparse files make allocated
+// blocks a poor predictor of a tar stream. statfs already counts what has
+// been written, so each chunk only needs room for itself.
+type exportWriteGate struct{ s *server }
+
+func (g exportWriteGate) allow(n int) error {
+	g.s.mu.Lock()
+	defer g.s.mu.Unlock()
+	return g.s.checkDiskHeadroomLocked(resourceCommitment{disk: uint64(max(n, 0))})
 }
 
-func guestExportCap(allocated, reservation uint64) int64 {
-	files := min(limitValue("NAOKI_NODE_BUILD_MAX_FILES", 2000000), uint64(ecosystem.GuestImageMaxFiles))
-	overhead := files * 1024
-	rootCap := addResource(addResource(allocated, allocated/10), overhead)
-	return int64(min(limitValue("NAOKI_NODE_BUILD_MAX_BYTES", 20<<30), reservation, rootCap, uint64(math.MaxInt64-1)))
+func buildMaxBytes() int64 {
+	return int64(min(limitValue("NAOKI_NODE_BUILD_MAX_BYTES", 20<<30), uint64(math.MaxInt64-1)))
 }
-func (s *server) guestExportGuard(p *project, root string) (guestExportGuard, error) {
-	allocated, err := allocatedFileBytes(root)
-	if err != nil {
-		return guestExportGuard{}, err
-	}
-	s.mu.Lock()
-	reservation := s.reservations[p][""].disk
-	s.mu.Unlock()
-	log.Printf("guest export cap: root_allocated=%d build_output_reservation=%d cap=%d", allocated, reservation, guestExportCap(allocated, reservation))
-	guard := guestExportGuard{capBytes: guestExportCap(allocated, reservation), check: func() error {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		return s.checkDiskHeadroomLocked(resourceCommitment{})
-	}}
-	if guard.capBytes <= 0 {
-		return guard, fmt.Errorf("guest export requires a build output reservation")
-	}
-	return guard, guard.check()
-}
+
+// validateGuestExport runs once the guest root is read-only (after the export
+// stream) or the VM has stopped, so the sizes it reads are final rather than a
+// snapshot of a disk the guest is still writing.
 func (s *server) validateGuestExport(p *project, root, layout string) error {
 	allocated, err := allocatedFileBytes(root)
 	if err != nil {
@@ -247,25 +238,7 @@ func (s *server) validateGuestExport(p *project, root, layout string) error {
 	if err := (buildUsage{bytes: allocated}).check(); err != nil {
 		return err
 	}
-	var output uint64
-	err = filepath.WalkDir(layout, func(path string, entry os.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if entry.IsDir() {
-			return nil
-		}
-		n, err := allocatedFileBytes(path)
-		output = addResource(output, n)
-		return err
-	})
-	if err != nil {
-		return err
-	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if addResource(allocated, output) > s.reservations[p][""].disk {
-		return fmt.Errorf("guest export exceeds build output reservation after root remeasurement")
-	}
 	return s.checkDiskHeadroomLocked(resourceCommitment{})
 }

@@ -560,6 +560,21 @@ v1.11's jailer panics on Lima hosts missing
 build/export/verify/publish, then restart with the flag off while a VM is running.
 
 
+**Second instance on one host.** Set `NAOKI_METALNODE_INSTANCE=g` (one lowercase
+letter `g`–`z` except `n`; unset/empty keeps all existing names). Before startup,
+a named instance requires explicit non-default `NAOKI_METALNODE_DATA_DIR`,
+`NAOKI_METALNODE_STATE`, `NAOKI_METALNODE_ADDR`, `NAOKI_METALNODE_SUBNET_PREFIX`,
+`NAOKI_JAILER_CHROOT_BASE`, `NAOKI_JAILER_UID_MIN`,
+`NAOKI_NODE_PUBLISH_PORT_MIN`/`NAOKI_NODE_PUBLISH_PORT_MAX`, and
+`NAOKI_OCI_CACHE_DIR`. Keep paths, addresses, subnets and UID/publish-port ranges
+distinct and non-overlapping with the other instance's actual configuration;
+the startup guard compares against stock defaults, not another daemon's env.
+Named bridges, TAPs, firewall chains and jumps are isolated even from an older
+nknode binary. Host admission budgets (memory and disk percentage) are computed
+per instance, so two instances can overcommit together. The pre-existing
+`systemctl stop dnsmasq` in network setup is host-wide.
+
+
 The booting VM imports a cold image itself; no helper VM is used. The host
 resolves the Linux manifest, reads bounded config JSON, and verifies/caches only
 compressed blob bytes. The template key is the manifest digest, architecture

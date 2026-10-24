@@ -70,13 +70,15 @@ func allocatedSubnet(subnet string) bool {
 }
 
 func concreteNodeBridge(bridge string) bool {
-	return strings.HasPrefix(bridge, "br-n") && !strings.ContainsAny(bridge, "+!\"'\\")
+	return isNodeBridge(bridge) && !strings.ContainsAny(bridge, "+!\"'\\")
 }
 
 // Match only the rule forms enableBridgeEgress installs. In particular, never
 // delete wildcard bridge rules, other targets, comments, or extra restrictions.
 func bridgeEgressRule(table string, args []string) (bridge, subnet string, ok bool) {
-	if len(args) < 2 || args[0] != "-A" || slices.Contains(args, "br-n+") {
+	if len(args) < 2 || args[0] != "-A" || slices.ContainsFunc(args, func(arg string) bool {
+		return strings.HasPrefix(arg, "br-") && strings.HasSuffix(arg, "+")
+	}) {
 		return "", "", false
 	}
 	if table == "nat" {

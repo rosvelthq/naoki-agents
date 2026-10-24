@@ -65,7 +65,7 @@ func jobSubnetOctet(jobID string) int {
 
 func bridgeName(jobID string) string {
 	sum := sha256.Sum256([]byte(strings.TrimSpace(jobID)))
-	return fmt.Sprintf("br-n%x", sum[:5])
+	return fmt.Sprintf("%s%x", instanceBridgePrefix(), sum[:5])
 }
 
 func ensureJobBridge(ctx context.Context, p *project) error {
@@ -309,10 +309,11 @@ func killListenersOnPort(port int) {
 // Boot path is reconcileRuntime in reconcile.go.
 
 func isNaokiTap(name string) bool {
-	if len(name) != 10 || !strings.HasPrefix(name, "nt") {
+	prefix := instanceTapPrefix()
+	if len(name) != len(prefix)+8 || !strings.HasPrefix(name, prefix) {
 		return false
 	}
-	for _, r := range name[2:] {
+	for _, r := range name[len(prefix):] {
 		if !((r >= '0' && r <= '9') || (r >= 'a' && r <= 'f')) {
 			return false
 		}
@@ -561,7 +562,7 @@ func scanDNS(match func(cmdline string) bool) []int {
 }
 
 // dnsBridge returns the project bridge a dnsmasq cmdline serves. Only bridges
-// this node creates (br-n…) count, so a host dnsmasq is never a candidate. The
+// this instance creates count, so a host dnsmasq is never a candidate. The
 // sudo that launched it carries the same arguments and is skipped: killing
 // dnsmasq ends it.
 func dnsBridge(cmdline string) (string, bool) {
@@ -571,7 +572,7 @@ func dnsBridge(cmdline string) (string, bool) {
 	}
 	for _, arg := range args[1:] {
 		bridge, ok := strings.CutPrefix(arg, "--interface=")
-		if ok && strings.HasPrefix(bridge, "br-n") {
+		if ok && isNodeBridge(bridge) {
 			return bridge, true
 		}
 	}
@@ -583,6 +584,19 @@ func dnsBridge(cmdline string) (string, bool) {
 // a substring match over the whole blob is not: --address=/x/10.57.31.2 must not
 // be mistaken for --listen-address=10.57.31.2.
 func isDNSCmdline(cmdline, want string) bool {
+	// Gateway cleanup must respect the interface namespace too. Keep the
+	// legacy fallback for cmdlines without an interface on the default node.
+	bridge, owned := dnsBridge(cmdline)
+	if instance != "" && !owned {
+		return false
+	}
+	if bridge == "" {
+		for _, arg := range strings.Split(cmdline, "\x00") {
+			if name, ok := strings.CutPrefix(arg, "--interface="); ok && strings.HasPrefix(name, "br-") && !isNodeBridge(name) {
+				return false
+			}
+		}
+	}
 	args := strings.Split(strings.TrimRight(cmdline, "\x00"), "\x00")
 	found := false
 	isDNS := false
@@ -613,7 +627,7 @@ func teardownVMNetwork(v *vm) {
 }
 
 func teardownJobBridge(bridge, subnet string) {
-	if bridge == "" {
+	if !isNodeBridge(bridge) {
 		return
 	}
 	ctx := context.Background()

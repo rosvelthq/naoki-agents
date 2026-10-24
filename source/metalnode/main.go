@@ -124,6 +124,14 @@ func main() {
 // runtimes instead of wiping host networking, and on SIGTERM detaches without
 // destroying Firecracker children (see systemd KillMode=process).
 func runServe() {
+	var err error
+	instance, err = parseInstance(os.Getenv("NAOKI_METALNODE_INSTANCE"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	if err := validateInstanceConfig(instance); err != nil {
+		log.Fatal(err)
+	}
 	lock, err := acquireServeLock()
 	if err != nil {
 		log.Fatal(err)
@@ -1523,7 +1531,7 @@ func runCmd(ctx context.Context, name string, args ...string) error {
 
 func tapName(jobID, envName string) string {
 	sum := sha256.Sum256([]byte(jobID + ":" + envName))
-	name := fmt.Sprintf("nt%x", sum[:4])
+	name := fmt.Sprintf("%s%x", instanceTapPrefix(), sum[:4])
 	if len(name) > 15 {
 		name = name[:15]
 	}

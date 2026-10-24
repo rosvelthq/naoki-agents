@@ -281,7 +281,7 @@ func discoverLiveVMs(vmRoot string) ([]liveVM, error) {
 				continue
 			}
 			tap, podIP, gateway, rootfs, err := parseFCConfig(cfgPath)
-			if err != nil || tap == "" || podIP == "" {
+			if err != nil || tap == "" || podIP == "" || !runtimeTapOwned(tap) {
 				continue
 			}
 			jail, err := readVMJail(vmDir)
@@ -302,6 +302,10 @@ func discoverLiveVMs(vmRoot string) ([]liveVM, error) {
 				continue
 			}
 			if !checkLinkExists(tap) {
+				continue
+			}
+			bridge := bridgeMasterOfTap(tap)
+			if bridge != "" && !isNodeBridge(bridge) {
 				continue
 			}
 			transport, err := configControlTransport(cfgPath)
@@ -325,7 +329,7 @@ func discoverLiveVMs(vmRoot string) ([]liveVM, error) {
 				Gateway:          gateway,
 				FcPID:            pid,
 				Rootfs:           rootfs,
-				Bridge:           bridgeMasterOfTap(tap),
+				Bridge:           bridge,
 			})
 		}
 	}

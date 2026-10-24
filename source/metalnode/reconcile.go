@@ -234,7 +234,7 @@ func (s *server) adoptDurableProject(id string, dp durableProject) (*project, bo
 		log.Printf("reconcile: project %s expired at %s", id, dp.ExpiresAt.UTC().Format(time.RFC3339))
 		return nil, false
 	}
-	if dp.Bridge == "" || dp.SubnetOctet <= 0 || !linkExists(dp.Bridge) {
+	if !isNodeBridge(dp.Bridge) || dp.SubnetOctet <= 0 || !linkExists(dp.Bridge) {
 		return nil, false
 	}
 
@@ -292,7 +292,7 @@ func looksDiscoveryOnly(dp durableProject) bool {
 }
 
 func adoptDurableVM(dvm durableVM) (*vm, bool) {
-	if strings.TrimSpace(dvm.PodIP) == "" || strings.TrimSpace(dvm.Tap) == "" {
+	if strings.TrimSpace(dvm.PodIP) == "" || strings.TrimSpace(dvm.Tap) == "" || !runtimeTapOwned(dvm.Tap) {
 		return nil, false
 	}
 	if !isFirecrackerPID(dvm.FcPID, dvm.VmDir) {
@@ -398,6 +398,9 @@ var portForwardOwned = func(hostPort int, podIP string, podPort int) bool {
 }
 
 func cleanupDurableProjectResources(dp durableProject) {
+	if dp.Bridge != "" && !isNodeBridge(dp.Bridge) {
+		return
+	}
 	for _, dvm := range dp.VMs {
 		cleanupDurableVMResources(dvm)
 	}
@@ -414,6 +417,9 @@ func cleanupDurableProjectResources(dp durableProject) {
 }
 
 func cleanupDurableVMResources(dvm durableVM) {
+	if !runtimeTapOwned(dvm.Tap) {
+		return
+	}
 	// Never signal a PID that is not Firecracker for this VM dir.
 	if isFirecrackerPID(dvm.FcPID, dvm.VmDir) {
 		_ = stopFirecracker(dvm.FcPID)
@@ -442,7 +448,7 @@ func gcOrphanNetwork(keepBridges, keepTaps map[string]struct{}) {
 		}
 		name := strings.TrimSuffix(strings.Split(fields[1], "@")[0], ":")
 		switch {
-		case strings.HasPrefix(name, "br-n"):
+		case isNodeBridge(name):
 			if _, keep := keepBridges[name]; keep {
 				continue
 			}

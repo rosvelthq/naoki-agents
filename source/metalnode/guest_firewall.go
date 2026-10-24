@@ -28,6 +28,7 @@ func guestFirewallDisabled() bool {
 // guestFirewallChains returns each chain's rules in order, without the
 // `-A <chain>` prefix.
 func guestFirewallChains() map[string][][]string {
+	guestInputChain, guestForwardChain, guestBridges := instanceFirewallNames()
 	return map[string][][]string{
 		guestInputChain: {
 			{"-m", "conntrack", "--ctstate", "RELATED,ESTABLISHED", "-j", "ACCEPT"},
@@ -49,6 +50,7 @@ func guestFirewallChains() map[string][][]string {
 // to ours first. Docker's FORWARD jumps run before anything appended to
 // FORWARD, so DOCKER-USER gets the jump too when it exists.
 func guestFirewallJumps(dockerUser bool) [][2]string {
+	guestInputChain, guestForwardChain, _ := instanceFirewallNames()
 	jumps := [][2]string{{"INPUT", guestInputChain}, {"FORWARD", guestForwardChain}}
 	if dockerUser {
 		jumps = append(jumps, [2]string{"DOCKER-USER", guestForwardChain})
@@ -87,8 +89,9 @@ func ensureGuestFirewall(ctx context.Context, reset bool) error {
 			}
 		}
 	}
+	_, _, bridges := instanceFirewallNames()
 	for _, j := range guestFirewallJumps(iptablesChainExists(ctx, "DOCKER-USER")) {
-		rule := []string{"-i", guestBridges, "-j", j[1]}
+		rule := []string{"-i", bridges, "-j", j[1]}
 		if runCmd(ctx, "sudo", append([]string{"iptables", "-C", j[0]}, rule...)...) == nil {
 			continue
 		}

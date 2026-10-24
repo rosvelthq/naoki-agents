@@ -2150,9 +2150,9 @@ function install(): void {
       send.disabled = true;
       status.textContent = 'Sending…';
       try {
-        const result = await requestHost('design.submit', { element: selected, text: textValue });
-        status.textContent = typeof result === 'string' && result ? result : 'Added to the chat';
-        input.disabled = true;
+        await requestHost('design.submit', { element: selected, text: textValue });
+        // The host confirms with its own toast; the composer has done its job.
+        close();
       } catch (e) {
         status.textContent = '';
         send.disabled = false;

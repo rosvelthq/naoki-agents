@@ -304,7 +304,7 @@ function byClass(name) { return uiNodes().find((el) => el.className.split(/\s+/)
   check(designRequest && designRequest.id && designRequest.payload.text === 'Use a green border' && designRequest.payload.element.ancestors[0].tag === 'article', 'design.submit carries request id, element, ancestors and text');
   dispatch({ naoki: 1, type: 'reply', id: designRequest.id, payload: { id: designRequest.id, ok: true, result: 'Enviado' } }, ALLOWED, parentWin);
   await flushAsync();
-  check(byClass('status').textContent === 'Enviado', 'design.submit reply result is shown');
+  check(!byClass('panel'), 'design.submit success closes the composer (the host shows its own confirmation)');
 
   dispatch({ naoki: 1, type: 'routes.get', id: 'routes' }, ALLOWED, parentWin);
   check(last().msg.type === 'reply' && last().msg.payload.ok && JSON.stringify(last().msg.payload.result) === JSON.stringify(['/p', '/about', '/docs/intro']), 'routes.get still replies');

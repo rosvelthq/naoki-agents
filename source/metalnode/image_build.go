@@ -360,6 +360,21 @@ func (s *server) materializeImageBuild(ctx context.Context, fp string, req image
 	}
 
 	rootfs := v.rootfs
+	if v.diskBackend == guestDisksBackend {
+		// The disk checks and the export cap below measure the root's host
+		// allocation. Writes from the last steps (git-ensure installs git on
+		// minimal bases) are still in the guest page cache until synced, so an
+		// unsynced root looks smaller and its export overruns the cap. A guest
+		// that refuses to sync only shrinks its own cap.
+		syncDone := startPhase(ctx, "guest-sync")
+		syncCtx, syncCancel := context.WithTimeout(ctx, 2*time.Minute)
+		_, _ = podExec(syncCtx, v, ecosystem.WirePodExecRequest{
+			Argv:           []string{"/bin/sh", "-c", "sync"},
+			TimeoutSeconds: 60,
+		})
+		syncCancel()
+		syncDone()
+	}
 	if v.diskBackend != guestDisksBackend {
 		// Persist filesystem before we kill Firecracker and mount the disk.
 		quiesceDone := startPhase(ctx, "export-quiesce")

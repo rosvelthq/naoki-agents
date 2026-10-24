@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"math"
 	"net/http"
 	"os"
@@ -62,7 +63,7 @@ func buildGuestOCI(stream io.Reader, out string, config v1.Config, capBytes int6
 		return "", err
 	}
 	if n > capBytes {
-		return "", fmt.Errorf("export byte cap exceeded")
+		return "", fmt.Errorf("export byte cap exceeded: stream passed %d bytes", capBytes)
 	}
 	if err := zw.Close(); err != nil {
 		return "", err
@@ -227,6 +228,7 @@ func (s *server) guestExportGuard(p *project, root string) (guestExportGuard, er
 	s.mu.Lock()
 	reservation := s.reservations[p][""].disk
 	s.mu.Unlock()
+	log.Printf("guest export cap: root_allocated=%d build_output_reservation=%d cap=%d", allocated, reservation, guestExportCap(allocated, reservation))
 	guard := guestExportGuard{capBytes: guestExportCap(allocated, reservation), check: func() error {
 		s.mu.Lock()
 		defer s.mu.Unlock()

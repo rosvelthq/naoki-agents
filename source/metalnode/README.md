@@ -582,6 +582,56 @@ per instance, so two instances can overcommit together. The pre-existing
 `systemctl stop dnsmasq` in network setup is host-wide.
 
 
+Deploy a named OVH instance with `NAOKI_NODE_INSTANCE=gd`. This deploy name must
+match `[a-z][a-z0-9-]{0,15}`; it is separate from `NAOKI_METALNODE_INSTANCE=g`.
+First copy [the instance example](systemd/nknode-instance.env.example) to
+`/etc/naoki/nknode-gd.env` on the host (root-owned, mode `0640`), preserve the
+stage mirror value and tokens-file path, and adjust the isolated settings.
+The data dir must be `/var/lib/naoki-gd`. Install a trusted Linux-built kernel
+at the example's `NAOKI_KERNEL_SOURCE` path, or omit that input and provision
+`/var/lib/naoki-gd/vmlinux` with its `NAOKI_KERNEL_SHA256` yourself. The host
+needs the initramfs builder's Python 3, binutils, e2fsprogs and gzip dependencies.
+From the repo root, run:
+
+```sh
+NAOKI_NODE_INSTANCE=gd NAOKI_OVH_HOST=ubuntu@naoki-node-1 \
+  bash scripts/metalnode/deploy-ovh-node.sh
+```
+
+The deploy stages sources under `/opt/naoki/instances/gd` (or
+`$NAOKI_OVH_REMOTE_BASE/instances/gd`), builds and checks the pinned Go binaries,
+verifies a private Firecracker/jailer v1.17.0 pair under the instance's `bin/`,
+and replaces `nknode-gd` and `nkpod` by rename. It copies `rootfs/` into
+`/var/lib/naoki-gd/rootfs-src/rootfs`, builds the trusted initramfs on the Linux
+host from the installed static nkpod, and installs it as `0444` under `art/`.
+Only its two initramfs pins are rewritten in the env file; when
+`NAOKI_KERNEL_SOURCE` is set, the kernel is also installed as `0444` by rename
+and its pin updated. Other env settings are preserved. Finally it installs
+`nknode@.service`, enables/starts `nknode@gd` (restarting an active instance),
+and prints its status and log tail. The default deploy path remains unchanged
+when `NAOKI_NODE_INSTANCE` is unset.
+
+To migrate the inline-env `nknode-gd.service`, copy its `Environment=` assignments
+into `/etc/naoki/nknode-gd.env`: remove the `Environment=` prefix and any outer
+systemd quoting so each line is `KEY=value`. Keep the daemon instance letter
+`g`, data/state paths, subnet, UID range and publish range unchanged so readoption
+finds the existing VMs. Merge the example's private binary paths and artifact
+settings, then stop and disable the old unit before running the deploy above:
+
+```sh
+sudo systemctl stop nknode-gd.service
+sudo systemctl disable nknode-gd.service
+# Run the named deploy from the repo root as shown above; it starts the template.
+# If the template and artifacts are already installed, start it on the host:
+sudo systemctl daemon-reload
+sudo systemctl enable --now nknode@gd
+```
+
+Readoption keeps the running VMs; no drain is needed. The old unit must retain
+`KillMode=process` for those VMs to survive its stop. The named deploy never
+stops or changes the default `nknode.service`, its env file or its data dir.
+
+
 The booting VM imports a cold image itself; no helper VM is used. The host
 resolves the Linux manifest, reads bounded config JSON, and verifies/caches only
 compressed blob bytes. The template key is the manifest digest, architecture

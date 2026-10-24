@@ -1,0 +1,24 @@
+[Unit]
+Description=Naoki nknode (Firecracker Pod runtime)
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/naoki/nknode-%i.env
+ExecStart=/usr/local/bin/nknode-%i serve
+StandardOutput=append:/var/lib/naoki-%i/nknode.log
+StandardError=append:/var/lib/naoki-%i/nknode.log
+# Kill only the daemon PID so Firecracker / socat / dnsmasq survive restart and
+# can be re-adopted from /var/lib/naoki-%i/state.json. Explicit DELETE and TTL still
+# tear down children via the API.
+KillMode=process
+# systemd >=254: keep domain-controller parents empty, including on restart.
+Delegate=yes
+DelegateSubgroup=supervisor
+Restart=on-failure
+RestartSec=3
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

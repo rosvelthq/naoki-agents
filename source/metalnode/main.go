@@ -84,6 +84,9 @@ type project struct {
 }
 
 type vm struct {
+	template         string
+	diskBackend      string
+	ociSpec          ecosystem.OCIStartSpec
 	resources        resourceCommitment
 	resourceWarning  sync.Once
 	controlTransport string
@@ -335,6 +338,10 @@ func (s *server) handleCreate(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, ecosystem.CodeInvalid, "invalid projectId")
 		return
 	}
+	ctxPhases := withPhases(r.Context(), "env", projectID)
+	defer startPhase(ctxPhases, "total")()
+	admissionDone := startPhase(ctxPhases, "admission-reserve")
+	defer admissionDone()
 	var req ecosystem.WireProvisionRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeErr(w, http.StatusBadRequest, ecosystem.CodeInvalid, err.Error())
@@ -359,7 +366,7 @@ func (s *server) handleCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	defer p.opMu.Unlock()
 
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Minute)
+	ctx, cancel := context.WithTimeout(ctxPhases, 10*time.Minute)
 	defer cancel()
 
 	existing := p.environmentNames()
@@ -391,7 +398,7 @@ func (s *server) handleCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := s.reserveResources(p, pending); err != nil {
+	if err := s.reserveResources(p, pending, ctx); err != nil {
 		s.rollbackCreate(projectID, p, created, nil)
 		if !created {
 			s.resetProjectTTL(projectID, p, req.TTLMinutes)
@@ -399,6 +406,7 @@ func (s *server) handleCreate(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusServiceUnavailable, ecosystem.CodeExhausted, err.Error())
 		return
 	}
+	admissionDone()
 	defer s.releaseResources(p)
 	if created {
 		if err := ensureJobBridge(ctx, p); err != nil {
@@ -757,6 +765,18 @@ func (s *server) bootEnv(ctx context.Context, p *project, env ecosystem.WireUnit
 }
 
 func (s *server) bootEnvWithControlUpgrade(ctx context.Context, p *project, env ecosystem.WireUnitSpec, upgradeControl bool) (ecosystem.WireUnit, error) {
+	return s.bootEnvUsingBackend(ctx, p, env, upgradeControl, selectedDiskBackend())
+}
+
+func (s *server) bootEnvUsingBackend(ctx context.Context, p *project, env ecosystem.WireUnitSpec, upgradeControl bool, backend string) (ecosystem.WireUnit, error) {
+	if ctx.Value(phaseKey{}) == nil && validRuntimeID(p.jobID) {
+		ctx = withPhases(ctx, "env", p.jobID)
+		defer startPhase(ctx, "total")()
+	}
+	defer startPhase(ctx, "boot")()
+	if backend != guestDisksBackend && backend != legacyDisksBackend {
+		return ecosystem.WireUnit{}, fmt.Errorf("unknown disk backend %q", backend)
+	}
 	if !validRuntimeID(p.jobID) {
 		return ecosystem.WireUnit{}, errors.New("invalid projectId")
 	}
@@ -778,27 +798,39 @@ func (s *server) bootEnvWithControlUpgrade(ctx context.Context, p *project, env 
 		vcpu = 1
 	}
 
-	if err := runScript(ctx, filepath.Join(s.scripts, "ensure-kernel.sh")); err != nil {
-		return ecosystem.WireUnit{}, fmt.Errorf("kernel: %w", err)
-	}
-
+	kernelDone := startPhase(ctx, "kernel-ensure")
+	defer kernelDone()
 	nkpodBin := filepath.Join(dataDir, "nkpod")
-	if err := s.buildNkpod(ctx, nkpodBin); err != nil {
-		return ecosystem.WireUnit{}, err
-	}
-	mountBin := filepath.Join(dataDir, "naoki-mount-ext4")
-	if err := s.buildNaokiMountExt4(ctx, mountBin); err != nil {
-		return ecosystem.WireUnit{}, err
+	if backend == guestDisksBackend {
+		if err := bootArtifacts.verify(filepath.Join(dataDir, "vmlinux"), initramfsPath(), os.Getenv("NAOKI_KERNEL_SHA256"), os.Getenv("NAOKI_INITRAMFS_SHA256")); err != nil {
+			return ecosystem.WireUnit{}, err
+		}
+		kernelDone()
+	} else {
+		if err := runScript(ctx, filepath.Join(s.scripts, "ensure-kernel.sh")); err != nil {
+			return ecosystem.WireUnit{}, fmt.Errorf("kernel: %w", err)
+		}
+		kernelDone()
+		if err := s.buildNkpod(ctx, nkpodBin); err != nil {
+			return ecosystem.WireUnit{}, err
+		}
+		if err := s.buildNaokiMountExt4(ctx, filepath.Join(dataDir, "naoki-mount-ext4")); err != nil {
+			return ecosystem.WireUnit{}, err
+		}
 	}
 
 	vmDir := filepath.Join(dataDir, "vms", sanitizeID(p.jobID), sanitizeID(name))
+	jailDone := startPhase(ctx, "jail-prepare")
 	jail, jc, err := prepareVMJail(vmDir, vcpu, memMiB)
+	jailDone()
 	if err != nil {
 		return ecosystem.WireUnit{}, err
 	}
 	booted := false
+	var retainedTemplate string
 	defer func() {
 		if !booted {
+			releaseTemplate(retainedTemplate)
 			cleanupJail(jail)
 		}
 	}()
@@ -806,14 +838,26 @@ func (s *server) bootEnvWithControlUpgrade(ctx context.Context, p *project, env 
 	if err := os.MkdirAll(vmDir, 0o755); err != nil {
 		return ecosystem.WireUnit{}, err
 	}
+	var ociSpec ecosystem.OCIStartSpec
 	cloneTemplate := func(template string) error {
+		retainTemplate(template)
+		retainedTemplate = template
+		defer startPhase(ctx, "clone")()
 		if err := s.reserveActualRootfs(p, name, template); err != nil {
 			return err
 		}
 		if p.buildLimited {
-			if err := checkBuildDisks(template); err != nil {
+			if err := checkBuildDisksForBackend(backend, template); err != nil {
 				return err
 			}
+		}
+		if backend == guestDisksBackend {
+			var err error
+			ociSpec, err = readTemplateStartSpec(template)
+			if err != nil {
+				return err
+			}
+			return cloneGuestRootfs(template, rootfs, env.RootfsSizeMB)
 		}
 		if err := cloneRootfsForVM(template, rootfs); err != nil {
 			return fmt.Errorf("rootfs clone: %w", err)
@@ -821,8 +865,24 @@ func (s *server) bootEnvWithControlUpgrade(ctx context.Context, p *project, env 
 		return nil
 	}
 	var rootfsErr error
+	var importing *guestImportSession
+	defer func() {
+		if importing != nil {
+			importing.close()
+		}
+	}()
 	if rootfsTemplate != "" {
+		lock := templateLock(rootfsTemplate)
+		lock.Lock()
 		rootfsErr = cloneTemplate(rootfsTemplate)
+		lock.Unlock()
+	} else if backend == guestDisksBackend {
+		importing, ociSpec, rootfsErr = prepareGuestImage(ctx, image, rootfs, env.RootfsSizeMB, cloneTemplate, func(size uint64) error { return s.reserveRootfsBytes(p, name, addResource(size, size)) })
+		if rootfsErr == nil && importing != nil {
+			retainTemplate(importing.template)
+			retainedTemplate = importing.template
+			rootfsErr = s.reserveActualRootfs(p, name, rootfs)
+		}
 	} else {
 		rootfsErr = withTemplateRootfs(ctx, s.scripts, image, nkpodBin, cloneTemplate)
 	}
@@ -833,12 +893,18 @@ func (s *server) bootEnvWithControlUpgrade(ctx context.Context, p *project, env 
 
 	tap := tapName(p.jobID, name)
 	podIP := p.allocPodIP()
+	tapDone := startPhase(ctx, "network-tap")
 	var netErr error
-	if jail == nil {
-		netErr = attachTapToBridge(ctx, tap, p.bridge)
-	} else {
-		netErr = attachOwnedTapToBridge(ctx, tap, p.bridge, jail.UID)
+	bridge := p.bridge
+	if importing != nil {
+		bridge = ""
 	}
+	if jail == nil {
+		netErr = attachTapToBridge(ctx, tap, bridge)
+	} else {
+		netErr = attachOwnedTapToBridge(ctx, tap, bridge, jail.UID)
+	}
+	tapDone()
 	if err := netErr; err != nil {
 		_ = os.RemoveAll(vmDir)
 		return ecosystem.WireUnit{}, fmt.Errorf("network: %w", err)
@@ -849,31 +915,33 @@ func (s *server) bootEnvWithControlUpgrade(ctx context.Context, p *project, env 
 	}
 	// Restored pre-H2 pending builds have no transport metadata. Upgrade only
 	// their verification clone; H3 does the same inside its helper when enabled.
-	if upgradeControl && !diskHelperEnabled() {
+	if backend != guestDisksBackend && upgradeControl && !diskHelperEnabled() {
 		if err := upgradeLegacyBuildAgent(rootfs, nkpodBin); err != nil {
 			abortNet()
 			return ecosystem.WireUnit{}, fmt.Errorf("upgrade verification agent: %w", err)
 		}
 	}
-	if err := prepareRootfs(ctx, rootfs, env.RootfsSizeMB); err != nil {
+	rootDone := startPhase(ctx, "root-prepare")
+	err = prepareVMRootfs(ctx, backend, rootfs, env.RootfsSizeMB)
+	rootDone()
+	if err != nil {
 		abortNet()
 		return ecosystem.WireUnit{}, fmt.Errorf("prepare rootfs: %w", err)
 	}
 
 	ephemeralMounts := resolveEphemeralMounts(env.Mounts)
-	drives := []any{
-		map[string]any{
-			"drive_id":       "rootfs",
-			"path_on_host":   rootfs,
-			"is_root_device": true,
-			"is_read_only":   false,
-		},
-	}
+	drives := []any{bootRootDrive(backend, rootfs)}
 	resources := []string{filepath.Join(dataDir, "vmlinux"), rootfs, filepath.Join(vmDir, "config.json")}
+	if backend == guestDisksBackend {
+		resources = append(resources, initramfsPath())
+	}
 	sizeMB := ephemeralSizeMB()
 	for i, m := range ephemeralMounts {
 		volPath := filepath.Join(vmDir, fmt.Sprintf("ephemeral-%d.ext4", i))
-		if err := createEmptyExt4(volPath, sizeMB); err != nil {
+		workDone := startPhase(ctx, fmt.Sprintf("work-disk-%d", i))
+		err := createVMWorkDisk(backend, volPath, sizeMB)
+		workDone()
+		if err != nil {
 			abortNet()
 			return ecosystem.WireUnit{}, fmt.Errorf("ephemeral volume %s: %w", m.Path, err)
 		}
@@ -888,21 +956,16 @@ func (s *server) bootEnvWithControlUpgrade(ctx context.Context, p *project, env 
 
 	fcSock := filepath.Join(vmDir, "firecracker.sock")
 	cfgPath := filepath.Join(vmDir, "config.json")
-	bootArgs := fmt.Sprintf(
-		"console=ttyS0 reboot=k panic=1 pci=off systemd.unified_cgroup_hierarchy=0 init=/sbin/init ip=%s::%s:255.255.255.0",
-		podIP,
-		p.gateway,
-	)
-	if runtime.GOARCH == "arm64" {
-		bootArgs = "keep_bootcon " + bootArgs
+	boot, err := bootSource(backend, filepath.Join(dataDir, "vmlinux"), initramfsPath(), podIP, p.gateway, ephemeralMounts, importing != nil)
+	if err != nil {
+		abortNet()
+		return ecosystem.WireUnit{}, err
 	}
+
 	cfg := map[string]any{
-		"boot-source": map[string]any{
-			"kernel_image_path": filepath.Join(dataDir, "vmlinux"),
-			"boot_args":         bootArgs,
-		},
-		"drives": drives,
-		"vsock":  vsockConfig(vmDir),
+		"boot-source": boot,
+		"drives":      drives,
+		"vsock":       vsockConfig(vmDir),
 		"network-interfaces": []any{
 			map[string]any{
 				"iface_id":      "eth0",
@@ -915,6 +978,7 @@ func (s *server) bootEnvWithControlUpgrade(ctx context.Context, p *project, env 
 			"mem_size_mib": memMiB,
 		},
 	}
+	applyNestedVirtPolicy(cfg, runtime.GOARCH, os.Getenv("NAOKI_EXPOSE_NESTED_VIRT"))
 	if jail != nil {
 		if err := translateJailConfig(cfg, vmDir); err != nil {
 			abortNet()
@@ -926,31 +990,62 @@ func (s *server) bootEnvWithControlUpgrade(ctx context.Context, p *project, env 
 		return ecosystem.WireUnit{}, err
 	}
 
-	var pid int
-	if jail == nil {
-		pid, err = startFirecracker(fcSock, cfgPath)
-	} else {
-		err = stageJail(jail, resources)
-		if err == nil {
-			pid, err = startJailedFirecracker(jail, jc.Binary, vcpu, memMiB)
+	if jail != nil {
+		stageDone := startPhase(ctx, "jail-stage")
+		err := stageJail(jail, resources)
+		stageDone()
+		if err != nil {
+			abortNet()
+			return ecosystem.WireUnit{}, err
 		}
 	}
+	if importing != nil {
+		if err := importing.listen(vmDir, jail); err != nil {
+			abortNet()
+			return ecosystem.WireUnit{}, err
+		}
+	}
+	vmmDone := startPhase(ctx, "vmm-start")
+	var pid int
+	console := &guestConsole{}
+	if jail == nil {
+		pid, err = startFirecracker(fcSock, cfgPath, console)
+	} else {
+		pid, err = startJailedFirecracker(jail, jc.Binary, vcpu, memMiB, console)
+	}
+	vmmDone()
 	if err != nil {
 		abortNet()
 		return ecosystem.WireUnit{}, err
 	}
 	fail := func(err error) (ecosystem.WireUnit, error) {
 		_ = stopFirecracker(pid)
+		console.logFailure(p.jobID + "/" + name)
 		_ = teardownTap(tap)
 		_ = os.RemoveAll(vmDir)
 		return ecosystem.WireUnit{}, err
 	}
 
-	controlVM := &vm{controlTransport: controlVsock, vmDir: vmDir, podIP: podIP}
-	if err := waitNkpodWithBootEnv(ctx, controlVM, env.Env); err != nil {
-		return fail(err)
+	bootCtx, cancelBoot := context.WithCancel(ctx)
+	defer cancelBoot()
+	exited := watchVMM(bootCtx, pid, cancelBoot)
+	if importing != nil {
+		importing.beforePhoto = func() error { return s.reserveActualRootfs(p, name, rootfs) }
+		if err := importing.serveAndConnect(bootCtx, rootfs, tap, p.bridge); err != nil {
+			return fail(vmmBootError(exited, err))
+		}
+		if err := enforceTemplateCacheBudget(importing.template); err != nil {
+			fmt.Fprintf(os.Stderr, "template cache eviction: %v\n", err)
+		}
 	}
-	if err := mountEphemeralInPod(ctx, controlVM, ephemeralMounts); err != nil {
+	controlVM := &vm{fcPID: pid, diskBackend: backend, ociSpec: ociSpec, controlTransport: controlVsock, vmDir: vmDir, podIP: podIP}
+	if err := bootReady(bootCtx, controlVM, env.Env); err != nil {
+		return fail(vmmBootError(exited, err))
+	}
+	mountDone := startPhase(ctx, "work-disk-mount")
+	err = mountEphemeralInPod(ctx, controlVM, ephemeralMounts)
+	mountDone()
+	if err != nil {
 		return fail(fmt.Errorf("ephemeral mounts: %w", err))
 	}
 
@@ -977,6 +1072,8 @@ func (s *server) bootEnvWithControlUpgrade(ctx context.Context, p *project, env 
 		forwards = append(forwards, fwd)
 	}
 	vm := &vm{
+		template:    retainedTemplate,
+		diskBackend: backend, ociSpec: ociSpec,
 		controlTransport: controlVsock,
 		jail:             jail,
 		name:             name,
@@ -1101,6 +1198,7 @@ func cleanupVM(v *vm) {
 		_ = os.RemoveAll(v.vmDir)
 	}
 	cleanupJail(v.jail)
+	releaseTemplate(v.template)
 }
 
 func (s *server) destroyAll() {
@@ -1116,6 +1214,7 @@ func (s *server) destroyAll() {
 }
 
 func (s *server) buildNkpod(ctx context.Context, dest string) error {
+	defer startPhase(ctx, "nkpod-build")()
 	src := strings.TrimSpace(os.Getenv("NAOKI_NAOKIPOD_SRC"))
 	if src == "" {
 		// rootfs/ sits beside ../naokipod under source/
@@ -1153,6 +1252,7 @@ func (s *server) buildNkpod(ctx context.Context, dest string) error {
 }
 
 func (s *server) buildNaokiMountExt4(ctx context.Context, dest string) error {
+	defer startPhase(ctx, "mount-ext4-build")()
 	src := filepath.Join(s.scripts, "naoki-mount-ext4")
 	if !nkpodNeedsBuild(src, dest) {
 		// reuse timestamp check on main.go/go.mod
@@ -1242,7 +1342,7 @@ func runScript(ctx context.Context, script string, args ...string) error {
 }
 
 func runScriptWithEnv(ctx context.Context, script string, extraEnv []string, args ...string) error {
-	cmd := exec.CommandContext(ctx, "bash", append([]string{script}, args...)...)
+	cmd := diskToolCommand(ctx, "bash", append([]string{script}, args...)...)
 	cmd.Env = append(os.Environ(), extraEnv...)
 	out := &tailBuffer{limit: 8 << 10}
 	cmd.Stdout, cmd.Stderr = out, out
@@ -1267,17 +1367,28 @@ func teardownTap(tap string) error {
 	return runCmd(context.Background(), "sudo", "ip", "link", "delete", tap)
 }
 
-func startFirecracker(sock, cfg string) (int, error) {
+func startFirecracker(sock, cfg string, console *guestConsole) (int, error) {
 	_ = os.Remove(sock)
 	cmd := exec.Command("firecracker", "--api-sock", sock, "--config-file", cfg)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	if err := cmd.Start(); err != nil {
-		return 0, err
-	}
-	return cmd.Process.Pid, nil
+	return startCapturedVMM(cmd, console)
 }
 
 func stopFirecracker(pid int) error {
+	if value, ok := launchedVMMs.LoadAndDelete(pid); ok {
+		cmd := value.(*exec.Cmd)
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		return nil
+	}
+	if value, ok := watchedVMMs.LoadAndDelete(pid); ok {
+		state := value.(*watchedVMM)
+		if state.process != nil {
+			_ = state.process.Kill()
+		}
+		<-state.done
+		return nil
+	}
 	if pid <= 0 {
 		return nil
 	}
@@ -1292,6 +1403,7 @@ func stopFirecracker(pid int) error {
 }
 
 func waitNkpod(ctx context.Context, v *vm) error {
+	defer startPhase(ctx, "trusted-init-ready")()
 	client := v.controlClient()
 	defer client.CloseIdleConnections()
 	url := "http://" + v.controlHost(nkpodPort) + "/healthz"
@@ -1308,8 +1420,15 @@ func waitNkpod(ctx context.Context, v *vm) error {
 		}
 		resp, err := client.Do(req)
 		if err == nil {
+			ready := resp.StatusCode == http.StatusOK
+			if ready && v.diskBackend == guestDisksBackend {
+				var identity struct {
+					Init string `json:"init"`
+				}
+				ready = json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&identity) == nil && identity.Init == ecosystem.TrustedInitIdentity
+			}
 			resp.Body.Close()
-			if resp.StatusCode == http.StatusOK {
+			if ready {
 				return nil
 			}
 		}
@@ -1393,6 +1512,7 @@ func podTool(ctx context.Context, v *vm, tool string, args json.RawMessage) ([]b
 }
 
 func runCmd(ctx context.Context, name string, args ...string) error {
+	name, args = rootNetworkCommand(networkEUID(), name, args)
 	cmd := exec.CommandContext(ctx, name, args...)
 	out, err := boundedCombinedOutput(cmd)
 	if err != nil {

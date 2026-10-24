@@ -183,7 +183,7 @@ func TestJailerFlagOffParity(t *testing.T) {
 	t.Setenv("FC_CAPTURE", capture)
 	sock, cfg := filepath.Join(bin, "firecracker.sock"), filepath.Join(bin, "config.json")
 	writeTestFile(t, sock, "stale socket", 0o600)
-	pid, err := startFirecracker(sock, cfg)
+	pid, err := startFirecracker(sock, cfg, &guestConsole{})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -41,6 +41,41 @@ func templateBaseName(image string) string {
 }
 
 var templateBuildLocks sync.Map
+var templateUsers = struct {
+	sync.Mutex
+	paths map[string]int
+}{paths: make(map[string]int)}
+
+// Call retain while holding templateLock (or during startup readoption before
+// admission). References survive cloning and are released when the VM stops.
+func retainTemplate(path string) {
+	if path == "" {
+		return
+	}
+	templateUsers.Lock()
+	defer templateUsers.Unlock()
+	templateUsers.paths[filepath.Clean(path)]++
+}
+
+func releaseTemplate(path string) {
+	if path == "" {
+		return
+	}
+	templateUsers.Lock()
+	defer templateUsers.Unlock()
+	path = filepath.Clean(path)
+	if templateUsers.paths[path] <= 1 {
+		delete(templateUsers.paths, path)
+	} else {
+		templateUsers.paths[path]--
+	}
+}
+
+func templateInUse(path string) bool {
+	templateUsers.Lock()
+	defer templateUsers.Unlock()
+	return templateUsers.paths[filepath.Clean(path)] > 0
+}
 
 func templateLock(template string) *sync.Mutex {
 	lockValue, _ := templateBuildLocks.LoadOrStore(filepath.Clean(template), &sync.Mutex{})
@@ -53,8 +88,12 @@ func templateLock(template string) *sync.Mutex {
 func withTemplateRootfs(ctx context.Context, scripts, image, nkpodBin string, use func(template string) error) error {
 	template := templateRootfsPath(image)
 	lock := templateLock(template)
+	lockDone := startPhase(ctx, "template-lock-wait")
 	lock.Lock()
+	lockDone()
+	pullDone := startPhase(ctx, "template-resolve-pull")
 	err := buildTemplateRootfs(ctx, scripts, image, template, nkpodBin)
+	pullDone()
 	if err == nil {
 		touchTemplateLRU(template)
 		err = use(template)
@@ -157,6 +196,10 @@ func enforceTemplateCacheBudget(keep string) error {
 			if !victimLock.TryLock() {
 				continue
 			}
+			if templateInUse(v.path) {
+				victimLock.Unlock()
+				continue
+			}
 			err := removeTemplateArtifacts(v.path)
 			victimLock.Unlock()
 			if err != nil {
@@ -179,15 +222,28 @@ func listTemplateEntries(dir string) ([]templateEntry, error) {
 	if err != nil {
 		return nil, err
 	}
+	guestMatches, err := filepath.Glob(filepath.Join(dir, "guest-import-*", "*", "*", "rootfs.ext4"))
+	if err != nil {
+		return nil, err
+	}
+	matches = append(matches, guestMatches...)
 	out := make([]templateEntry, 0, len(matches))
 	for _, path := range matches {
 		fi, err := os.Stat(path)
 		if err != nil {
 			continue
 		}
+		size := fi.Size()
+		if filepath.Base(path) == "rootfs.ext4" && filepath.Dir(path) != dir {
+			allocated, err := allocatedFileBytes(path)
+			if err != nil {
+				return nil, err
+			}
+			size = int64(allocated)
+		}
 		out = append(out, templateEntry{
 			path:  path,
-			size:  fi.Size(),
+			size:  size,
 			atime: fi.ModTime(), // chtimes updates mtime on hit
 		})
 	}
@@ -206,8 +262,11 @@ func filterOut(in []templateEntry, path string) []templateEntry {
 }
 
 func removeTemplateArtifacts(ext4Path string) error {
+	if filepath.Base(ext4Path) == "rootfs.ext4" && strings.HasPrefix(filepath.Clean(ext4Path), filepath.Join(templatesDir(), "guest-import-")) {
+		return os.RemoveAll(filepath.Dir(ext4Path))
+	}
 	base := strings.TrimSuffix(ext4Path, ".ext4")
-	for _, p := range []string{ext4Path, base + ".stamp", base + ".work"} {
+	for _, p := range []string{ext4Path, ext4Path + ".oci.json", base + ".stamp", base + ".work"} {
 		if err := os.RemoveAll(p); err != nil && !os.IsNotExist(err) {
 			return err
 		}
@@ -229,7 +288,7 @@ const umountAttempts = 5
 
 var (
 	umountCmd = func(path string) ([]byte, error) {
-		return boundedCombinedOutput(exec.Command("umount", path))
+		return boundedCombinedOutput(diskCommand("umount", path))
 	}
 	umountBackoff = 200 * time.Millisecond
 )
@@ -274,7 +333,7 @@ func cloneRootfsForVM(template, dest string) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	cmd := exec.Command("cp", "--reflink=auto", "--sparse=always", template, tmp.Name())
+	cmd := diskCommand("cp", "--reflink=auto", "--sparse=always", template, tmp.Name())
 	if out, err := boundedCombinedOutput(cmd); err != nil {
 		if err2 := copyFile(template, tmp.Name()); err2 != nil {
 			return fmt.Errorf("clone rootfs: cp: %w: %s; fallback: %v", err, strings.TrimSpace(string(out)), err2)
@@ -306,13 +365,13 @@ func growRootfs(path string, sizeMB int) error {
 		return fmt.Errorf("truncate: %w", err)
 	}
 	// Offline resize; e2fsck -f required by resize2fs after truncate growth.
-	if out, err := boundedCombinedOutput(exec.Command("e2fsck", "-y", "-f", path)); err != nil {
+	if out, err := boundedCombinedOutput(diskCommand("e2fsck", "-y", "-f", path)); err != nil {
 		// e2fsck returns 1 when it fixed errors; still OK to resize.
 		if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() > 1 {
 			return fmt.Errorf("e2fsck: %w: %s", err, strings.TrimSpace(string(out)))
 		}
 	}
-	if out, err := boundedCombinedOutput(exec.Command("resize2fs", path)); err != nil {
+	if out, err := boundedCombinedOutput(diskCommand("resize2fs", path)); err != nil {
 		return fmt.Errorf("resize2fs: %w: %s", err, strings.TrimSpace(string(out)))
 	}
 	return nil
@@ -353,7 +412,7 @@ func upgradeLegacyBuildAgent(path, nkpodBin string) (err error) {
 	if err != nil {
 		return err
 	}
-	if out, mountErr := boundedCombinedOutput(exec.Command("mount", "-t", "ext4", "-o", "nodev,nosuid,noexec", path, mnt)); mountErr != nil {
+	if out, mountErr := boundedCombinedOutput(diskCommand("mount", "-t", "ext4", "-o", "nodev,nosuid,noexec", path, mnt)); mountErr != nil {
 		_ = os.Remove(mnt)
 		return fmt.Errorf("mount verification disk: %w: %s", mountErr, out)
 	}

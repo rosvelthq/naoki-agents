@@ -9,6 +9,8 @@ require (
 	naokiagents/services/ecosystem v0.0.0
 )
 
-require golang.org/x/sys v0.8.0
+require golang.org/x/sys v0.47.0
+
+require github.com/klauspost/compress v1.19.2
 
 replace naokiagents/services/ecosystem => ../services/ecosystem

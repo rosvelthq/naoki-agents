@@ -50,16 +50,17 @@ for bin in /tmp/nknode /tmp/nkpod; do
 done
 
 # Verify the official, architecture-specific release before the existing cutover.
-# Install only jailer; leave the running Firecracker binary and VMs untouched.
+# Replace both binaries by rename; running VMs retain their executing inode.
 (
-  FC_VERSION=v1.11.0
+  FC_VERSION=v1.17.0
   case "$(uname -m)" in
     x86_64|amd64) FC_ARCH=x86_64 ;;
     aarch64|arm64) FC_ARCH=aarch64 ;;
     *) echo "unsupported Firecracker architecture" >&2; exit 1 ;;
   esac
-  FC_BIN="$(command -v firecracker)"
-  "$FC_BIN" --version | grep -qx "Firecracker ${FC_VERSION}"
+  FC_BIN="$(command -v firecracker || printf /usr/local/bin/firecracker)"
+  if "$FC_BIN" --version 2>/dev/null | grep -qx "Firecracker ${FC_VERSION}" &&
+     "$(dirname "$FC_BIN")/jailer" --version 2>/dev/null | grep -qx "Jailer ${FC_VERSION}"; then exit 0; fi
   FC_RELEASE_TMP="$(mktemp -d)"
   trap 'rm -rf "$FC_RELEASE_TMP"' EXIT
   cd "$FC_RELEASE_TMP"
@@ -73,9 +74,15 @@ done
   tar -xzf "$FC_ARCHIVE"
   FC_JAILER="release-${FC_VERSION}-${FC_ARCH}/jailer-${FC_VERSION}-${FC_ARCH}"
   "$FC_JAILER" --version | grep -qx "Jailer ${FC_VERSION}"
+  FC_VMM="release-${FC_VERSION}-${FC_ARCH}/firecracker-${FC_VERSION}-${FC_ARCH}"
+  "$FC_VMM" --version | grep -qx "Firecracker ${FC_VERSION}"
+  sudo install -o root -g root -m 755 "$FC_VMM" "$FC_BIN.new"
+  sudo mv -f "$FC_BIN.new" "$FC_BIN"
   # Rename on the destination filesystem; never overwrite an executing inode.
   sudo install -o root -g root -m 755 "$FC_JAILER" "$(dirname "$FC_BIN")/jailer.new"
   sudo mv -f "$(dirname "$FC_BIN")/jailer.new" "$(dirname "$FC_BIN")/jailer"
+  "$FC_BIN" --version | grep -qx "Firecracker ${FC_VERSION}"
+  "$(dirname "$FC_BIN")/jailer" --version | grep -qx "Jailer ${FC_VERSION}"
 )
 
 # Stop anything on 8090 / legacy units.

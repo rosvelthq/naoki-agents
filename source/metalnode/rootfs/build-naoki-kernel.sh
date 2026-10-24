@@ -69,6 +69,13 @@ make olddefconfig
 ./scripts/config --enable SYSGENID || true
 ./scripts/config --disable VIRTIO_MMIO_CMDLINE_DEVICES || true
 make olddefconfig
+# Initramfs and all boot-critical drivers must be built in, never modules.
+for option in BLK_DEV_INITRD EXT4_FS VIRTIO_BLK VIRTIO_VSOCKETS DEVTMPFS; do
+  grep -qx "CONFIG_${option}=y" .config || {
+    echo "required CONFIG_${option}=y missing after olddefconfig" >&2
+    exit 1
+  }
+done
 make -j"$(nproc)" "$MAKE_TARGET"
 
 cp -f "$IMAGE_PATH" "$OUT"

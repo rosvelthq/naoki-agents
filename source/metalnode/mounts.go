@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -62,11 +61,11 @@ func createEmptyExt4(path string, sizeMB int) error {
 	if sizeMB <= 0 {
 		sizeMB = defaultEphemeralMB
 	}
-	cmd := exec.Command("truncate", "-s", fmt.Sprintf("%dM", sizeMB), path)
+	cmd := diskCommand("truncate", "-s", fmt.Sprintf("%dM", sizeMB), path)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("truncate: %w: %s", err, out)
 	}
-	cmd = exec.Command("mkfs.ext4", "-F", "-q", path)
+	cmd = diskCommand("mkfs.ext4", "-F", "-q", path)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		_ = os.Remove(path)
 		return fmt.Errorf("mkfs.ext4: %w: %s", err, out)
@@ -77,6 +76,9 @@ func createEmptyExt4(path string, sizeMB int) error {
 // mountEphemeralInPod attaches /dev/vdX (index 1+) over mount paths so image
 // seed content under those paths is hidden — same contract as Docker volumes.
 func mountEphemeralInPod(ctx context.Context, v *vm, mounts []ecosystem.WireMount) error {
+	if v.diskBackend == guestDisksBackend {
+		return nil
+	}
 	for i, m := range mounts {
 		dev := fmt.Sprintf("/dev/vd%c", 'b'+i) // vdb, vdc, …
 		script := fmt.Sprintf(

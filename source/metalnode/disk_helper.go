@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"time"
@@ -63,6 +64,9 @@ func isDiskHelperJail(j *vmJail) bool {
 }
 
 func stopDiskHelper(pid int) error {
+	if _, ok := watchedVMMs.Load(pid); ok {
+		return stopFirecracker(pid)
+	}
 	if pid <= 0 {
 		return nil
 	}
@@ -129,7 +133,7 @@ func recoverDiskHelpers() error {
 }
 
 func helperFCConfig(vmDir string) map[string]any {
-	return map[string]any{
+	cfg := map[string]any{
 		"boot-source":    map[string]any{"kernel_image_path": filepath.Join(dataDir, "vmlinux"), "boot_args": "console=ttyS0 reboot=k panic=1 pci=off root=/dev/vda rw init=/sbin/disk-helper-init"},
 		"machine-config": map[string]any{"vcpu_count": 2, "mem_size_mib": 2048},
 		"vsock":          vsockConfig(vmDir),
@@ -138,6 +142,8 @@ func helperFCConfig(vmDir string) map[string]any {
 			map[string]any{"drive_id": "scratch", "path_on_host": filepath.Join(vmDir, "ephemeral-0.ext4"), "is_root_device": false, "is_read_only": false},
 		},
 	}
+	applyNestedVirtPolicy(cfg, runtime.GOARCH, os.Getenv("NAOKI_EXPOSE_NESTED_VIRT"))
+	return cfg
 }
 
 // Output is private staging supplied by the caller. Nothing gets published until
@@ -224,16 +230,21 @@ func runDiskHelper(ctx context.Context, req diskRequest, inputs []diskInput, out
 	if err = stageJail(jail, []string{filepath.Join(dataDir, "vmlinux"), filepath.Join(vmDir, "rootfs.ext4"), filepath.Join(vmDir, "ephemeral-0.ext4"), filepath.Join(vmDir, "config.json")}); err != nil {
 		return nil, err
 	}
-	pid, err = startJailedFirecracker(jail, jc.Binary, 2, 2048)
+	console := &guestConsole{}
+	pid, err = startJailedFirecracker(jail, jc.Binary, 2, 2048, console)
 	if err != nil {
 		return nil, err
 	}
 	log.Printf("disk-helper: started id=%s pid=%d operation=%s", jail.ID, pid, req.Operation)
 	v := &vm{controlTransport: controlVsock, vmDir: vmDir}
 	bootCtx, bootCancel := context.WithTimeout(ctx, 2*time.Minute)
+	exited := watchVMM(bootCtx, pid, bootCancel)
 	err = waitNkpod(bootCtx, v)
 	bootCancel()
 	if err != nil {
+		err = vmmBootError(exited, err)
+		_ = stopDiskHelper(pid)
+		console.logFailure(jail.ID)
 		return nil, err
 	}
 	client := v.controlClient()

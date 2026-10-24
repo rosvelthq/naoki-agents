@@ -128,12 +128,12 @@ Manual node validation (not covered by unit tests):
    vsock VMs; its adoption health check cannot reach them. Keep jail reservations
    and use a jailer-aware rollback binary while any jailed legacy VM remains.
 
-Protocol reference: [Firecracker v1.11.0 vsock](https://github.com/firecracker-microvm/firecracker/blob/v1.11.0/docs/vsock.md).
+Protocol reference: [Firecracker v1.17.0 vsock](https://github.com/firecracker-microvm/firecracker/blob/v1.17.0/docs/vsock.md).
 
 ## Firecracker jailer (opt-in)
 
 `NAOKI_FIRECRACKER_JAILER=1` or `true` makes **new** VMs use the official
-Firecracker v1.11.0 jailer. Unset/other values retain the legacy launch command,
+Firecracker v1.17.0 jailer. Unset/other values retain the legacy launch command,
 host config paths, socket and root-owned TAP. There is no fallback to an
 unjailed launch when an enabled jailer fails. Existing VMs keep their launch
 mode. Discovery handles both modes even when the flag is subsequently disabled.
@@ -232,7 +232,7 @@ older binary requires draining the jailed VMs first. Linux/KVM execution,
 controller enforcement and mixed-population restart must be validated on the
 node; the portable unit tests do not emulate the kernel or systemd.
 
-References: [Firecracker v1.11.0 jailer](https://github.com/firecracker-microvm/firecracker/blob/v1.11.0/docs/jailer.md),
+References: [Firecracker v1.17.0 jailer](https://github.com/firecracker-microvm/firecracker/blob/v1.17.0/docs/jailer.md),
 [systemd delegation](https://www.freedesktop.org/software/systemd/man/latest/systemd.resource-control.html#DelegateSubgroup=).
 
 ## H3: disposable disk helper
@@ -491,3 +491,130 @@ traffic, then remove the old line and restart again. Token files are loaded at
 startup; SIGHUP reload is not implemented. Keep both credentials accepted until
 all callers have switched. Returning to `optional` or `off` also takes a
 restart.
+
+### Guest-owned images (`NAOKI_GUEST_DISKS=1`)
+
+Build on a trusted Linux host of **each target architecture** (amd64 or arm64;
+`build-initramfs.sh` selects the host architecture). From the repo root:
+
+```sh
+ARCH=arm64 # amd64 on the x86 build host
+GOCACHE=$PWD/.gocache GOTOOLCHAIN=go1.27.3 CGO_ENABLED=0 GOOS=linux GOARCH=$ARCH \
+  go build -C source/naokipod -o /tmp/nkpod-$ARCH .
+source/metalnode/rootfs/build-initramfs.sh /tmp/nkpod-$ARCH /tmp/guest-disks-artifacts
+sha256sum /path/to/vmlinux
+```
+
+The script needs Python 3, binutils, e2fsprogs and gzip, and prints the cpio's
+SHA256. Install the cpio and matching kernel root-owned/read-only on the node;
+set `NAOKI_INITRAMFS` to its absolute path, `NAOKI_INITRAMFS_SHA256` to the
+printed digest and `NAOKI_KERNEL_SHA256` to the installed kernel's digest.
+The kernel is `$NAOKI_METALNODE_DATA_DIR/vmlinux`. Both pins are mandatory and verified
+once; changing an artifact or pin requires a daemon restart. This path never
+uses the unpinned kernel download fallback. Build with `rootfs/build-naoki-kernel.sh`;
+`CONFIG_BLK_DEV_INITRD`, `CONFIG_EXT4_FS`, `CONFIG_VIRTIO_BLK`,
+`CONFIG_VIRTIO_VSOCKETS` and `CONFIG_DEVTMPFS` must all be `y`.
+
+Require **Firecracker and jailer v1.17.0**, including for H3/legacy boots; the
+deploy script checks and installs both. On amd64 every new VM masks AMD SVM
+(CPUID `0x80000001`, ECX bit 2) and Intel VMX (`0x1`, ECX bit 5) through
+`cpu-config.cpuid_modifiers`, preserving other bits. `NAOKI_EXPOSE_NESTED_VIRT=1`
+opts out; arm64 has no CPU modifier. Guest-disks boot args include `quiet` and
+omit arm64 `keep_bootcon`. Each launched VM keeps only a 64 KiB RAM console tail;
+boot failures log up to 4 KiB, sanitized and quoted as untrusted guest output.
+Console contents are never returned by the API.
+
+| `NAOKI_GUEST_DISKS` | `NAOKI_DISK_HELPER` | New VMs/images |
+| --- | --- | --- |
+| `1` | any | Trusted initramfs, guest import/export; no helper |
+| unset/other | `1` or `true` | Existing H3 disk helper |
+| unset/other | unset/other | Legacy host disk path |
+
+Rollback: unset `NAOKI_GUEST_DISKS` and restart nknode, retaining the data directory,
+kernel/initramfs and pins. No drain is needed: running VMs are readopted using
+persisted backend and live config evidence, without disk preparation or another
+`/boot-spec`; exec/PTY and destruction keep using their existing transport.
+Pending builds retain their backend. After a restart, VERIFY of a build that had
+env requires rebuilding because resolved env is deliberately not persisted.
+Keep the pins until pending guest-disks builds have finished or expired.
+
+Legacy templates use `rootfs/templates/image-*.ext4`, H3 uses
+`image-*-helper.ext4`, and guest import uses the revision/arch namespace below.
+Private verify photos are `image-builds/<repository-scoped-key>/template.ext4`.
+Running VMs retain template references; active VERIFY/publish references protect
+pending photos from expiry. Cache budgets may temporarily be exceeded while in use.
+
+Phase timings are nknode log records `phase op=… id=… name=… ms=…` (service
+journal or foreground stderr): resolve/pull, clone/import/photo, VMM start,
+trusted-init-ready, export-quiesce, export-stream, gzip-digest, verify and total.
+The two export stream timings overlap.
+
+For the Lima lab, use the existing Linux/KVM lab and a **separate data directory**
+(e.g. `/var/lib/naoki-guest-disks`, not the stock lab directory). Build nkpod and
+the cpio inside that VM, install the matching pinned kernel there, and start the
+lab nknode with `NAOKI_METALNODE_DATA_DIR=/var/lib/naoki-guest-disks`, the two SHA256
+pins, `NAOKI_INITRAMFS`, `NAOKI_GUEST_DISKS=1`, and the usual jailer configuration.
+Verify `firecracker --version` and `jailer --version` both report v1.17.0 first:
+v1.11's jailer panics on Lima hosts missing
+`/sys/devices/system/cpu/cpu0/cache/index0/size`. Exercise a cold import, warm boot,
+build/export/verify/publish, then restart with the flag off while a VM is running.
+
+
+The booting VM imports a cold image itself; no helper VM is used. The host
+resolves the Linux manifest, reads bounded config JSON, and verifies/caches only
+compressed blob bytes. The template key is the manifest digest, architecture
+and import revision (currently 2), independent of nkpod. Templates occupy the
+`rootfs/templates/guest-import-2/<arch>/<key>/` namespace. The existing per-template
+lock spans import and photo publication, so concurrent misses wait and clone.
+
+A cold root is sparse and fixed at `NAOKI_GUEST_IMPORT_ROOT_MB` (default
+8192 MiB, range 64–32768), independent of the requester. Requests above 32768 MiB
+fail on both cold imports and cached clones. Admission resolves the manifest
+digest and reserves the logical work disk and photo sizes before a cache miss. Its boot descriptor marks the root `import`. Trusted init
+writes the seed, grows ext4, and connects to host CID 2, vsock port **10001**.
+The host listens at `<vsock UDS>_10001`; with the jailer this is
+`<jail root>/run/vsock.sock_10001`. Existing control and `/export` remain on
+vsock **9090**. The importer TAP is up for kernel `ip=` carrier detection but
+detached from the project bridge until `photo-taken`; only then is it attached.
+
+Each import record is a four-byte big-endian JSON length, at most 4096 JSON
+bytes, then exactly `size` bytes for a `layer` record. Layer JSON includes
+`type`, `mediaType`, `digest`, `size`, and `diffID`. Gzip, zstd and uncompressed OCI
+layers are supported. An `end` record terminates the layers. The guest verifies
+compressed SHA256 and uncompressed DiffID while extracting through `os.Root`,
+without staging layers. Limits are 4096 layers, 32 GiB compressed input, 32 GiB
+uncompressed tar bytes, 32 GiB extracted file bytes (including sparse expansion),
+1,000,000 entries (including implicit directories), 1 MiB tar header metadata,
+a 64 MiB zstd decoder memory/window limit, and ten minutes. Symlink xattrs are
+skipped; `security.capability` and `user.*` are preserved for ordinary files and
+directories. Failures send a final `error` frame with a sanitized reason capped
+at 512 bytes; the host quotes it as untrusted diagnostic text.
+
+After sync and a clean unmount, the guest sends `import-done` with advisory
+`bytes` and `files`. The host sparse-copies the disk into a staging directory,
+writes start-spec and photo metadata (manifest, revision, architecture, logical
+size), syncs the files, and atomically renames the directory. It does not parse
+the disk. `photo-taken` lets the guest remount and finish normal boot. Cache hits
+use `cp --sparse=always` and truncate to the larger of template/requested size.
+
+For builds, trusted nkpod's `POST /export` asks PID 1 to stop restarting the
+workload, kills remaining userspace processes (30-second limit), syncs, and
+remounts `/` read-only. A busy remount fails the build. Tar export stays on the
+root filesystem and excludes work mounts, `/proc`, `/sys`, `/dev`, `/run`,
+`/tmp`, `/var/tmp`, `/.naoki`, `lost+found`, and the legacy runtime environment
+(including its resolved location). The host requests `Accept-Encoding: identity`, disables HTTP decompression,
+and rejects any `Content-Encoding` or a content type other than `application/x-tar`.
+The raw stream cap is the minimum of the build byte limit, output reservation,
+and allocated root bytes × 1.1 plus 1 KiB per allowed file. M3 filesystem
+headroom is checked before and throughout copying; the root and output allocation
+are rechecked before retention and after the VM stops. Failures remove partial
+outputs. Raw bytes determine the DiffID; BestSpeed gzip produces the blob hash.
+It writes OCI JSON directly from base image metadata plus IMAGE.CMD and a default
+PATH only when missing; build environment variables never enter the config.
+
+After successful export the host stops that VM, takes one sparse verify-only
+photo, and retains it with the pending build. Each VERIFY step clones that
+private photo and reapplies IMAGE.ENV/WORKDIR. Expiry or successful publication
+removes it. Publication uses the existing OCI uploader; later boots of the
+published image use the normal guest import path. With the flag off, the legacy
+and H3 paths retain their existing behavior.

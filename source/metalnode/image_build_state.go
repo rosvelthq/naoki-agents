@@ -10,9 +10,11 @@ import (
 	"time"
 )
 
-// No environment values: those already live in the private ext4. New metadata
-// records the workdir omitted by the legacy export's OCI config.
+// Environment values remain in guest tmpfs. Persist only their presence so a
+// restored build cannot silently verify without its required environment.
 type imageBuildMetadata struct {
+	DiskBackend string    `json:"diskBackend,omitempty"`
+	HadEnv      bool      `json:"hadEnv,omitempty"`
 	BuiltAt     time.Time `json:"builtAt,omitempty"`
 	Version     int       `json:"version"`
 	Fingerprint string    `json:"fingerprint"`
@@ -24,7 +26,11 @@ func saveImageBuildMetadata(dir, fp, workdir string) error {
 }
 
 func saveImageBuildMetadataAt(dir, fp, workdir string, builtAt time.Time) error {
-	raw, err := json.Marshal(imageBuildMetadata{Version: 1, Fingerprint: fp, Workdir: workdir, BuiltAt: builtAt})
+	return saveImageBuildMetadataRecord(dir, imageBuildMetadata{Version: 1, Fingerprint: fp, Workdir: workdir, BuiltAt: builtAt})
+}
+
+func saveImageBuildMetadataRecord(dir string, metadata imageBuildMetadata) error {
+	raw, err := json.Marshal(metadata)
 	if err != nil {
 		return err
 	}
@@ -98,11 +104,11 @@ func (s *server) restoreImageBuilds() error {
 				return err
 			}
 			metadata.BuiltAt = info.ModTime().UTC()
-			if err := saveImageBuildMetadataAt(path, metadata.Fingerprint, metadata.Workdir, metadata.BuiltAt); err != nil {
+			if err := saveImageBuildMetadataRecord(path, metadata); err != nil {
 				return err
 			}
 		}
-		if !time.Now().Before(metadata.BuiltAt.Add(pendingBuildTTL())) {
+		if !time.Now().Before(metadata.BuiltAt.Add(pendingBuildTTL())) && !templateInUse(disk) {
 			if err := os.RemoveAll(path); err != nil {
 				return err
 			}
@@ -128,7 +134,7 @@ func (s *server) restoreImageBuilds() error {
 		if s.imageBuilds == nil {
 			s.imageBuilds = make(map[string]*pendingImageBuild)
 		}
-		s.imageBuilds[tag] = &pendingImageBuild{builtAt: metadata.BuiltAt, diskBytes: directoryAllocatedBytes(path), fp: metadata.Fingerprint, ext4Path: disk, layoutDir: filepath.Join(path, "layout"), digest: digest.String(), cmd: config.Config.Cmd, workdir: metadata.Workdir, restored: true}
+		s.imageBuilds[tag] = &pendingImageBuild{diskBackend: metadata.DiskBackend, hadEnv: metadata.HadEnv, builtAt: metadata.BuiltAt, diskBytes: directoryAllocatedBytes(path), fp: metadata.Fingerprint, ext4Path: disk, layoutDir: filepath.Join(path, "layout"), digest: digest.String(), cmd: config.Config.Cmd, workdir: metadata.Workdir, restored: true}
 	}
 	return nil
 }

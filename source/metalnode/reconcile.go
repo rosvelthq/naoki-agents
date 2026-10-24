@@ -189,6 +189,10 @@ func buildFromLiveWithOverlay(live []liveVM, st durableState) durableState {
 					if dvm.ControlTransport == "" {
 						dvm.ControlTransport = ov.ControlTransport
 					}
+					if dvm.DiskBackend == "" {
+						dvm.DiskBackend = ov.DiskBackend
+					}
+					dvm.Template = ov.Template
 					dvm.Image = ov.Image
 					dvm.PublishedPorts = append([]int(nil), ov.PublishedPorts...)
 					dvm.ContainerPorts = append([]int(nil), ov.ContainerPorts...)
@@ -299,7 +303,8 @@ func adoptDurableVM(dvm durableVM) (*vm, bool) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	if err := waitNkpod(ctx, &vm{controlTransport: dvm.ControlTransport, vmDir: dvm.VmDir, podIP: dvm.PodIP}); err != nil {
+	if err := waitNkpod(ctx, &vm{diskBackend: dvm.DiskBackend,
+		controlTransport: dvm.ControlTransport, vmDir: dvm.VmDir, podIP: dvm.PodIP}); err != nil {
 		log.Printf("reconcile: nkpod %s unreachable: %v", dvm.PodIP, err)
 		return nil, false
 	}
@@ -331,8 +336,11 @@ func adoptDurableVM(dvm durableVM) (*vm, bool) {
 		}
 	}
 
+	retainTemplate(dvm.Template)
 	return &vm{
+		template:         dvm.Template,
 		jail:             dvm.Jail,
+		diskBackend:      dvm.DiskBackend,
 		controlTransport: dvm.ControlTransport,
 		name:             dvm.Name,
 		tap:              dvm.Tap,

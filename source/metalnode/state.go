@@ -33,6 +33,8 @@ type durableProject struct {
 }
 
 type durableVM struct {
+	Template         string  `json:"template,omitempty"`
+	DiskBackend      string  `json:"diskBackend,omitempty"`
 	ControlTransport string  `json:"controlTransport,omitempty"`
 	Jail             *vmJail `json:"jail,omitempty"`
 	Name             string  `json:"name"`
@@ -136,6 +138,8 @@ func snapshotDurableProject(p *project) durableProject {
 	}
 	for name, v := range p.vms {
 		dp.VMs[name] = durableVM{
+			Template:         v.template,
+			DiskBackend:      v.diskBackend,
 			Jail:             v.jail,
 			ControlTransport: v.controlTransport,
 			Name:             name,

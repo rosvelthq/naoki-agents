@@ -31,6 +31,10 @@ if [[ -f "$DEST" ]]; then
   exit 0
 fi
 
+if [[ "${NAOKI_GUEST_DISKS:-}" == 1 ]]; then
+  echo 'guest-disks requires a preinstalled kernel pinned by NAOKI_KERNEL_SHA256; S3 fallback disabled' >&2
+  exit 1
+fi
 S3="https://s3.amazonaws.com/spec.ccfc.min"
 LIST_URL="http://spec.ccfc.min.s3.amazonaws.com/?prefix=firecracker-ci/${CI_PREFIX}/${FC_ARCH}/vmlinux-&list-type=2"
 latest_key="$(

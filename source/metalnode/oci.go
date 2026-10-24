@@ -26,6 +26,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/mutate"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/google/go-containerregistry/pkg/v1/tarball"
+	"naokiagents/services/ecosystem"
 )
 
 const (
@@ -273,7 +274,7 @@ func runOCIWithIO(ctx context.Context, args []string, stdout, stderr io.Writer) 
 		fmt.Fprintln(stderr, "usage: nknode oci <config-digest|start-config|export> <image-ref>")
 		return 2
 	}
-	if args[0] != "config-digest" && args[0] != "start-config" && args[0] != "export" {
+	if args[0] != "config-digest" && args[0] != "start-config" && args[0] != "start-spec" && args[0] != "export" {
 		fmt.Fprintf(stderr, "unknown oci command %q\n", args[0])
 		fmt.Fprintln(stderr, "usage: nknode oci <config-digest|start-config|export> <image-ref>")
 		return 2
@@ -318,7 +319,7 @@ func runOCIWithIO(ctx context.Context, args []string, stdout, stderr io.Writer) 
 		writeOCIMetadata(cacheDir, metadataRef, metadata, stderr)
 		_, _ = fmt.Fprintln(stdout, metadata.ConfigDigest)
 		return 0
-	case "start-config":
+	case "start-config", "start-spec":
 		config, err := img.ConfigFile()
 		if err != nil {
 			fmt.Fprintf(stderr, "oci start-config: %v\n", err)
@@ -331,7 +332,7 @@ func runOCIWithIO(ctx context.Context, args []string, stdout, stderr io.Writer) 
 		}
 		metadata := ociMetadataFromImage(digest, config.Config)
 		writeOCIMetadata(cacheDir, metadataRef, metadata, stderr)
-		writeOCIStartConfig(stdout, metadata.startConfig())
+		writeOCIMetadataCommand(stdout, args[0], metadata)
 		return 0
 	case "export":
 		if cacheDir == "" {
@@ -497,6 +498,10 @@ func ociMetadataPath(dir string, ref name.Digest) string {
 }
 
 func writeOCIMetadataCommand(stdout io.Writer, command string, metadata ociImageMetadata) {
+	if command == "start-spec" {
+		_ = json.NewEncoder(stdout).Encode(metadata)
+		return
+	}
 	if command == "config-digest" {
 		_, _ = fmt.Fprintln(stdout, metadata.ConfigDigest)
 		return
@@ -858,4 +863,34 @@ func writeOCIStartConfig(w io.Writer, config v1.Config) {
 	for _, entry := range config.Env {
 		_, _ = fmt.Fprintln(w, entry)
 	}
+}
+
+// Update only the small OCI config; build-time environment values never enter it.
+func applyBuiltStartSpec(dir string, spec ecosystem.OCIStartSpec) (string, error) {
+	img, err := singleOCILayoutImage(dir)
+	if err != nil {
+		return "", err
+	}
+	config, err := img.ConfigFile()
+	if err != nil {
+		return "", err
+	}
+	config = config.DeepCopy()
+	config.Config.Entrypoint = spec.Entrypoint
+	config.Config.Cmd = spec.Cmd
+	config.Config.WorkingDir = spec.WorkingDir
+	config.Config.Env = append([]string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"}, spec.Env...)
+	img, err = mutate.ConfigFile(img, config)
+	if err != nil {
+		return "", err
+	}
+	index := mutate.AppendManifests(empty.Index, mutate.IndexAddendum{Add: img})
+	if _, err := layout.Write(dir, index); err != nil {
+		return "", err
+	}
+	digest, err := img.ConfigName()
+	if err != nil {
+		return "", err
+	}
+	return digest.String(), nil
 }

@@ -272,6 +272,9 @@ func jailArgs(j *vmJail, vcpu, memMiB int) ([]string, error) {
 }
 
 func inJailResource(vmDir, hostPath string) (string, error) {
+	if hostPath == initramfsPath() {
+		return "/resources/initramfs.cpio", nil
+	}
 	if hostPath == filepath.Join(dataDir, "vmlinux") {
 		return "/resources/vmlinux", nil
 	}
@@ -292,6 +295,13 @@ func translateJailConfig(cfg map[string]any, vmDir string) error {
 		return err
 	}
 	boot["kernel_image_path"] = kernel
+	if initrd, ok := boot["initrd_path"].(string); ok {
+		inside, err := inJailResource(vmDir, initrd)
+		if err != nil {
+			return err
+		}
+		boot["initrd_path"] = inside
+	}
 	for _, item := range cfg["drives"].([]any) {
 		drive := item.(map[string]any)
 		path, err := inJailResource(vmDir, drive["path_on_host"].(string))
@@ -349,7 +359,7 @@ func stageJail(j *vmJail, resources []string) error {
 		if err := os.Link(src, dst); err != nil {
 			return fmt.Errorf("hard link jail resource (same filesystem required): %w", err)
 		}
-		if strings.HasSuffix(src, ".ext4") {
+		if strings.HasSuffix(src, ".ext4") && src != initramfsPath() {
 			if err := os.Chown(dst, j.UID, j.GID); err != nil {
 				return err
 			}
@@ -358,8 +368,7 @@ func stageJail(j *vmJail, resources []string) error {
 			}
 		} else {
 			// Do not change the shared kernel inode's owner or permissions.
-			st, ok := info.Sys().(*syscall.Stat_t)
-			if !ok || st.Uid != 0 || info.Mode().Perm()&0o022 != 0 || info.Mode().Perm()&0o004 == 0 {
+			if !readOnlyJailResource(info) {
 				return fmt.Errorf("read-only jail resource must be root-owned and world-readable: %s", src)
 			}
 		}
@@ -367,7 +376,7 @@ func stageJail(j *vmJail, resources []string) error {
 	return nil
 }
 
-func startJailedFirecracker(j *vmJail, binary string, vcpu, memMiB int) (int, error) {
+func startJailedFirecracker(j *vmJail, binary string, vcpu, memMiB int, console *guestConsole) (int, error) {
 	args, err := jailArgs(j, vcpu, memMiB)
 	if err != nil {
 		return 0, err
@@ -375,11 +384,7 @@ func startJailedFirecracker(j *vmJail, binary string, vcpu, memMiB int) (int, er
 	cmd := exec.Command(binary, args...)
 	// No daemonize/new-pid-ns: exec preserves the PID used by stop/adoption.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	cmd.Stderr = os.Stderr
-	if err := cmd.Start(); err != nil {
-		return 0, err
-	}
-	return cmd.Process.Pid, nil
+	return startCapturedVMM(cmd, console)
 }
 
 func cleanupJail(j *vmJail) {
@@ -409,4 +414,9 @@ func removeJail(j *vmJail) error {
 		return err
 	}
 	return nil
+}
+
+func readOnlyJailResource(info os.FileInfo) bool {
+	st, ok := info.Sys().(*syscall.Stat_t)
+	return ok && st.Uid == 0 && info.Mode().Perm()&0022 == 0 && info.Mode().Perm()&0004 != 0
 }

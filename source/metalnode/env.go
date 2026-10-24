@@ -42,16 +42,23 @@ func waitNkpodWithBootEnv(ctx context.Context, v *vm, env map[string]string) err
 }
 
 func putBootEnv(ctx context.Context, v *vm, env map[string]string) error {
+	defer startPhase(ctx, "boot-spec")()
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	if env == nil {
 		env = map[string]string{}
 	}
-	body, err := json.Marshal(env)
+	var payload any = env
+	endpoint := "/boot-env"
+	if v.diskBackend == guestDisksBackend {
+		endpoint = "/boot-spec"
+		payload = ecosystem.BootSpec{Env: env, OCI: v.ociSpec}
+	}
+	body, err := json.Marshal(payload)
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPut, "http://"+v.controlHost(nkpodPort)+"/boot-env", bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, "http://"+v.controlHost(nkpodPort)+endpoint, bytes.NewReader(body))
 	if err != nil {
 		return err
 	}

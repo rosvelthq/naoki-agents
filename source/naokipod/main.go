@@ -18,6 +18,13 @@ import (
 )
 
 func main() {
+	if os.Args[0] == "/init" || (len(os.Args) > 1 && (os.Args[1] == "init" || os.Args[1] == "pid1")) {
+		mode := "init"
+		if os.Args[0] != "/init" {
+			mode = os.Args[1]
+		}
+		log.Fatal(runGuestMode(mode))
+	}
 	tcpListen := flag.String("tcp-listen", "", "explicit TCP listen address for local development (default: AF_VSOCK port 9090)")
 	diskHelper := flag.Bool("disk-helper", false, "single-use disk worker over vsock (trusted helper image only)")
 	flag.Parse()
@@ -37,9 +44,15 @@ func main() {
 
 	http.HandleFunc("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
+		if trustedInitAgent() {
+			_ = json.NewEncoder(w).Encode(map[string]string{"init": ecosystem.TrustedInitIdentity})
+			return
+		}
 		_, _ = w.Write([]byte("ok"))
 	})
 	http.HandleFunc("/boot-env", guestBootEnv.serveHTTP)
+	http.HandleFunc("/boot-spec", guestBootEnv.serveSpecHTTP)
+	http.HandleFunc("/export", handleImageExport)
 	http.HandleFunc("/exec", handleExec)
 	http.HandleFunc("/pty", handlePTY)
 	// Allowlisted in-guest tools (snake_case). Shell stays on /exec — not /tools/run.

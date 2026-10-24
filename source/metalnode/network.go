@@ -69,6 +69,7 @@ func bridgeName(jobID string) string {
 }
 
 func ensureJobBridge(ctx context.Context, p *project) error {
+	defer startPhase(ctx, "network-bridge")()
 	if p.bridge != "" {
 		return nil
 	}
@@ -98,6 +99,8 @@ func ensureJobBridge(ctx context.Context, p *project) error {
 		}
 	}
 	subnet := fmt.Sprintf("%s%d.0/24", subnetPrefix(), p.subnetOctet)
+	egressDone := startPhase(ctx, "network-iptables")
+	defer egressDone()
 	if err := enableBridgeEgress(ctx, p.bridge, subnet); err != nil {
 		return err
 	}
@@ -115,7 +118,7 @@ func (p *project) allocPodIP() string {
 func attachTapToBridge(ctx context.Context, tap, bridge string) error {
 	steps := [][]string{
 		{"ip", "tuntap", "add", tap, "mode", "tap"},
-		{"ip", "link", "set", tap, "master", bridge},
+		tapBridgeArgs(tap, bridge),
 		{"ip", "link", "set", tap, "up"},
 	}
 	for _, args := range steps {
@@ -136,7 +139,7 @@ func attachOwnedTapToBridge(ctx context.Context, tap, bridge string, uid int) er
 		return err
 	}
 	steps := [][]string{
-		{"ip", "link", "set", tap, "master", bridge},
+		tapBridgeArgs(tap, bridge),
 		{"ip", "link", "set", tap, "up"},
 	}
 	for _, args := range steps {
@@ -146,6 +149,17 @@ func attachOwnedTapToBridge(ctx context.Context, tap, bridge string, uid int) er
 		}
 	}
 	return nil
+}
+
+// An empty bridge leaves the carrier up but the TAP isolated during import.
+func tapBridgeArgs(tap, bridge string) []string {
+	if bridge == "" {
+		return []string{"ip", "link", "set", tap, "nomaster"}
+	}
+	return []string{"ip", "link", "set", tap, "master", bridge}
+}
+func connectTapToBridge(ctx context.Context, tap, bridge string) error {
+	return runCmd(ctx, "sudo", tapBridgeArgs(tap, bridge)...)
 }
 
 func enableBridgeEgress(ctx context.Context, bridge, subnet string) error {
@@ -307,6 +321,7 @@ func isNaokiTap(name string) bool {
 }
 
 func refreshJobDNS(ctx context.Context, p *project) error {
+	defer startPhase(ctx, "network-dnsmasq")()
 	p.mu.RLock()
 	vms := make(map[string]*vm, len(p.vms))
 	for name, v := range p.vms {
@@ -342,7 +357,8 @@ func refreshJobDNS(ctx context.Context, p *project) error {
 		args = append(args, fmt.Sprintf("--address=/%s/%s", key, vm.podIP))
 		args = append(args, fmt.Sprintf("--address=/%s.%s.naoki.local/%s", key, sanitizeID(p.jobID), vm.podIP))
 	}
-	cmd := exec.CommandContext(ctx, "sudo", args...)
+	command, args := rootNetworkCommand(networkEUID(), "sudo", args)
+	cmd := exec.CommandContext(ctx, command, args...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("dnsmasq: %w", err)
@@ -627,4 +643,19 @@ func teardownJobBridge(bridge, subnet string) {
 	if err := runCmd(ctx, "sudo", "ip", "link", "delete", bridge); err != nil {
 		log.Printf("bridge %s: delete: %v", bridge, err)
 	}
+}
+
+// Tests replace it so their fake sudo intercepts network commands even when
+// the suite runs as root.
+var networkEUID = os.Geteuid
+
+// Preserve the unprivileged launch path; root needs no sudo/PAM round trip.
+func rootNetworkCommand(euid int, name string, args []string) (string, []string) {
+	if euid == 0 && name == "sudo" && len(args) > 0 {
+		switch args[0] {
+		case "ip", "iptables", "iptables-restore", "dnsmasq":
+			return args[0], args[1:]
+		}
+	}
+	return name, args
 }

@@ -20,6 +20,7 @@ import (
 // or a guest-selected redirect target.
 var podControlClient = &http.Client{
 	Transport: &http.Transport{
+		DisableCompression:     true,
 		DialContext:            (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
 		IdleConnTimeout:        90 * time.Second,
 		MaxIdleConns:           100,
@@ -75,6 +76,7 @@ func (v *vm) controlHost(port int) string {
 func (v *vm) controlClient() *http.Client {
 	client := *podControlClient
 	transport := podControlClient.Transport.(*http.Transport).Clone()
+	transport.DisableCompression = true
 	if v.controlTransport != "" && v.controlTransport != "tcp" {
 		transport.DialContext = v.dialControl
 	}

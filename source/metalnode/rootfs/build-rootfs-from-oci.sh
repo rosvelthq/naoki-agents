@@ -433,6 +433,11 @@ echo "pulling $IMAGE"
 pull "$IMAGE"
 IMAGE_ID="$(image_id "$IMAGE")"
 STAMP_PAYLOAD="pod-runtime:${POD_RUNTIME_CONTRACT} layout:${POD_LAYOUT_REV} pod-agent:${POD_AGENT_HASH} mount:${MOUNT_HELPER_HASH} image:${IMAGE_ID}"
+if [[ "${NAOKI_TEMPLATE_GUEST_DISKS:-}" == 1 ]]; then
+  STAMP_PAYLOAD="guest-disks:1 image:${IMAGE_ID}"
+  "$NAOKI_NKNODE_BIN" oci start-spec "$IMAGE" >"$OUT.oci.json.tmp"
+  mv "$OUT.oci.json.tmp" "$OUT.oci.json"
+fi
 
 if [[ -f "$STAMP" && -f "$OUT" && "$(cat "$STAMP" 2>/dev/null || true)" == "$STAMP_PAYLOAD" ]]; then
   echo "rootfs template cache hit: $OUT"
@@ -493,8 +498,10 @@ rm -f "$WORKDIR/tar.err" "$TAR"
 # Generate platform files in a trusted tree, then install with confined Go I/O.
 OVERLAY="$WORKDIR/runtime-overlay"
 mkdir -p "$OVERLAY"
-apply_pod_runtime_contract "$OVERLAY" "$OCI_CONFIG"
-"${NAOKI_NKNODE_BIN:?NAOKI_NKNODE_BIN required}" rootfs-apply "$EXTRACT" "$OVERLAY"
+if [[ "${NAOKI_TEMPLATE_GUEST_DISKS:-}" != 1 ]]; then
+  apply_pod_runtime_contract "$OVERLAY" "$OCI_CONFIG"
+  "${NAOKI_NKNODE_BIN:?NAOKI_NKNODE_BIN required}" rootfs-apply "$EXTRACT" "$OVERLAY"
+fi
 
 est_bytes="$(du -sb --count-links "$EXTRACT" 2>/dev/null | awk '{print $1}')"
 if [[ -z "$est_bytes" || "$est_bytes" -eq 0 ]]; then

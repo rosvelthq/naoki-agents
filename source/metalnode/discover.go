@@ -11,6 +11,7 @@ import (
 
 // liveVM is a Firecracker instance discovered from the host (not from state.json).
 type liveVM struct {
+	DiskBackend      string
 	ControlTransport string
 	Jail             *vmJail
 	JobID            string
@@ -126,7 +127,8 @@ func findFirecrackerPIDForConfig(cfgPath string) int {
 type fcConfigFile struct {
 	Vsock      json.RawMessage `json:"vsock"`
 	BootSource struct {
-		BootArgs string `json:"boot_args"`
+		BootArgs   string `json:"boot_args"`
+		InitrdPath string `json:"initrd_path"`
 	} `json:"boot-source"`
 	NetworkInterfaces []struct {
 		HostDevName string `json:"host_dev_name"`
@@ -306,7 +308,12 @@ func discoverLiveVMs(vmRoot string) ([]liveVM, error) {
 			if err != nil {
 				return nil, err
 			}
+			backend, err := configDiskBackend(cfgPath)
+			if err != nil {
+				return nil, err
+			}
 			out = append(out, liveVM{
+				DiskBackend:      backend,
 				ControlTransport: transport,
 				Jail:             jail,
 				JobID:            jobID,
@@ -332,6 +339,7 @@ func liveVMKey(jobID, name string) string {
 func durableFromLive(v liveVM) durableVM {
 	return durableVM{
 		Jail:             v.Jail,
+		DiskBackend:      v.DiskBackend,
 		ControlTransport: v.ControlTransport,
 		Name:             v.Name,
 		Tap:              v.Tap,
@@ -371,4 +379,21 @@ func durableProjectFromLive(jobID string, vms []liveVM) durableProject {
 		dp.NextPodHost = 2
 	}
 	return dp
+}
+
+func configDiskBackend(path string) (string, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	var cfg fcConfigFile
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		return "", err
+	}
+	for _, arg := range strings.Fields(cfg.BootSource.BootArgs) {
+		if arg == "naoki.mode=boot" && cfg.BootSource.InitrdPath != "" {
+			return guestDisksBackend, nil
+		}
+	}
+	return "", nil // Pre-migration discovery/state remains byte-compatible.
 }

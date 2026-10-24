@@ -42,7 +42,7 @@ func (s *server) expireImageBuilds(now time.Time) {
 // Removal and acquiring a verify/publish reference use the same lock. Holding
 // it across removal also prevents deleting a replacement with the same tag.
 func (s *server) removeImageBuildLocked(p *pendingImageBuild) {
-	if p.active > 0 {
+	if p.active > 0 || templateInUse(p.ext4Path) {
 		p.retired = true
 		return
 	}
@@ -93,7 +93,7 @@ func (s *server) startImageBuild(tag string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	p := s.pendingBuildLocked(tag)
-	if s.building[tag] || (p != nil && p.active > 0) {
+	if s.building[tag] || (p != nil && (p.active > 0 || templateInUse(p.ext4Path))) {
 		return exhausted("image build in use")
 	}
 	if s.building == nil {

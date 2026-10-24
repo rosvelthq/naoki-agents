@@ -127,7 +127,7 @@ func runDiskWorker(stdin io.Reader, stdout io.Writer) error {
 }
 
 func repairDisk(path string) error {
-	out, err := boundedCombinedOutput(exec.Command("e2fsck", "-y", "-f", path))
+	out, err := boundedCombinedOutput(diskCommand("e2fsck", "-y", "-f", path))
 	if err != nil {
 		if status, ok := err.(*exec.ExitError); !ok || status.ExitCode() != 1 {
 			return fmt.Errorf("repair disk: %w: %s", err, out)
@@ -143,7 +143,7 @@ func prepareGuestDisk(path string, env map[string]string) (err error) {
 	if err != nil {
 		return err
 	}
-	if out, mountErr := boundedCombinedOutput(exec.Command("mount", "-t", "ext4", "-o", "nodev,nosuid,noexec", path, mnt)); mountErr != nil {
+	if out, mountErr := boundedCombinedOutput(diskCommand("mount", "-t", "ext4", "-o", "nodev,nosuid,noexec", path, mnt)); mountErr != nil {
 		return fmt.Errorf("mount disk: %w: %s", mountErr, out)
 	}
 	defer func() {

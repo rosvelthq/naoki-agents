@@ -14,6 +14,7 @@ import (
 
 // Keep complete listings: boundedCombinedOutput retains only a diagnostic tail.
 var egressCommand = func(ctx context.Context, name string, args ...string) ([]byte, error) {
+	name, args = rootNetworkCommand(networkEUID(), name, args)
 	out, err := exec.CommandContext(ctx, name, args...).CombinedOutput()
 	if err != nil {
 		return nil, fmt.Errorf("%s %v: %w: %s", name, args, err, out)
@@ -30,7 +31,8 @@ var egressRestore = func(ctx context.Context, table string, rules [][]string) er
 		in.WriteString(strings.Join(rule, " ") + "\n")
 	}
 	in.WriteString("COMMIT\n")
-	cmd := exec.CommandContext(ctx, "sudo", "iptables-restore", "--noflush")
+	name, args := rootNetworkCommand(networkEUID(), "sudo", []string{"iptables-restore", "--noflush"})
+	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Stdin = strings.NewReader(in.String())
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("iptables-restore %s: %w: %s", table, err, out)

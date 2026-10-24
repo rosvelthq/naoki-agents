@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log"
@@ -73,6 +74,32 @@ func requestedResources(env ecosystem.WireUnitSpec) resourceCommitment {
 		disk = addResource(disk, ephemeralEstimateBytes)
 	}
 	return resourceCommitment{1, addResource(mem, vmOverheadBytes), disk, rootfs}
+}
+
+// Resolve before taking the admission lock; template keys are manifest digests,
+// never mutable image references. Cold imports reserve both work disk and photo.
+func admissionResources(ctx context.Context, env ecosystem.WireUnitSpec) (resourceCommitment, error) {
+	if selectedDiskBackend() != guestDisksBackend || env.RootfsTemplate != "" || env.Image == "" {
+		return requestedResources(env), nil
+	}
+	source, err := resolveGuestImage(ctx, env.Image)
+	if err != nil {
+		return resourceCommitment{}, err
+	}
+	env.RootfsTemplate = guestTemplateRootfsPath(source.digest)
+	cost := requestedResources(env)
+	if _, err := os.Stat(env.RootfsTemplate); os.IsNotExist(err) {
+		sizeMB, err := guestImportRootMB(env.RootfsSizeMB)
+		if err != nil {
+			return cost, err
+		}
+		logical := uint64(sizeMB) << 20
+		cost.rootfs = addResource(logical, logical)
+		cost.disk = addResource(cost.disk, cost.rootfs)
+	} else if err != nil {
+		return cost, err
+	}
+	return cost, nil
 }
 
 // Caller holds p.mu when v is published. Cache only known memory: allocated
@@ -177,6 +204,10 @@ func (s *server) checkResourcesLocked(extra resourceCommitment) error {
 	if total.add(extra).memory > percent(ram, limitPercent("NAOKI_NODE_MEMORY_BUDGET_PCT", 85)) {
 		return exhausted("memory budget")
 	}
+	return s.checkDiskHeadroomLocked(extra)
+}
+
+func (s *server) checkDiskHeadroomLocked(extra resourceCommitment) error {
 	fsFn := s.statFilesystem
 	if fsFn == nil {
 		fsFn = dataFilesystem
@@ -198,16 +229,23 @@ func (s *server) checkResourcesLocked(extra resourceCommitment) error {
 	return nil
 }
 
-func (s *server) reserveResources(p *project, units []ecosystem.WireUnitSpec) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+func (s *server) reserveResources(p *project, units []ecosystem.WireUnitSpec, contexts ...context.Context) error {
+	ctx := context.Background()
+	if len(contexts) > 0 {
+		ctx = contexts[0]
+	}
 	var extra resourceCommitment
 	costs := make(map[string]resourceCommitment, len(units))
 	for _, env := range units {
-		cost := requestedResources(env)
+		cost, err := admissionResources(ctx, env)
+		if err != nil {
+			return err
+		}
 		extra = extra.add(cost)
 		costs[strings.TrimSpace(env.Name)] = cost
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if err := s.checkResourcesLocked(extra); err != nil {
 		return err
 	}
@@ -243,6 +281,10 @@ func (s *server) reserveActualRootfs(p *project, name, template string) error {
 	if err != nil {
 		return err
 	}
+	return s.reserveRootfsBytes(p, name, size)
+}
+
+func (s *server) reserveRootfsBytes(p *project, name string, size uint64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	old, ok := s.reservations[p][name]

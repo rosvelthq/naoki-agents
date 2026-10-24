@@ -1,13 +1,13 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -34,18 +34,24 @@ const ensureGitScript = `set -e; if command -v git >/dev/null 2>&1; then exit 0;
 	`else echo "naoki: no supported package manager" >&2; exit 1; fi`
 
 type pendingImageBuild struct {
-	builtAt   time.Time
-	active    int
-	retired   bool
-	diskBytes uint64
-	restored  bool
-	fp        string
-	ext4Path  string
-	layoutDir string
-	digest    string
-	cmd       []string
-	workdir   string
-	env       map[string]string
+	diskBackend string
+	hadEnv      bool
+	builtAt     time.Time
+	active      int
+	retired     bool
+	diskBytes   uint64
+	restored    bool
+	fp          string
+	ext4Path    string
+	layoutDir   string
+	digest      string
+	cmd         []string
+	workdir     string
+	env         map[string]string
+	// VERIFY runs with the BUILD's resources, as Docker ran it in the same
+	// container shape. Zero (restored records) falls back to the defaults.
+	memMiB int
+	vcpu   int
 }
 
 type imageBuildRequest struct {
@@ -124,6 +130,11 @@ func (s *server) handleImageBuild(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) handleImageVerify(w http.ResponseWriter, r *http.Request) {
 	fp := strings.TrimSpace(r.PathValue("fingerprint"))
+	phaseCtx := r.Context()
+	if tag, err := fingerprintTag(fp); err == nil {
+		phaseCtx = withPhases(phaseCtx, "verify", tag[:16])
+	}
+	defer startPhase(phaseCtx, "total")()
 	var req imageVerifyRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
@@ -135,11 +146,15 @@ func (s *server) handleImageVerify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer s.releasePendingBuild(pend, false)
+	if pend.restored && pend.hadEnv {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": "restored build lost boot environment; rebuild required"})
+		return
+	}
 	workdir := strings.TrimSpace(req.Workdir)
 	if workdir == "" {
 		workdir = pend.workdir
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Minute)
+	ctx, cancel := context.WithTimeout(phaseCtx, 15*time.Minute)
 	defer cancel()
 	for i, step := range req.Steps {
 		step = strings.TrimSpace(step)
@@ -158,6 +173,11 @@ func (s *server) handleImageVerify(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) handleImagePublish(w http.ResponseWriter, r *http.Request) {
 	fp := strings.TrimSpace(r.PathValue("fingerprint"))
+	phaseCtx := r.Context()
+	if tag, err := fingerprintTag(fp); err == nil {
+		phaseCtx = withPhases(phaseCtx, "publish", tag[:16])
+	}
+	defer startPhase(phaseCtx, "total")()
 	var req imagePublishRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
@@ -179,11 +199,13 @@ func (s *server) handleImagePublish(w http.ResponseWriter, r *http.Request) {
 	published := false
 	defer func() { s.releasePendingBuild(pend, published) }()
 
-	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Minute)
+	ctx, cancel := context.WithTimeout(phaseCtx, 20*time.Minute)
 	defer cancel()
 
 	dest := fmt.Sprintf("%s/%s:%s", host, repo, tag)
+	pushDone := startPhase(ctx, "push")
 	digest, err := pushOCIImage(ctx, pend.layoutDir, dest)
+	pushDone()
 	if err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": fmt.Sprintf("push image: %v", err)})
 		return
@@ -203,12 +225,18 @@ func (s *server) materializeImageBuild(ctx context.Context, fp string, req image
 	if err != nil {
 		return imageBuildResponse{}, err
 	}
+	ctx = withPhases(ctx, "build", tag[:16])
+	defer startPhase(ctx, "total")()
+	admissionDone := startPhase(ctx, "admission-reserve")
+	defer admissionDone()
 	if err := s.startImageBuild(tag); err != nil {
 		return imageBuildResponse{}, err
 	}
 	defer s.finishImageBuild(tag)
 	projectID := "ib-" + tag[:16]
+	staleDone := startPhase(ctx, "destroy-stale")
 	_ = s.destroyProject(context.Background(), projectID)
+	staleDone()
 
 	memMiB := req.MemoryMiB
 	if memMiB <= 0 {
@@ -237,7 +265,9 @@ func (s *server) materializeImageBuild(ctx context.Context, fp string, req image
 	p.buildLimited = true
 
 	fail := func(err error) (imageBuildResponse, error) {
+		done := startPhase(ctx, "destroy")
 		_ = s.destroyProjectLocked(projectID, p)
+		done()
 		return imageBuildResponse{}, err
 	}
 
@@ -250,9 +280,10 @@ func (s *server) materializeImageBuild(ctx context.Context, fp string, req image
 		Ports:        []ecosystem.WirePort{{Port: 8022}},
 		RootfsSizeMB: rootfsMB,
 	}
-	if err := s.reserveResources(p, []ecosystem.WireUnitSpec{env}); err != nil {
+	if err := s.reserveResources(p, []ecosystem.WireUnitSpec{env}, ctx); err != nil {
 		return fail(err)
 	}
+	admissionDone()
 	defer s.releaseResources(p)
 	if err := ensureJobBridge(ctx, p); err != nil {
 		return fail(fmt.Errorf("bridge: %w", err))
@@ -305,6 +336,11 @@ func (s *server) materializeImageBuild(ctx context.Context, fp string, req image
 		if req.StepTimeoutMinutes > 0 {
 			timeout = time.Duration(req.StepTimeoutMinutes) * time.Minute
 		}
+		phaseName := fmt.Sprintf("step-%d-exec", i)
+		if i == len(req.Steps) {
+			phaseName = "git-ensure"
+		}
+		stepDone := startPhase(ctx, phaseName)
 		stepCtx, cancel := context.WithTimeout(ctx, timeout)
 		result, err := podExec(stepCtx, v, attachBootEnv(ecosystem.WireExecRequest{
 			Argv:           []string{"/bin/sh", "-c", step},
@@ -312,6 +348,7 @@ func (s *server) materializeImageBuild(ctx context.Context, fp string, req image
 			TimeoutSeconds: int(timeout.Seconds()),
 		}, v.env))
 		cancel()
+		stepDone()
 		if err != nil {
 			return fail(fmt.Errorf("build step %d: %w", i, err))
 		}
@@ -328,31 +365,37 @@ func (s *server) materializeImageBuild(ctx context.Context, fp string, req image
 		}
 	}
 
-	// Persist filesystem before we kill Firecracker and mount the disk.
-	syncCtx, syncCancel := context.WithTimeout(ctx, 2*time.Minute)
-	_, _ = podExec(syncCtx, v, ecosystem.WirePodExecRequest{
-		Argv:           []string{"/bin/sh", "-c", "sync; sync"},
-		TimeoutSeconds: 60,
-	})
-	syncCancel()
-
 	rootfs := v.rootfs
-	if diskHelperEnabled() {
-		if err := stopDiskHelper(v.fcPID); err != nil {
-			return fail(fmt.Errorf("stop build VM: %w", err))
-		}
-	} else {
-		_ = stopFirecracker(v.fcPID)
-	}
-	v.fcPID = 0
-	// Give the kernel time to release the loop/disk after Firecracker exits.
-	time.Sleep(2 * time.Second)
+	if v.diskBackend != guestDisksBackend {
+		// Persist filesystem before we kill Firecracker and mount the disk.
+		quiesceDone := startPhase(ctx, "export-quiesce")
+		syncCtx, syncCancel := context.WithTimeout(ctx, 2*time.Minute)
+		_, _ = podExec(syncCtx, v, ecosystem.WirePodExecRequest{
+			Argv:           []string{"/bin/sh", "-c", "sync; sync"},
+			TimeoutSeconds: 60,
+		})
+		syncCancel()
+		quiesceDone()
 
+		stopDone := startPhase(ctx, "vm-stop")
+		defer stopDone()
+		if diskHelperEnabled() {
+			if err := stopDiskHelper(v.fcPID); err != nil {
+				return fail(fmt.Errorf("stop build VM: %w", err))
+			}
+		} else {
+			_ = stopFirecracker(v.fcPID)
+		}
+		v.fcPID = 0
+		// Give the kernel time to release the loop/disk after Firecracker exits.
+		time.Sleep(2 * time.Second)
+		stopDone()
+	}
 	disks, err := buildVMDisks(v)
 	if err != nil {
 		return fail(err)
 	}
-	if err := checkBuildDisks(disks...); err != nil {
+	if err := checkBuildDisksForBackend(v.diskBackend, disks...); err != nil {
 		return fail(err)
 	}
 
@@ -384,20 +427,55 @@ func (s *server) materializeImageBuild(ctx context.Context, fp string, req image
 		}
 	}()
 	ext4Path := filepath.Join(stagingDir, "template.ext4")
-	if err := cloneRootfsForVM(rootfs, ext4Path); err != nil {
-		return fail(fmt.Errorf("keep built rootfs: %w", err))
-	}
 	layoutDir := filepath.Join(stagingDir, "layout")
-	digest, err := exportRootfsToOCI(ctx, filepath.Join(s.scripts, "export-rootfs-to-oci.sh"), ext4Path, layoutDir, string(cmdJSON))
-	if err != nil {
-		return fail(fmt.Errorf("export rootfs: %w", err))
+	var digest string
+	if v.diskBackend == guestDisksBackend {
+		digest, err = s.exportGuestImage(ctx, p, v, rootfs, layoutDir, cmd)
+		if err != nil {
+			return fail(fmt.Errorf("guest export: %w", err))
+		}
+		stopDone := startPhase(ctx, "vm-stop")
+		err = stopFirecracker(v.fcPID)
+		stopDone()
+		if err != nil {
+			return fail(err)
+		}
+		v.fcPID = 0
+		if err := s.validateGuestExport(p, rootfs, layoutDir); err != nil {
+			return fail(err)
+		}
+		// The only retained disk is a sparse verify-only photo of the clean RO root.
+		photoDone := startPhase(ctx, "build-root-photo")
+		err = cloneGuestRootfs(rootfs, ext4Path, 0)
+		photoDone()
+		if err != nil {
+			return fail(err)
+		}
+		config := exportedGuestConfig(v.ociSpec, cmd)
+		if err := writeJSONFile(ext4Path+".oci.json", guestStartSpec(config)); err != nil {
+			return fail(err)
+		}
+	} else {
+		photoDone := startPhase(ctx, "build-root-photo")
+		err = cloneRootfsForVM(rootfs, ext4Path)
+		photoDone()
+		if err != nil {
+			return fail(fmt.Errorf("keep built rootfs: %w", err))
+		}
+		exportDone := startPhase(ctx, "export")
+		digest, err = exportRootfsToOCI(ctx, filepath.Join(s.scripts, "export-rootfs-to-oci.sh"), ext4Path, layoutDir, string(cmdJSON))
+		exportDone()
+		if err != nil {
+			return fail(fmt.Errorf("export rootfs: %w", err))
+		}
 	}
-
 	builtAt := time.Now().UTC()
-	if err := saveImageBuildMetadataAt(stagingDir, fp, workdir, builtAt); err != nil {
+	if err := saveImageBuildMetadataRecord(stagingDir, imageBuildMetadata{Version: 1, Fingerprint: fp, Workdir: workdir, BuiltAt: builtAt, DiskBackend: v.diskBackend, HadEnv: len(req.Env) > 0}); err != nil {
 		return fail(err)
 	}
+	destroyDone := startPhase(ctx, "destroy")
 	_ = s.destroyProjectLocked(projectID, p)
+	destroyDone()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	finalDir := filepath.Join(buildsDir, sanitizeID(tag))
@@ -423,6 +501,7 @@ func (s *server) materializeImageBuild(ctx context.Context, fp string, req image
 	}
 	delete(s.reservations, p) // transfer the retained disks to the pending record atomically
 	s.imageBuilds[tag] = &pendingImageBuild{
+		diskBackend: v.diskBackend, hadEnv: len(req.Env) > 0,
 		builtAt:   builtAt,
 		diskBytes: directoryAllocatedBytes(finalDir),
 		fp:        fp,
@@ -432,6 +511,8 @@ func (s *server) materializeImageBuild(ctx context.Context, fp string, req image
 		cmd:       cmd,
 		workdir:   workdir,
 		env:       req.Env,
+		memMiB:    memMiB,
+		vcpu:      vcpu,
 	}
 
 	return imageBuildResponse{Digest: digest}, nil
@@ -463,37 +544,53 @@ func fingerprintTag(fp string) (string, error) {
 
 func (s *server) verifyImageBuildStep(ctx context.Context, pend *pendingImageBuild, workdir, step string, index int) error {
 	if pend.restored {
+		if pend.hadEnv {
+			return fmt.Errorf("restored build lost boot environment; rebuild required")
+		}
 		step = restoredBuildStep(step)
 	}
 	tag, err := fingerprintTag(pend.fp)
 	if err != nil {
 		return err
 	}
+	ctx = context.WithValue(ctx, phaseKey{}, phaseScope{op: "verify", id: tag[:16], prefix: fmt.Sprintf("step-%d-", index)})
+	defer startPhase(ctx, "total")()
+	admissionDone := startPhase(ctx, "admission-reserve")
+	defer admissionDone()
 	projectID := fmt.Sprintf("iv-%s-%d-%d", tag[:12], time.Now().UnixNano(), index)
 	p, _, err := s.lockProjectForCreate(projectID)
 	if err != nil {
 		return err
 	}
 	defer p.opMu.Unlock()
-	defer func() { _ = s.destroyProjectLocked(projectID, p) }()
+	defer func() {
+		done := startPhase(ctx, "destroy")
+		_ = s.destroyProjectLocked(projectID, p)
+		done()
+	}()
 
 	env := ecosystem.WireUnitSpec{
 		Name:           imageBuildEnvName,
 		RootfsTemplate: pend.ext4Path,
-		CPU:            defaultBuildVCPU,
-		Memory:         defaultBuildMemMiB * 1024 * 1024,
+		CPU:            cmp.Or(pend.vcpu, defaultBuildVCPU),
+		Memory:         cmp.Or(pend.memMiB, defaultBuildMemMiB) * 1024 * 1024,
 		Ports:          []ecosystem.WirePort{{Port: 8022}},
 		// Reapply the BUILD environment to the verification clone.
 		Env: pend.env,
 	}
-	if err := s.reserveResources(p, []ecosystem.WireUnitSpec{env}); err != nil {
+	if err := s.reserveResources(p, []ecosystem.WireUnitSpec{env}, ctx); err != nil {
 		return err
 	}
+	admissionDone()
 	defer s.releaseResources(p)
 	if err := ensureJobBridge(ctx, p); err != nil {
 		return fmt.Errorf("bridge: %w", err)
 	}
-	if _, err := s.bootEnvWithControlUpgrade(ctx, p, env, pend.restored); err != nil {
+	backend := pend.diskBackend
+	if backend == "" {
+		backend = legacyDisksBackend
+	}
+	if _, err := s.bootEnvUsingBackend(ctx, p, env, pend.restored, backend); err != nil {
 		return fmt.Errorf("boot image: %w", err)
 	}
 	if err := refreshJobDNS(ctx, p); err != nil {
@@ -530,11 +627,13 @@ func (s *server) verifyImageBuildStep(ctx context.Context, pend *pendingImageBui
 			return fmt.Errorf("workdir mkdir exit %d: %s", mk.ExitCode, msg)
 		}
 	}
+	execDone := startPhase(ctx, "exec")
 	result, err := podExec(ctx, v, attachBootEnv(ecosystem.WireExecRequest{
 		Argv:           []string{"/bin/sh", "-c", step},
 		WorkDir:        workdir,
 		TimeoutSeconds: int((15 * time.Minute).Seconds()),
 	}, v.env))
+	execDone()
 	if err != nil {
 		return err
 	}
@@ -556,7 +655,7 @@ func exportRootfsToOCI(ctx context.Context, script, rootfs, layoutDir, cmdJSON s
 	if err != nil {
 		return "", fmt.Errorf("find nknode binary: %w", err)
 	}
-	cmd := exec.CommandContext(ctx, "bash", script, rootfs, layoutDir, cmdJSON)
+	cmd := diskToolCommand(ctx, "bash", script, rootfs, layoutDir, cmdJSON)
 	cmd.Env = append(os.Environ(), "NAOKI_NKNODE_BIN="+nknodeBin)
 	stdout, stderr := tailBuffer{limit: 8 << 10}, tailBuffer{limit: 8 << 10}
 	cmd.Stdout = &stdout

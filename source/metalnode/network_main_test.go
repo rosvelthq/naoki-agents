@@ -2,6 +2,7 @@ package main
 
 import (
 	"os"
+	"runtime"
 	"testing"
 )
 
@@ -9,5 +10,15 @@ import (
 // real ip/iptables against the host instead.
 func TestMain(m *testing.M) {
 	networkEUID = func() int { return 1000 }
-	os.Exit(m.Run())
+	if runtime.GOOS != "linux" {
+		openProcessHandle = func(pid int) (processHandle, error) { return os.FindProcess(pid) }
+	}
+	dir, err := os.MkdirTemp("", "metalnode-network-locks-")
+	if err != nil {
+		panic(err)
+	}
+	hostNetworkLockDir = dir
+	code := m.Run()
+	_ = os.RemoveAll(dir)
+	os.Exit(code)
 }

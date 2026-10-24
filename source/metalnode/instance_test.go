@@ -140,6 +140,7 @@ func TestInstanceFirewallResetOnlyTouchesOwnChains(t *testing.T) {
 	t.Setenv("INSTANCE_TRACE", trace)
 	writeTestFile(t, filepath.Join(dir, "sudo"), `#!/bin/sh
 printf '%s\n' "$*" >> "$INSTANCE_TRACE"
+if [ "$1" = iptables-restore ]; then cat >> "$INSTANCE_TRACE"; fi
 case "$*" in *' -C '*) exit 1 ;; esac
 `, 0o755)
 	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
@@ -152,10 +153,10 @@ case "$*" in *' -C '*) exit 1 ;; esac
 	}
 	commands := string(raw)
 	for _, want := range []string{
-		"iptables -F NAOKI-GUEST-IN-G\n", "iptables -F NAOKI-GUEST-FWD-G\n",
-		"iptables -I INPUT 1 -i br-g+ -j NAOKI-GUEST-IN-G\n",
-		"iptables -I FORWARD 1 -i br-g+ -j NAOKI-GUEST-FWD-G\n",
-		"iptables -I DOCKER-USER 1 -i br-g+ -j NAOKI-GUEST-FWD-G\n",
+		"-F NAOKI-GUEST-IN-G\n", "-F NAOKI-GUEST-FWD-G\n",
+		"-I INPUT 1 -i br-g+ -j NAOKI-GUEST-IN-G\n",
+		"-I FORWARD 1 -i br-g+ -j NAOKI-GUEST-FWD-G\n",
+		"-I DOCKER-USER 1 -i br-g+ -j NAOKI-GUEST-FWD-G\n",
 	} {
 		if !strings.Contains(commands, want) {
 			t.Errorf("missing %q in %s", want, commands)

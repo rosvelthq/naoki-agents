@@ -15,7 +15,6 @@ import (
 	"strings"
 	"sync"
 	"syscall"
-	"time"
 
 	"naokiagents/services/ecosystem"
 )
@@ -301,19 +300,18 @@ func cleanupOverlayVerifies(live []liveVM) ([]liveVM, error) {
 			kept = append(kept, v)
 			continue
 		}
-		if !isFirecrackerPID(v.FcPID, v.VmDir) {
-			return nil, fmt.Errorf("overlay verify process identity changed")
+		process := v.process
+		if process == nil {
+			ref, err := pinFirecracker(v.FcPID, v.VmDir)
+			if err != nil {
+				return nil, fmt.Errorf("overlay verify process identity changed: %w", err)
+			}
+			process = &watchedVMM{process: ref}
 		}
-		if err := stopFirecracker(v.FcPID); err != nil {
+		if err := stopFirecracker(process); err != nil {
 			return nil, err
 		}
-		deadline := time.Now().Add(2 * time.Second)
-		for processAlive(v.FcPID) {
-			if time.Now().After(deadline) {
-				return nil, fmt.Errorf("overlay verify process still alive after stop")
-			}
-			time.Sleep(10 * time.Millisecond)
-		}
+
 	}
 	return kept, nil
 }

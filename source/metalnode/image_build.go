@@ -146,6 +146,7 @@ func (s *server) handleImageVerify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer s.releasePendingBuild(pend, false)
+	phaseCtx = context.WithValue(phaseCtx, pendingArtifactReaderKey{}, pend)
 	if pend.restored && pend.hadEnv {
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": "restored build lost boot environment; rebuild required"})
 		return
@@ -374,11 +375,11 @@ func (s *server) materializeImageBuild(ctx context.Context, fp string, req image
 		stopDone := startPhase(ctx, "vm-stop")
 		defer stopDone()
 		if diskHelperEnabled() {
-			if err := stopDiskHelper(v.fcPID); err != nil {
+			if err := stopDiskHelper(v.process); err != nil {
 				return fail(fmt.Errorf("stop build VM: %w", err))
 			}
 		} else {
-			_ = stopFirecracker(v.fcPID)
+			_ = stopFirecracker(v.process)
 		}
 		v.fcPID = 0
 		// Give the kernel time to release the loop/disk after Firecracker exits.
@@ -437,7 +438,7 @@ func (s *server) materializeImageBuild(ctx context.Context, fp string, req image
 			return fail(fmt.Errorf("guest export: %w", err))
 		}
 		stopDone := startPhase(ctx, "vm-stop")
-		err = stopFirecracker(v.fcPID)
+		err = stopFirecracker(v.process)
 		stopDone()
 		if err != nil {
 			return fail(err)
@@ -481,18 +482,8 @@ func (s *server) materializeImageBuild(ctx context.Context, fp string, req image
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	finalDir := filepath.Join(buildsDir, sanitizeID(tag))
-	if err := os.RemoveAll(finalDir); err != nil {
-		return imageBuildResponse{}, fmt.Errorf("replace image build: %w", err)
-	}
-	if old := s.pendingBuildLocked(fp); old != nil {
-		for key, entry := range s.imageBuilds {
-			if entry == old {
-				delete(s.imageBuilds, key)
-			}
-		}
-	}
-	if err := os.Rename(stagingDir, finalDir); err != nil {
-		return imageBuildResponse{}, fmt.Errorf("install image build: %w", err)
+	if err := s.installPendingBuildLocked(tag, stagingDir, finalDir); err != nil {
+		return imageBuildResponse{}, err
 	}
 	keepStaging = true
 	ext4Path = filepath.Join(finalDir, "template.ext4")
@@ -502,6 +493,7 @@ func (s *server) materializeImageBuild(ctx context.Context, fp string, req image
 		s.imageBuilds = make(map[string]*pendingImageBuild)
 	}
 	delete(s.reservations, p) // transfer the retained disks to the pending record atomically
+	defer s.releaseAdmissionLocked()
 	s.imageBuilds[tag] = &pendingImageBuild{
 		diskBackend: v.diskBackend, hadEnv: len(req.Env) > 0,
 		builtAt:   builtAt,

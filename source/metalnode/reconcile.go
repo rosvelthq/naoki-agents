@@ -20,10 +20,22 @@ func shouldSkipOrphanGC(discoverErr error) bool {
 // reconcileRuntime treats live Firecracker as the runtime source of truth.
 // state.json is a publish-gate overlay (TTL, ports, image, stable projectId).
 func (s *server) reconcileRuntime() error {
+	// Fail before discovery or cleanup if this host cannot pin process identity.
+	if err := checkProcessHandles(); err != nil {
+		return err
+	}
 	path := runtimeStatePath()
 	vmRoot := filepath.Join(dataDir, "vms")
 
 	live, discoverErr := discoverLiveVMs(vmRoot)
+	discovered := live
+	defer func() {
+		for _, v := range discovered {
+			if v.process != nil && !v.process.retained {
+				v.process.process.release()
+			}
+		}
+	}()
 	if discoverErr != nil {
 		log.Printf("reconcile: discovery failed: %v — skip orphan GC (fail-closed)", discoverErr)
 		// Preserve the legacy flag-off path when there are no jail reservations.
@@ -81,15 +93,19 @@ func (s *server) reconcileRuntime() error {
 			}
 			continue
 		}
-		s.mu.Lock()
-		s.projects[id] = p
-		s.mu.Unlock()
+		p.opMu.Lock()
+		if !s.registerReadoptedProject(id, p) {
+			p.opMu.Unlock()
+			dropped++
+			continue
+		}
 		readopted++
 		trackProjectKeeps(p, keepBridges, keepTaps, keepVMDirs, keepPorts)
 		keepSubnets[fmt.Sprintf("%s%d.0/24", subnetPrefix(), p.subnetOctet)] = struct{}{}
 		_ = s.refreshProjectNetwork(context.Background(), p)
 		s.configureProjectHosts(context.Background(), p)
 		p.refreshRunningStatus()
+		p.opMu.Unlock()
 	}
 
 	// Anything still live but not adopted must stay out of GC.
@@ -264,6 +280,13 @@ func (s *server) adoptDurableProject(id string, dp durableProject) (*project, bo
 		return nil, false
 	}
 
+	lease, err := acquireBridgeEgress(p.bridge, fmt.Sprintf("%s%d.0/24", subnetPrefix(), p.subnetOctet))
+	if err != nil {
+		log.Printf("reconcile: bridge lease: %v", err)
+		return nil, false
+	}
+	lease.adopted = true
+	p.egress = lease
 	alive := 0
 	for name, dvm := range dp.VMs {
 		v, ok := adoptDurableVM(dvm)
@@ -275,16 +298,32 @@ func (s *server) adoptDurableProject(id string, dp durableProject) (*project, bo
 		alive++
 	}
 	if alive == 0 {
+		lease.release()
 		return nil, false
 	}
 
-	if !p.expiresAt.IsZero() {
-		s.armProjectTTL(id, p, time.Until(p.expiresAt))
-	} else if dp.ExpiresAt == nil && looksDiscoveryOnly(dp) {
+	if dp.ExpiresAt == nil && looksDiscoveryOnly(dp) {
 		// Immortal discovery orphans are unsafe for enterprise nodes.
-		s.armProjectTTL(id, p, time.Duration(defaultProjectTTLMinutes)*time.Minute)
+		p.expiresAt = time.Now().Add(time.Duration(defaultProjectTTLMinutes) * time.Minute)
 	}
 	return p, true
+}
+
+// registerReadoptedProject owns the handoff from adoption to TTL. Registration
+// precedes arming, and opMu (held by the caller) keeps expiry behind startup's
+// network refresh. A deadline crossed during adoption is cleaned up immediately.
+func (s *server) registerReadoptedProject(id string, p *project) bool {
+	s.mu.Lock()
+	s.projects[id] = p
+	s.mu.Unlock()
+	if !p.expiresAt.IsZero() {
+		if !time.Now().Before(p.expiresAt) {
+			_ = s.destroyProjectLocked(id, p)
+			return false
+		}
+		s.armProjectDeadline(id, p, p.expiresAt)
+	}
+	return true
 }
 
 func looksDiscoveryOnly(dp durableProject) bool {
@@ -300,21 +339,34 @@ func adoptDurableVM(dvm durableVM) (*vm, bool) {
 	if strings.TrimSpace(dvm.PodIP) == "" || strings.TrimSpace(dvm.Tap) == "" || !runtimeTapOwned(dvm.Tap) {
 		return nil, false
 	}
-	if !isFirecrackerPID(dvm.FcPID, dvm.VmDir) {
-		return nil, false
+	process := dvm.process
+	if process == nil {
+		ref, err := pinFirecracker(dvm.FcPID, dvm.VmDir)
+		if err != nil {
+			return nil, false
+		}
+		process = &watchedVMM{process: ref}
 	}
+	adopted := false
+	defer func() {
+		if !adopted && dvm.process == nil {
+			process.process.release()
+		}
+	}()
 	if !linkExists(dvm.Tap) {
 		return nil, false
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	if err := waitNkpod(ctx, &vm{diskBackend: dvm.DiskBackend,
-		controlTransport: dvm.ControlTransport, vmDir: dvm.VmDir, podIP: dvm.PodIP}); err != nil {
+	controlVM := &vm{diskBackend: dvm.DiskBackend,
+		controlTransport: dvm.ControlTransport, vmDir: dvm.VmDir, podIP: dvm.PodIP}
+	defer controlVM.controlSessions.closeAndWait()
+	if err := waitNkpod(ctx, controlVM); err != nil {
 		log.Printf("reconcile: nkpod %s unreachable: %v", dvm.PodIP, err)
 		return nil, false
 	}
 
-	forwards := make([]*exec.Cmd, len(dvm.PublishedPorts))
+	forwards := make([]*forwardLease, len(dvm.PublishedPorts))
 	started := make([]int, 0, len(dvm.PublishedPorts))
 	failAdopt := func() (*vm, bool) {
 		for _, idx := range started {
@@ -341,6 +393,8 @@ func adoptDurableVM(dvm durableVM) (*vm, bool) {
 		}
 	}
 
+	adopted = true
+	process.retained = true
 	retainTemplate(dvm.Template)
 	return &vm{
 		template:         dvm.Template,
@@ -351,6 +405,7 @@ func adoptDurableVM(dvm durableVM) (*vm, bool) {
 		tap:              dvm.Tap,
 		podIP:            dvm.PodIP,
 		fcPID:            dvm.FcPID,
+		process:          process,
 		vmDir:            dvm.VmDir,
 		rootfs:           dvm.Rootfs,
 		image:            dvm.Image,
@@ -361,45 +416,42 @@ func adoptDurableVM(dvm durableVM) (*vm, bool) {
 	}, true
 }
 
-// ensurePortForward reserves hostPort and guarantees a forward to podIP:podPort.
-// If an existing listener looks like our socat, it is kept; otherwise the port
-// is taken over (foreign listeners are not trusted).
-func ensurePortForward(hostPort int, podIP string, podPort int) (*exec.Cmd, error) {
+// ensurePortForward adopts a pinned socat or starts a new verified socat.
+func ensurePortForward(hostPort int, podIP string, podPort int) (*forwardLease, error) {
 	reserveHostPort(hostPort)
-	if hostPortFree(hostPort) {
-		return startPortForward(hostPort, podIP, podPort)
+	if f := adoptPortForward(hostPort, podIP, podPort); f != nil {
+		return f, nil
 	}
-	if portForwardOwned(hostPort, podIP, podPort) {
-		return nil, nil
-	}
-	killListenersOnPort(hostPort)
 	return startPortForward(hostPort, podIP, podPort)
 }
 
-// portForwardOwned reports whether something listening on hostPort appears to
-// be socat forwarding to podIP:podPort. Overridable pieces live in discover hooks.
-var portForwardOwned = func(hostPort int, podIP string, podPort int) bool {
+func adoptPortForward(hostPort int, podIP string, podPort int) *forwardLease {
 	pids, err := listProcPIDs()
 	if err != nil {
+		return nil
+	}
+	f := &forwardLease{port: hostPort}
+	for _, pid := range pids {
+		ref, err := pinProcess(pid, func(pid int, cmd string) bool {
+			return forwardCmdlineMatch(cmd, hostPort, podIP, podPort) && ownsForwardListener(pid, hostPort)
+		})
+		if err == nil {
+			f.processes = append(f.processes, ref)
+		}
+	}
+	if len(f.processes) == 0 {
+		return nil
+	}
+	return f
+}
+
+func forwardCmdlineMatch(cmd string, hostPort int, podIP string, podPort int) bool {
+	args := strings.Split(strings.TrimRight(cmd, "\x00"), "\x00")
+	if len(args) != 3 || filepath.Base(args[0]) != "socat" {
 		return false
 	}
-	needle := fmt.Sprintf("TCP:%s:%d", podIP, podPort)
-	listen := fmt.Sprintf("TCP-LISTEN:%d", hostPort)
-	for _, pid := range pids {
-		cmdline, err := readCmdline(pid)
-		if err != nil {
-			continue
-		}
-		norm := strings.ReplaceAll(cmdline, "\x00", " ")
-		lower := strings.ToLower(norm)
-		if !strings.Contains(lower, "socat") {
-			continue
-		}
-		if strings.Contains(norm, listen) && strings.Contains(norm, needle) {
-			return processAlive(pid)
-		}
-	}
-	return false
+	listen := strings.Split(args[1], ",")[0]
+	return listen == fmt.Sprintf("TCP-LISTEN:%d", hostPort) && args[2] == fmt.Sprintf("TCP:%s:%d", podIP, podPort)
 }
 
 func cleanupDurableProjectResources(dp durableProject) {
@@ -426,11 +478,17 @@ func cleanupDurableVMResources(dvm durableVM) {
 		return
 	}
 	// Never signal a PID that is not Firecracker for this VM dir.
-	if isFirecrackerPID(dvm.FcPID, dvm.VmDir) {
-		_ = stopFirecracker(dvm.FcPID)
+	if dvm.process != nil {
+		_ = stopFirecracker(dvm.process)
+	} else if ref, err := pinFirecracker(dvm.FcPID, dvm.VmDir); err == nil {
+		_ = stopFirecracker(&watchedVMM{process: ref})
 	}
-	for _, port := range dvm.PublishedPorts {
-		stopPortForward(port, nil)
+	for i, port := range dvm.PublishedPorts {
+		podPort := 8022
+		if i < len(dvm.ContainerPorts) && dvm.ContainerPorts[i] > 0 {
+			podPort = dvm.ContainerPorts[i]
+		}
+		stopPortForward(port, adoptPortForward(port, dvm.PodIP, podPort))
 	}
 	if dvm.Tap != "" {
 		_ = teardownTap(dvm.Tap)
@@ -470,7 +528,7 @@ func gcOrphanNetwork(keepBridges, keepTaps map[string]struct{}) {
 // gcOrphanDNS stops every project dnsmasq whose bridge reconcile did not keep.
 func gcOrphanDNS(keepBridges map[string]struct{}) {
 	for _, pid := range findDNSOutside(keepBridges) {
-		log.Printf("reconcile: event=orphan_dnsmasq pid=%d", pid)
+		log.Printf("reconcile: event=orphan_dnsmasq pid=%d", pid.pid)
 		killDNS(pid)
 	}
 }
@@ -509,14 +567,8 @@ func gcOrphanVMDirs(keep map[string]struct{}) {
 }
 
 func reclaimPublishPortRangeExcept(keep map[int]struct{}) {
-	for port := portMin; port <= portMax; port++ {
-		if _, ok := keep[port]; ok {
-			continue
-		}
-		if !hostPortFree(port) {
-			killListenersOnPort(port)
-		}
-	}
+	reclaimForwardProcesses(keep)
+	// Reservations are local bookkeeping, never authority over a host listener.
 	portMu.Lock()
 	for port := range usedPorts {
 		if _, ok := keep[port]; !ok {
@@ -555,6 +607,7 @@ func processAlive(pid int) bool {
 	if err != nil {
 		return false
 	}
+	defer func() { _ = proc.Release() }()
 	err = proc.Signal(syscall.Signal(0))
 	return err == nil
 }
@@ -563,14 +616,22 @@ func (s *server) armProjectTTL(projectID string, p *project, d time.Duration) {
 	if d <= 0 {
 		return
 	}
+	s.armProjectDeadline(projectID, p, time.Now().Add(d))
+}
+
+func (s *server) armProjectDeadline(projectID string, p *project, deadline time.Time) {
 	p.mu.Lock()
 	p.ttlGeneration++
 	generation := p.ttlGeneration
-	p.expiresAt = time.Now().Add(d)
+	p.expiresAt = deadline
 	if p.ttlTimer != nil {
 		p.ttlTimer.Stop()
 	}
-	p.ttlTimer = time.AfterFunc(d, func() {
+	afterFunc := s.projectTimer
+	if afterFunc == nil {
+		afterFunc = time.AfterFunc
+	}
+	p.ttlTimer = afterFunc(time.Until(deadline), func() {
 		if err := s.expireProject(projectID, p, generation); err != nil && err.Error() != "not found" {
 			log.Printf("expire project %s: %v", projectID, err)
 		}
@@ -578,18 +639,44 @@ func (s *server) armProjectTTL(projectID string, p *project, d time.Duration) {
 	p.mu.Unlock()
 }
 
-func acquireServeLock() (*os.File, error) {
-	path := runtimeLockPath()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+// serveStorageLease owns the canonical VM directory and state overlay for the
+// daemon lifetime (OWN-08), including discovery, readoption and orphan GC.
+type serveStorageLease struct{ files []*os.File }
+
+func (l *serveStorageLease) Close() error {
+	var result error
+	for _, f := range l.files {
+		if err := f.Close(); err != nil {
+			result = err
+		}
+	}
+	return result
+}
+
+func acquireServeLock() (*serveStorageLease, error) {
+	if err := os.MkdirAll(dataDir, 0755); err != nil {
 		return nil, err
 	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o644)
+	dir, err := filepath.EvalSymlinks(dataDir)
 	if err != nil {
 		return nil, err
 	}
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		_ = f.Close()
-		return nil, fmt.Errorf("another nknode serve holds %s: %w", path, err)
+	lease := &serveStorageLease{}
+	for _, path := range []string{filepath.Join(dir, ".serve.lock"), runtimeLockPath()} {
+		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+			_ = lease.Close()
+			return nil, err
+		}
+		f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0644)
+		if err != nil {
+			_ = lease.Close()
+			return nil, err
+		}
+		lease.files = append(lease.files, f)
+		if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+			_ = lease.Close()
+			return nil, fmt.Errorf("another nknode serve holds %s: %w", path, err)
+		}
 	}
-	return f, nil
+	return lease, nil
 }

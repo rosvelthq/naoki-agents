@@ -283,6 +283,9 @@ func TestCleanupDurableVMDoesNotKillForeignPID(t *testing.T) {
 }
 
 func TestPortForwardOwnedRequiresSocatNeedle(t *testing.T) {
+	oldOwns := ownsForwardListener
+	t.Cleanup(func() { ownsForwardListener = oldOwns })
+	ownsForwardListener = func(int, int) bool { return true }
 	oldList := listProcPIDs
 	oldRead := readCmdline
 	t.Cleanup(func() {
@@ -294,13 +297,20 @@ func TestPortForwardOwnedRequiresSocatNeedle(t *testing.T) {
 	readCmdline = func(p int) (string, error) {
 		return "nginx\x00", nil
 	}
-	if portForwardOwned(18001, "10.57.1.2", 8080) {
+	if f := adoptPortForward(18001, "10.57.1.2", 8080); f != nil {
+		for _, ref := range f.processes {
+			ref.release()
+		}
 		t.Fatal("nginx must not count as owned forward")
 	}
 	readCmdline = func(p int) (string, error) {
 		return "socat\x00TCP-LISTEN:18001,fork\x00TCP:10.57.1.2:8080", nil
 	}
-	if !portForwardOwned(18001, "10.57.1.2", 8080) {
+	f := adoptPortForward(18001, "10.57.1.2", 8080)
+	if f == nil {
 		t.Fatal("socat forward not recognized")
+	}
+	for _, ref := range f.processes {
+		ref.release()
 	}
 }

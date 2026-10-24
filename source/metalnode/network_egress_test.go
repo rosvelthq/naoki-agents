@@ -104,7 +104,8 @@ case "$*" in *' -C '*) exit 1 ;; esac
 	subnet := "10.57.12.0/24"
 	f := &egressFirewall{rules: map[string][]string{}}
 	logs := mockEgress(t, f)
-	if err := enableBridgeEgress(context.Background(), bridge, subnet); err != nil {
+	lease, err := enableBridgeEgress(context.Background(), bridge, subnet)
+	if err != nil {
 		t.Fatal(err)
 	}
 	out, err := os.ReadFile(trace)
@@ -128,7 +129,7 @@ case "$*" in *' -C '*) exit 1 ;; esac
 	// Historical duplicates must all go, even if the default uplink changed.
 	f.rules["filter"] = append(f.rules["filter"], f.rules["filter"][0])
 	f.rules["nat"] = append(f.rules["nat"], strings.ReplaceAll(f.rules["nat"][0], "eth0", "old0"))
-	teardownJobBridge(bridge, subnet)
+	teardownJobBridge(bridge, subnet, lease)
 	if len(f.deleted) != 7 || len(f.rules["filter"])+len(f.rules["nat"]) != 0 {
 		t.Fatalf("teardown left setup rules: %v, deleted=%v", f.rules, f.deleted)
 	}
@@ -279,5 +280,51 @@ func TestJobBridgeDisablesIPv6BeforeAddressing(t *testing.T) {
 	i, j := strings.Index(string(out), disable), strings.Index(string(out), "ip addr add")
 	if i < 0 || j < 0 || i > j {
 		t.Fatalf("bridge IPv6 not disabled before addressing:\n%s", out)
+	}
+}
+
+func TestLegacyEgressCollectionHoldsResourceLease(t *testing.T) {
+	rule := "-A POSTROUTING -s 10.57.1.0/24 -o eth0 -j MASQUERADE"
+	f := &egressFirewall{rules: map[string][]string{"nat": {rule}}, interfaces: "[]"}
+	mockEgress(t, f)
+	restore := egressRestore
+	attempted := false
+	egressRestore = func(ctx context.Context, table string, rules [][]string) error {
+		attempted = true
+		peer, err := acquireBridgeEgress("br-npeer", "10.57.1.0/24")
+		if err == nil {
+			peer.release()
+			t.Fatal("peer installed between legacy observation and deletion")
+		}
+		unrelated, err := acquireBridgeEgress("br-nother", "10.57.2.0/24")
+		if err != nil {
+			t.Fatalf("legacy GC blocked unrelated work: %v", err)
+		}
+		unrelated.release()
+		return restore(ctx, table, rules)
+	}
+	cleanupStaleBridgeEgress(context.Background(), nil, nil)
+	if !attempted || len(f.rules["nat"]) != 0 {
+		t.Fatal("legacy collection did not complete")
+	}
+	peer, err := acquireBridgeEgress("br-npeer", "10.57.1.0/24")
+	if err != nil {
+		t.Fatalf("collection retained subnet ownership: %v", err)
+	}
+	peer.release()
+}
+
+func TestEgressLifetimeLeaseProtectsRulesUntilTeardown(t *testing.T) {
+	lease, err := acquireBridgeEgress("br-nleased", "10.57.1.0/24")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lease.release()
+	rule := "-A POSTROUTING -s 10.57.1.0/24 -o eth0 -j MASQUERADE"
+	f := &egressFirewall{rules: map[string][]string{"nat": {rule}}, interfaces: "[]"}
+	mockEgress(t, f)
+	cleanupStaleBridgeEgress(context.Background(), nil, nil)
+	if len(f.deleted) != 0 {
+		t.Fatal("GC deleted rules of a leased subnet before its bridge appeared")
 	}
 }

@@ -108,11 +108,22 @@ func (s *server) restoreImageBuilds() error {
 				return err
 			}
 		}
-		if !time.Now().Before(metadata.BuiltAt.Add(pendingBuildTTL())) && !templateInUse(disk) {
-			if err := os.RemoveAll(path); err != nil {
-				return err
+		if !time.Now().Before(metadata.BuiltAt.Add(pendingBuildTTL())) {
+			lock := templateLock(disk)
+			if lock.TryLock() {
+				unused := !templateInUse(disk)
+				var removeErr error
+				if unused {
+					removeErr = os.RemoveAll(path)
+				}
+				lock.Unlock()
+				if removeErr != nil {
+					return removeErr
+				}
+				if unused {
+					continue
+				}
 			}
-			continue
 		}
 		img, err := singleOCILayoutImage(filepath.Join(path, "layout"))
 		if err != nil {

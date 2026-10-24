@@ -201,9 +201,14 @@ func TestFindDNSOutsideKeepsLiveBridges(t *testing.T) {
 	orphan := start("br-ntestorphan")
 
 	got := findDNSOutside(map[string]struct{}{"br-ntestlive": {}})
+	defer func() {
+		for _, p := range got {
+			p.release()
+		}
+	}()
 	has := func(pid int) bool {
 		for _, p := range got {
-			if p == pid {
+			if p.pid == pid {
 				return true
 			}
 		}

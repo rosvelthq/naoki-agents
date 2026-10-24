@@ -425,7 +425,7 @@ func TestProvisionRejectsUnsafeIdentifiersAndControlPortsBeforeBoot(t *testing.T
 	t.Setenv("PATH", bin)
 	cmd, err := startPortForward(18000, "127.0.0.1", nkpodPort)
 	if cmd != nil {
-		_ = cmd.Wait()
+		stopPortForward(18000, cmd)
 	}
 	if err == nil {
 		t.Fatal("control port forwarding accepted")

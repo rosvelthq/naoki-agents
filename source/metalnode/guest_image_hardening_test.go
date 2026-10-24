@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	mathrand "math/rand"
 	"net"
 	"net/http"
 	"os"
@@ -149,6 +150,11 @@ func TestGuestExportCapsAndHeadroom(t *testing.T) {
 				t.Setenv("NAOKI_NODE_BUILD_MAX_BYTES", strconv.Itoa(3<<20))
 			}
 			body := bytes.Repeat([]byte("x"), 1<<20)
+			if stage == "chunk" {
+				// Admission now guards compressed output, so make a chunk that
+				// still exceeds headroom after compression (same rejection seam).
+				_, _ = mathrand.New(mathrand.NewSource(1)).Read(body)
+			}
 			fakeExportAgent(t, http.Header{"Content-Type": {"application/x-tar"}}, body, func() {
 				if stage == "root-growth" {
 					if err := os.WriteFile(root, bytes.Repeat([]byte("x"), 4<<20), 0600); err != nil {

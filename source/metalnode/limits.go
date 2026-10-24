@@ -189,7 +189,11 @@ func (s *server) committedResourcesLocked() resourceCommitment {
 }
 
 func (s *server) checkResourcesLocked(extra resourceCommitment) error {
-	total := s.committedResourcesLocked()
+	return s.checkResourcesWithPeersLocked(extra, resourceCommitment{})
+}
+
+func (s *server) checkResourcesWithPeersLocked(extra, peers resourceCommitment) error {
+	total := s.committedResourcesLocked().add(peers)
 	if total.add(extra).vms > limitValue("NAOKI_NODE_MAX_VMS", 64) {
 		return exhausted("VM limit")
 	}
@@ -204,10 +208,14 @@ func (s *server) checkResourcesLocked(extra resourceCommitment) error {
 	if total.add(extra).memory > percent(ram, limitPercent("NAOKI_NODE_MEMORY_BUDGET_PCT", 85)) {
 		return exhausted("memory budget")
 	}
-	return s.checkDiskHeadroomLocked(extra)
+	return s.checkDiskWithPeersLocked(extra, peers)
 }
 
 func (s *server) checkDiskHeadroomLocked(extra resourceCommitment) error {
+	return s.admitLocked(extra, true)
+}
+
+func (s *server) checkDiskWithPeersLocked(extra, peers resourceCommitment) error {
 	fsFn := s.statFilesystem
 	if fsFn == nil {
 		fsFn = dataFilesystem
@@ -221,7 +229,7 @@ func (s *server) checkDiskHeadroomLocked(extra resourceCommitment) error {
 	}
 	// statfs already includes live VM disks, pending builds, caches and partial
 	// outputs. Add only held estimates and this request, never apparent sizes.
-	disk := addResource(filesystemUsed(fs), s.reservedDiskLocked())
+	disk := addResource(filesystemUsed(fs), addResource(s.reservedDiskLocked(), peers.disk))
 	if addResource(disk, extra.disk) > percent(fs.total, limitPercent("NAOKI_NODE_DISK_BUDGET_PCT", 80)) {
 		return exhausted("disk budget")
 	}
@@ -256,7 +264,7 @@ func (s *server) reserveResourcesWithOverlay(p *project, units []ecosystem.WireU
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := s.checkResourcesLocked(extra); err != nil {
+	if err := s.admitLocked(extra, false); err != nil {
 		return err
 	}
 	if s.reservations == nil {
@@ -282,6 +290,7 @@ func (s *server) releaseResources(p *project) {
 	}
 	p.mu.Unlock()
 	delete(s.reservations, p)
+	s.releaseAdmissionLocked()
 }
 
 // Template allocation can become known only after OCI extraction. Recheck
@@ -307,7 +316,7 @@ func (s *server) reserveRootfsBytes(p *project, name string, size uint64) error 
 		extra = size - old.rootfs
 	}
 	if extra > 0 {
-		if err := s.checkResourcesLocked(resourceCommitment{disk: extra}); err != nil {
+		if err := s.admitLocked(resourceCommitment{disk: extra}, false); err != nil {
 			return err
 		}
 		old.disk = addResource(old.disk, extra)
@@ -327,7 +336,7 @@ func (s *server) reserveBuildOutput(p *project, rootfs string) error {
 	extra := resourceCommitment{disk: addResource(allocated, allocated)}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := s.checkResourcesLocked(extra); err != nil {
+	if err := s.admitLocked(extra, false); err != nil {
 		return err
 	}
 	s.reservations[p][""] = extra
@@ -364,7 +373,7 @@ func (s *server) reserveTeardownLocked(p *project) bool {
 func filesystemUsed(fs nodeFilesystem) uint64 { return fs.total - min(fs.free, fs.total) }
 
 func (s *server) reservedDiskLocked() uint64 {
-	var disk uint64
+	disk := s.exportOutstanding
 	for _, reservations := range s.reservations {
 		for _, r := range reservations {
 			disk = addResource(disk, r.disk)

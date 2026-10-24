@@ -13,14 +13,19 @@ esac
 
 DEST="${NAOKI_KERNEL:-/var/lib/naoki/vmlinux}"
 mkdir -p "$(dirname "$DEST")"
+# OWN-12: this artifact lease owns freshness through complete publication.
+exec 9>"$DEST.build.lock"
+flock -w 120 9
+TEMP="$(mktemp "$DEST.tmp.XXXXXX")"
+trap 'rm -f "$TEMP"' EXIT
 
 # Prefer Naoki-built guest kernel (NF_TABLES) when present — engine owns kernel contract.
 NAOKI_BUILT="${NAOKI_KERNEL_BUILT:-/var/lib/naoki/kernel-build/vmlinux-naoki-6.1.102-nft}"
 if [[ -f "$NAOKI_BUILT" ]]; then
   if [[ ! -f "$DEST" ]] || ! cmp -s "$NAOKI_BUILT" "$DEST"; then
-    cp -f "$NAOKI_BUILT" "$DEST.tmp"
-    chmod 644 "$DEST.tmp"
-    mv "$DEST.tmp" "$DEST"
+    cp -f "$NAOKI_BUILT" "$TEMP"
+    chmod 644 "$TEMP"
+    mv "$TEMP" "$DEST"
   fi
   echo "kernel present (naoki-nft): $DEST"
   exit 0
@@ -51,7 +56,7 @@ if [[ -z "$latest_key" ]]; then
   exit 1
 fi
 
-curl -fsSL -o "$DEST.tmp" "$S3/$latest_key"
-chmod 644 "$DEST.tmp"
-mv "$DEST.tmp" "$DEST"
+curl -fsSL -o "$TEMP" "$S3/$latest_key"
+chmod 644 "$TEMP"
+mv "$TEMP" "$DEST"
 echo "kernel ready: $DEST ($latest_key)"

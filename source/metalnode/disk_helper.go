@@ -63,31 +63,14 @@ func isDiskHelperJail(j *vmJail) bool {
 	return filepath.Dir(filepath.Dir(j.VMDir)) == diskHelpersDir() && filepath.Base(j.VMDir) == "vm" && strings.HasPrefix(filepath.Base(filepath.Dir(j.VMDir)), "op-")
 }
 
-func stopDiskHelper(pid int) error {
-	if _, ok := watchedVMMs.Load(pid); ok {
-		return stopFirecracker(pid)
-	}
-	if pid <= 0 {
-		return nil
-	}
-	if err := syscall.Kill(pid, syscall.SIGKILL); err != nil && err != syscall.ESRCH {
-		return err
-	}
-	if p, err := os.FindProcess(pid); err == nil {
-		_, _ = p.Wait()
-	}
-	for i := 0; i < 100; i++ {
-		if !processAlive(pid) {
-			return nil
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	return fmt.Errorf("helper process %d still alive; retaining reservation and scratch", pid)
-}
+func stopDiskHelper(process *watchedVMM) error { return stopFirecracker(process) }
 
 // Run before ordinary discovery, even with the flag OFF. Helpers have no TAP
 // and must never be adopted as tenant VMs. Identity ambiguity is fail-closed.
 func recoverDiskHelpers() error {
+	if err := checkProcessHandles(); err != nil {
+		return err
+	}
 	jails, err := allJails()
 	if err != nil {
 		return err
@@ -99,11 +82,11 @@ func recoverDiskHelpers() error {
 		if !isDiskHelperJail(j) {
 			continue
 		}
-		pid, err := findJailedPID(j)
+		ref, err := findJailedProcess(j)
 		if err != nil {
 			return err
 		}
-		if err := stopDiskHelper(pid); err != nil {
+		if err := stopDiskHelper(&watchedVMM{process: ref}); err != nil {
 			return err
 		}
 		if err := removeJail(j); err != nil {
@@ -180,9 +163,9 @@ func runDiskHelper(ctx context.Context, req diskRequest, inputs []diskInput, out
 		return nil, err
 	}
 	var jail *vmJail
-	var pid int
+	var process *watchedVMM
 	defer func() {
-		cleanupErr := stopDiskHelper(pid)
+		cleanupErr := stopDiskHelper(process)
 		if cleanupErr == nil && jail != nil {
 			jailMu.Lock()
 			cleanupErr = removeJail(jail)
@@ -231,19 +214,21 @@ func runDiskHelper(ctx context.Context, req diskRequest, inputs []diskInput, out
 		return nil, err
 	}
 	console := &guestConsole{}
-	pid, err = startJailedFirecracker(jail, jc.Binary, 2, 2048, console)
+	process, err = startJailedFirecracker(jail, jc.Binary, 2, 2048, console)
 	if err != nil {
 		return nil, err
 	}
-	log.Printf("disk-helper: started id=%s pid=%d operation=%s", jail.ID, pid, req.Operation)
+	log.Printf("disk-helper: started id=%s pid=%d operation=%s", jail.ID, process.process.pid, req.Operation)
 	v := &vm{controlTransport: controlVsock, vmDir: vmDir}
+	defer v.controlSessions.closeAndWait()
 	bootCtx, bootCancel := context.WithTimeout(ctx, 2*time.Minute)
-	exited := watchVMM(bootCtx, pid, bootCancel)
+	exited := watchVMM(bootCtx, process, bootCancel)
 	err = waitNkpod(bootCtx, v)
 	bootCancel()
 	if err != nil {
 		err = vmmBootError(exited, err)
-		_ = stopDiskHelper(pid)
+		v.controlSessions.closeAndWait()
+		_ = stopDiskHelper(process)
 		console.logFailure(jail.ID)
 		return nil, err
 	}

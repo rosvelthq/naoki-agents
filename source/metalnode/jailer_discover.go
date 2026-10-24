@@ -106,31 +106,42 @@ func jailedProcessMatch(pid int, cmdline string, j *vmJail) bool {
 	return err == nil && p.Root == root && p.UID == j.UID && p.GID == j.GID && p.Cgroup == filepath.Join(j.ParentCgroup, j.ID)
 }
 
+// findJailedPID is an observation only; signalling callers retain the reference.
 func findJailedPID(j *vmJail) (int, error) {
-	pids, err := listProcPIDs()
-	if err != nil {
+	ref, err := findJailedProcess(j)
+	if ref == nil {
 		return 0, err
 	}
-	for _, pid := range pids {
-		cmd, err := readCmdline(pid)
-		if err != nil {
-			continue
-		}
-		if !processAlive(pid) {
-			continue
-		}
-		args := strings.Split(strings.TrimRight(cmd, "\x00"), "\x00")
-		if !cmdlineOption(args, "--id", j.ID) {
-			continue
-		}
-		if jailedProcessMatch(pid, cmd, j) {
-			return pid, nil
-		}
-		// A matching ID with an unexpected identity (or jailer still execing) is
-		// ambiguous, not proof of death. Fail closed instead of garbage collecting.
-		return 0, fmt.Errorf("jail %s process %d identity could not be verified", j.ID, pid)
+	defer ref.release()
+	return ref.pid, nil
+}
+
+func findJailedProcess(j *vmJail) (*processRef, error) {
+	pids, err := listProcPIDs()
+	if err != nil {
+		return nil, err
 	}
-	return 0, nil
+	for _, pid := range pids {
+		ambiguous := false
+		ref, err := pinProcess(pid, func(pid int, cmd string) bool {
+			args := strings.Split(strings.TrimRight(cmd, "\x00"), "\x00")
+			if !cmdlineOption(args, "--id", j.ID) {
+				return false
+			}
+			if jailedProcessMatch(pid, cmd, j) {
+				return true
+			}
+			ambiguous = true
+			return false
+		})
+		if err == nil {
+			return ref, nil
+		}
+		if ambiguous {
+			return nil, fmt.Errorf("jail %s process %d identity could not be verified", j.ID, pid)
+		}
+	}
+	return nil, nil
 }
 
 func gcOrphanJails(keep map[string]struct{}) {

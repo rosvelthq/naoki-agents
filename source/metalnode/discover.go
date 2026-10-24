@@ -11,6 +11,7 @@ import (
 
 // liveVM is a Firecracker instance discovered from the host (not from state.json).
 type liveVM struct {
+	process          *watchedVMM
 	DiskBackend      string
 	ControlTransport string
 	Jail             *vmJail
@@ -227,6 +228,15 @@ func nextPodHostFromIP(podIP string) int {
 // Firecracker processes are the runtime source of truth. An error means
 // discovery could not run safely (e.g. /proc unreadable); callers must not GC.
 func discoverLiveVMs(vmRoot string) ([]liveVM, error) {
+	var pinned []*processRef
+	completed := false
+	defer func() {
+		if !completed {
+			for _, ref := range pinned {
+				ref.release()
+			}
+		}
+	}()
 	jails, err := allJails()
 	if err != nil {
 		return nil, err
@@ -316,7 +326,13 @@ func discoverLiveVMs(vmRoot string) ([]liveVM, error) {
 			if err != nil {
 				return nil, err
 			}
+			ref, err := pinFirecracker(pid, vmDir)
+			if err != nil {
+				continue
+			}
+			pinned = append(pinned, ref)
 			out = append(out, liveVM{
+				process:          &watchedVMM{process: ref},
 				DiskBackend:      backend,
 				ControlTransport: transport,
 				Jail:             jail,
@@ -333,6 +349,7 @@ func discoverLiveVMs(vmRoot string) ([]liveVM, error) {
 			})
 		}
 	}
+	completed = true
 	return out, nil
 }
 
@@ -342,6 +359,7 @@ func liveVMKey(jobID, name string) string {
 
 func durableFromLive(v liveVM) durableVM {
 	return durableVM{
+		process:          v.process,
 		Jail:             v.Jail,
 		DiskBackend:      v.DiskBackend,
 		ControlTransport: v.ControlTransport,

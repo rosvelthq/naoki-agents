@@ -2,10 +2,12 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
-	"strings"
 	"sync"
+	"syscall"
+	"time"
 )
 
 // Guests reach the internet and nothing else on the host. From a project
@@ -20,6 +22,8 @@ const (
 )
 
 var guestFirewallMu sync.Mutex
+var guestFirewallRestore = restoreIPTables
+var tryGuestFirewallLock = lockHostNetwork
 
 func guestFirewallDisabled() bool {
 	return os.Getenv("NAOKI_METALNODE_DISABLE_GUEST_FIREWALL") == "1"
@@ -75,25 +79,27 @@ func ensureGuestFirewall(ctx context.Context, reset bool) error {
 	}
 	guestFirewallMu.Lock()
 	defer guestFirewallMu.Unlock()
+	input, _, _ := instanceFirewallNames()
+	locks, err := lockGuestFirewall(ctx, "guest-firewall:"+input)
+	if err != nil {
+		return err
+	}
+	defer releaseNetworkLocks(locks)
+	// The installer owns publication of complete policies. Packet readers see
+	// either the old rules or this entire filter transaction, including jumps.
+	var transaction [][]string
 	for chain, rules := range guestFirewallChains() {
 		exists := iptablesChainExists(ctx, chain)
 		if exists && !reset {
 			continue
 		}
-		if !exists {
-			if err := runCmd(ctx, "sudo", "iptables", "-N", chain); err != nil &&
-				!strings.Contains(err.Error(), "exists") {
-				return fmt.Errorf("guest firewall: %w", err)
-			}
-		}
-		if err := runCmd(ctx, "sudo", "iptables", "-F", chain); err != nil {
-			return fmt.Errorf("guest firewall: %w", err)
+		if exists {
+			transaction = append(transaction, []string{"-F", chain})
+		} else {
+			transaction = append(transaction, []string{":" + chain, "-", "[0:0]"})
 		}
 		for _, rule := range rules {
-			args := append([]string{"iptables", "-A", chain}, rule...)
-			if err := runCmd(ctx, "sudo", args...); err != nil {
-				return fmt.Errorf("guest firewall: %w", err)
-			}
+			transaction = append(transaction, append([]string{"-A", chain}, rule...))
 		}
 	}
 	_, _, bridges := instanceFirewallNames()
@@ -102,9 +108,38 @@ func ensureGuestFirewall(ctx context.Context, reset bool) error {
 		if runCmd(ctx, "sudo", append([]string{"iptables", "-C", j[0]}, rule...)...) == nil {
 			continue
 		}
-		if err := runCmd(ctx, "sudo", append([]string{"iptables", "-I", j[0], "1"}, rule...)...); err != nil {
-			return fmt.Errorf("guest firewall jump %s: %w", j[0], err)
+		transaction = append(transaction, append([]string{"-I", j[0], "1"}, rule...))
+	}
+	if len(transaction) > 0 {
+		if err := guestFirewallRestore(ctx, "filter", transaction); err != nil {
+			return fmt.Errorf("guest firewall: %w", err)
 		}
 	}
 	return nil
+}
+
+// Installers wait for the preceding transaction instead of failing VM boot.
+// Bridge/subnet lifetime leases still use nonblocking exclusive acquisition.
+func lockGuestFirewall(ctx context.Context, key string) ([]*os.File, error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	poll := time.NewTicker(10 * time.Millisecond)
+	defer poll.Stop()
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, fmt.Errorf("wait for guest firewall installer: %w", err)
+		}
+		locks, err := tryGuestFirewallLock(key)
+		if err == nil {
+			return locks, nil
+		}
+		if !errors.Is(err, syscall.EWOULDBLOCK) && !errors.Is(err, syscall.EAGAIN) && !errors.Is(err, syscall.EINTR) {
+			return nil, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, fmt.Errorf("wait for guest firewall installer: %w", ctx.Err())
+		case <-poll.C:
+		}
+	}
 }

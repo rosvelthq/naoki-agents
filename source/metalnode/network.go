@@ -9,7 +9,6 @@ import (
 	"net"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -80,9 +79,14 @@ func ensureJobBridge(ctx context.Context, p *project) error {
 	if err := ensureGuestFirewall(ctx, false); err != nil {
 		return err
 	}
-	p.gateway = fmt.Sprintf("%s%d.1", subnetPrefix(), p.subnetOctet)
-	p.bridge = bridgeName(p.jobID)
-	p.nextPodHost = 2
+	if os.Getenv("NAOKI_METALNODE_DISABLE_POD_EGRESS") != "1" {
+		lease, err := acquireBridgeEgress(bridgeName(p.jobID), fmt.Sprintf("%s%d.0/24", subnetPrefix(), p.subnetOctet))
+		if err != nil {
+			return err
+		}
+		p.egress = lease
+	}
+	p.publishNetwork(bridgeName(p.jobID), fmt.Sprintf("%s%d.1", subnetPrefix(), p.subnetOctet), 2)
 
 	steps := [][]string{
 		{"ip", "link", "add", p.bridge, "type", "bridge"},
@@ -109,10 +113,18 @@ func ensureJobBridge(ctx context.Context, p *project) error {
 	subnet := fmt.Sprintf("%s%d.0/24", subnetPrefix(), p.subnetOctet)
 	egressDone := startPhase(ctx, "network-iptables")
 	defer egressDone()
-	if err := enableBridgeEgress(ctx, p.bridge, subnet); err != nil {
+	if err := installBridgeEgress(ctx, p.bridge, subnet, p.egress); err != nil {
 		return err
 	}
 	return nil
+}
+
+// publishNetwork owns publication of the network tuple to durable snapshots.
+// opMu still owns setup/teardown; host commands never run under p.mu.
+func (p *project) publishNetwork(bridge, gateway string, nextHost int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.bridge, p.gateway, p.nextPodHost = bridge, gateway, nextHost
 }
 
 func (p *project) allocPodIP() string {
@@ -170,7 +182,19 @@ func connectTapToBridge(ctx context.Context, tap, bridge string) error {
 	return runCmd(ctx, "sudo", tapBridgeArgs(tap, bridge)...)
 }
 
-func enableBridgeEgress(ctx context.Context, bridge, subnet string) error {
+func enableBridgeEgress(ctx context.Context, bridge, subnet string) (*bridgeEgressLease, error) {
+	lease, err := acquireBridgeEgress(bridge, subnet)
+	if err != nil {
+		return nil, err
+	}
+	if err := installBridgeEgress(ctx, bridge, subnet, lease); err != nil {
+		lease.release()
+		return nil, err
+	}
+	return lease, nil
+}
+
+func installBridgeEgress(ctx context.Context, bridge, subnet string, lease *bridgeEgressLease) error {
 	if os.Getenv("NAOKI_METALNODE_DISABLE_POD_EGRESS") == "1" {
 		return nil
 	}
@@ -190,11 +214,11 @@ func enableBridgeEgress(ctx context.Context, bridge, subnet string) error {
 		return fmt.Errorf("default route uplink not found")
 	}
 	natRule := []string{
-		"iptables", "-t", "nat", "-C", "POSTROUTING", "-s", subnet, "-o", uplink, "-j", "MASQUERADE",
+		"iptables", "-t", "nat", "-C", "POSTROUTING", "-s", subnet, "-o", uplink, "-m", "comment", "--comment", lease.comment(), "-j", "MASQUERADE",
 	}
 	if err := runCmd(ctx, "sudo", natRule...); err != nil {
 		if err := runCmd(ctx, "sudo", "iptables", "-t", "nat", "-A", "POSTROUTING",
-			"-s", subnet, "-o", uplink, "-j", "MASQUERADE"); err != nil {
+			"-s", subnet, "-o", uplink, "-m", "comment", "--comment", lease.comment(), "-j", "MASQUERADE"); err != nil {
 			return err
 		}
 	}
@@ -207,8 +231,8 @@ func enableBridgeEgress(ctx context.Context, bridge, subnet string) error {
 	}
 	for _, chain := range chains {
 		forwardRules := [][]string{
-			{"iptables", "-C", chain, "-i", bridge, "-o", uplink, "-j", "ACCEPT"},
-			{"iptables", "-C", chain, "-i", uplink, "-o", bridge, "-m", "conntrack", "--ctstate", "RELATED,ESTABLISHED", "-j", "ACCEPT"},
+			{"iptables", "-C", chain, "-i", bridge, "-o", uplink, "-m", "comment", "--comment", lease.comment(), "-j", "ACCEPT"},
+			{"iptables", "-C", chain, "-i", uplink, "-o", bridge, "-m", "conntrack", "--ctstate", "RELATED,ESTABLISHED", "-m", "comment", "--comment", lease.comment(), "-j", "ACCEPT"},
 		}
 		for _, args := range forwardRules {
 			if err := runCmd(ctx, "sudo", args...); err != nil {
@@ -228,10 +252,14 @@ func iptablesChainExists(ctx context.Context, chain string) bool {
 }
 
 func allocateHostPort() (int, error) {
+	return allocateHostPortExcept(nil)
+}
+
+func allocateHostPortExcept(excluded map[int]bool) (int, error) {
 	portMu.Lock()
 	defer portMu.Unlock()
 	for port := portMin; port <= portMax; port++ {
-		if usedPorts[port] {
+		if usedPorts[port] || excluded[port] {
 			continue
 		}
 		if !hostPortFree(port) {
@@ -243,7 +271,7 @@ func allocateHostPort() (int, error) {
 	return 0, fmt.Errorf("no host ports available in range %d-%d", portMin, portMax)
 }
 
-func hostPortFree(port int) bool {
+var hostPortFree = func(port int) bool {
 	ln, err := net.Listen("tcp4", fmt.Sprintf("0.0.0.0:%d", port))
 	if err != nil {
 		return false
@@ -276,42 +304,6 @@ func socatPublishListenArg(hostPort int) string {
 	)
 }
 
-func startPortForward(hostPort int, podIP string, podPort int) (*exec.Cmd, error) {
-	if podPort < 1 || podPort > 65535 || podPort == nkpodPort {
-		return nil, fmt.Errorf("invalid application port %d", podPort)
-	}
-	// Kill any orphan listener left by a previous agent process (reuseaddr).
-	killListenersOnPort(hostPort)
-	cmd := exec.Command(
-		"socat",
-		socatPublishListenArg(hostPort),
-		fmt.Sprintf("TCP:%s:%d", podIP, podPort),
-	)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	if err := cmd.Start(); err != nil {
-		releaseHostPort(hostPort)
-		return nil, err
-	}
-	return cmd, nil
-}
-
-func stopPortForward(hostPort int, cmd *exec.Cmd) {
-	if cmd != nil && cmd.Process != nil {
-		// Setsid: kill the whole session (socat + forked children).
-		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-		_ = cmd.Process.Kill()
-	}
-	killListenersOnPort(hostPort)
-	releaseHostPort(hostPort)
-}
-
-func killListenersOnPort(port int) {
-	if port <= 0 {
-		return
-	}
-	_ = exec.Command("fuser", "-k", fmt.Sprintf("%d/tcp", port)).Run()
-}
-
 // cleanupStaleRuntime is intentionally gone: a volatile wipe of every br-n* /
 // firecracker / vm dir made restarts and accidental second processes catastrophic.
 // Boot path is reconcileRuntime in reconcile.go.
@@ -341,7 +333,7 @@ func refreshJobDNS(ctx context.Context, p *project) error {
 		return nil
 	}
 	stopJobDNS(p)
-	_ = runCmd(ctx, "sudo", "systemctl", "stop", "dnsmasq")
+	// The host resolver belongs to the host; binding conflicts fail this refresh.
 	// Forward unknown names to public DNS so Pods can reach package registries
 	// (npm, etc.). Service names still win via --address= below. Inbound stays on
 	// the job bridge only — this is egress resolution, not opening the host.
@@ -376,12 +368,15 @@ func refreshJobDNS(ctx context.Context, p *project) error {
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("dnsmasq: %w", err)
 	}
+	process := launchedDNS(cmd)
 	listen := net.JoinHostPort(p.gateway, "53")
-	if err := stayedUpServing(cmd, dnsStartGrace, func() bool { return tcpListening(listen) }); err != nil {
+	if err := process.stayedUp(dnsStartGrace, func() bool { return tcpListening(listen) }); err != nil {
+		process.ref.release()
 		return fmt.Errorf("dnsmasq on %s: %w", p.gateway, err)
 	}
 	p.mu.Lock()
-	p.dnsmasqPID = cmd.Process.Pid
+	p.dnsmasqPID = process.ref.pid
+	p.dnsProcess = process
 	p.mu.Unlock()
 	return nil
 }
@@ -421,8 +416,10 @@ const dnsMinAlive = 50 * time.Millisecond
 // stayedUpServing is stayedUp that returns early once serving reports true and
 // the process has outlived dnsMinAlive, instead of always waiting out grace.
 func stayedUpServing(cmd *exec.Cmd, grace time.Duration, serving func() bool) error {
-	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
+	return launchedDNS(cmd).stayedUp(grace, serving)
+}
+
+func (p *projectDNSProcess) stayedUp(grace time.Duration, serving func() bool) error {
 	start := time.Now()
 	for {
 		wait := grace - time.Since(start)
@@ -430,11 +427,11 @@ func stayedUpServing(cmd *exec.Cmd, grace time.Duration, serving func() bool) er
 			wait = min(wait, 10*time.Millisecond)
 		}
 		select {
-		case err := <-done:
-			if err == nil {
+		case <-p.done:
+			if p.err == nil {
 				return fmt.Errorf("exited immediately without an error, so it is not serving")
 			}
-			return err
+			return p.err
 		case <-time.After(wait):
 		}
 		elapsed := time.Since(start)
@@ -489,73 +486,65 @@ func configureJobHosts(ctx context.Context, p *project) {
 	}
 }
 
-// stopJobDNS kills the project's DNS server.
-//
-// Two things here are not obvious. The recorded pid is sudo's, not dnsmasq's:
-// the server is started as `sudo dnsmasq …` with Setsid, so sudo leads a new
-// session and dnsmasq is its child in that group. Killing the pid alone leaves
-// dnsmasq running, reparented to init, still bound to the project's gateway --
-// which is why the group is signalled and not the process.
-//
-// And the pid is not enough on its own. It is only valid while this node process
-// lives; after a restart it names whatever the OS reused it for, and the real
-// dnsmasq is unreachable through it. So the gateway address is used as the
-// identity of last resort: a dnsmasq holding --listen-address=<gateway> is this
-// project's, whatever pid it has today.
-//
-// The leak this closes was measured, not imagined. A node whose state.json
-// listed no projects at all had 34 orphan dnsmasq processes, one per project
-// that had ever existed, each still holding a /24 gateway. The subnet octet is
-// derived from the project id, so every burned gateway poisons one project name
-// for as long as the node lives -- and until stayedUp existed, a project that
-// landed on a burned octet was answered "running".
+// projectDNSProcess owns the project's launched resolver and sole waiter, not
+// the host dnsmasq service. Stop waits for reap before releasing its handle.
+type projectDNSProcess struct {
+	ref  *processRef
+	done chan struct{}
+	err  error
+}
+
+func launchedDNS(cmd *exec.Cmd) *projectDNSProcess {
+	p := &projectDNSProcess{ref: &processRef{pid: cmd.Process.Pid, handle: cmd.Process}, done: make(chan struct{})}
+	go func() { p.err = cmd.Wait(); close(p.done) }()
+	return p
+}
+
+func (p *projectDNSProcess) stop() {
+	if p == nil {
+		return
+	}
+	_ = p.ref.signal(syscall.SIGKILL)
+	<-p.done
+	p.ref.release()
+}
+
+// stopJobDNS owns only this project's DNS generation. Stored PIDs are hints,
+// never signalling authority; old sudo children are pinned by DNS identity.
 func stopJobDNS(p *project) {
 	if p == nil {
 		return
 	}
 	p.mu.Lock()
-	pid := p.dnsmasqPID
-	gateway := p.gateway
-	p.dnsmasqPID = 0
+	ref, gateway := p.dnsProcess, p.gateway
+	p.dnsProcess, p.dnsmasqPID = nil, 0
 	p.mu.Unlock()
-
-	if pid > 0 {
-		// Negative pid: the process group sudo leads, dnsmasq included.
-		if err := syscall.Kill(-pid, syscall.SIGTERM); err != nil {
-			if proc, findErr := os.FindProcess(pid); findErr == nil {
-				_ = proc.Kill()
-			}
-		}
-	}
 	for _, orphan := range findDNSByGateway(gateway) {
-		if orphan == pid {
-			continue
-		}
 		killDNS(orphan)
 	}
+	ref.stop()
 }
 
-// killDNS stops one dnsmasq found through /proc. An orphan's parent is init, so
-// it no longer leads the group its sudo led; the group signal is for the case
-// where it still does, and the direct kill is the one that reaches an orphan.
-func killDNS(pid int) {
-	_ = syscall.Kill(-pid, syscall.SIGTERM)
-	if proc, err := os.FindProcess(pid); err == nil {
-		_ = proc.Kill()
+func killDNS(ref *processRef) {
+	if ref == nil {
+		return
 	}
+	_ = ref.signal(syscall.SIGKILL)
+	_ = waitPinnedExit(ref.handle)
+	ref.release()
 }
 
 // findDNSByGateway returns the pids of every dnsmasq listening on gateway.
 //
 // It reads /proc, so it finds nothing on a platform without one -- which is the
 // right answer there, because this node only ever runs on Linux.
-func findDNSByGateway(gateway string) []int {
+func findDNSByGateway(gateway string) []*processRef {
 	gateway = strings.TrimSpace(gateway)
 	if gateway == "" {
 		return nil
 	}
 	want := "--listen-address=" + gateway
-	return scanDNS(func(cmdline string) bool { return isDNSCmdline(cmdline, want) })
+	return scanDNS(func(cmdline string) bool { _, owned := dnsBridge(cmdline); return owned && isDNSCmdline(cmdline, want) })
 }
 
 // findDNSOutside returns the pids of every project dnsmasq whose bridge is not
@@ -567,7 +556,7 @@ func findDNSByGateway(gateway string) []int {
 // as user nobody. The stage node reached 109 of them and every new project then
 // failed with "dnsmasq: failed to create inotify: Too many open files", because
 // fs.inotify.max_user_instances is 128.
-func findDNSOutside(keep map[string]struct{}) []int {
+func findDNSOutside(keep map[string]struct{}) []*processRef {
 	return scanDNS(func(cmdline string) bool {
 		bridge, ok := dnsBridge(cmdline)
 		if !ok {
@@ -578,27 +567,18 @@ func findDNSOutside(keep map[string]struct{}) []int {
 	})
 }
 
-// scanDNS returns the pids whose /proc cmdline satisfies match.
-func scanDNS(match func(cmdline string) bool) []int {
-	entries, err := filepath.Glob("/proc/[0-9]*/cmdline")
+// scanDNS pins each candidate before inspecting its identity.
+func scanDNS(match func(cmdline string) bool) []*processRef {
+	pids, err := listProcPIDs()
 	if err != nil {
 		return nil
 	}
-	var out []int
-	for _, entry := range entries {
-		raw, readErr := os.ReadFile(entry)
-		if readErr != nil {
-			// The process exited between the glob and the read. Normal.
-			continue
+	var out []*processRef
+	for _, pid := range pids {
+		ref, err := pinProcess(pid, func(_ int, cmd string) bool { return match(cmd) })
+		if err == nil {
+			out = append(out, ref)
 		}
-		if !match(string(raw)) {
-			continue
-		}
-		pid, convErr := strconv.Atoi(filepath.Base(filepath.Dir(entry)))
-		if convErr != nil {
-			continue
-		}
-		out = append(out, pid)
 	}
 	return out
 }
@@ -655,7 +635,7 @@ func isDNSCmdline(cmdline, want string) bool {
 
 func teardownVMNetwork(v *vm) {
 	for i, hostPort := range v.publishedPorts {
-		var cmd *exec.Cmd
+		var cmd *forwardLease
 		if i < len(v.forwards) {
 			cmd = v.forwards[i]
 		}
@@ -668,11 +648,26 @@ func teardownVMNetwork(v *vm) {
 	}
 }
 
-func teardownJobBridge(bridge, subnet string) {
+func teardownJobBridge(bridge, subnet string, owned ...*bridgeEgressLease) {
 	if !isNodeBridge(bridge) {
 		return
 	}
 	ctx := context.Background()
+	var lease *bridgeEgressLease
+	if len(owned) > 0 {
+		lease = owned[0]
+	}
+	// Pin the bridge before recovering its subnet from the host.
+	if lease == nil {
+		var err error
+		lease, err = acquireBridgeEgress(bridge, subnet)
+		if err != nil {
+			log.Printf("bridge %s: %v", bridge, err)
+			return
+		}
+		lease.adopted = true
+	}
+	defer lease.release()
 	// Orphan GC may have no durable subnet. Read it before deleting the link.
 	if subnet == "" {
 		interfaces, err := egressInterfaces(ctx)
@@ -692,9 +687,21 @@ func teardownJobBridge(bridge, subnet string) {
 			}
 		}
 	}
+	if subnet != "" && lease.subnet == "" {
+		locks, err := lockHostNetwork("subnet:" + subnet)
+		if err != nil {
+			log.Printf("bridge %s: %v", bridge, err)
+			return
+		}
+		defer releaseNetworkLocks(locks)
+	}
+	var generations []string
+	if !lease.adopted {
+		generations = []string{lease.generation}
+	}
 	removed, err := removeBridgeEgress(ctx, func(ruleBridge, ruleSubnet string) bool {
 		return ruleBridge == bridge || (subnet != "" && ruleSubnet == subnet)
-	})
+	}, generations...)
 	log.Printf("bridge %s: egress removed=%d err=%v", bridge, removed, err)
 	if err := runCmd(ctx, "sudo", "ip", "link", "delete", bridge); err != nil {
 		log.Printf("bridge %s: delete: %v", bridge, err)

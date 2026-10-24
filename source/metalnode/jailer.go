@@ -384,10 +384,10 @@ func stageJail(j *vmJail, resources []string, readOnly ...string) error {
 	return nil
 }
 
-func startJailedFirecracker(j *vmJail, binary string, vcpu, memMiB int, console *guestConsole) (int, error) {
+func startJailedFirecracker(j *vmJail, binary string, vcpu, memMiB int, console *guestConsole) (*watchedVMM, error) {
 	args, err := jailArgs(j, vcpu, memMiB)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	cmd := exec.Command(binary, args...)
 	// No daemonize/new-pid-ns: exec preserves the PID used by stop/adoption.

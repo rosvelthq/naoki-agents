@@ -7,10 +7,18 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
 const runtimeStateVersion = 1
+
+// runtimeStateStore owns snapshot through publication, so an older writer
+// cannot overwrite a newer durable generation. It does not lock VM work.
+type runtimeStateStore struct {
+	mu            sync.Mutex
+	afterSnapshot func() // optional rendezvous for persistence tests
+}
 
 // durableState is the on-disk publish gate. Boot env secrets are never stored
 // here or on new guest disks (see env.go); the live guest retains them in tmpfs.
@@ -33,6 +41,8 @@ type durableProject struct {
 }
 
 type durableVM struct {
+	process *watchedVMM // runtime-only handle; JSON stays backward compatible
+
 	Template         string  `json:"template,omitempty"`
 	DiskBackend      string  `json:"diskBackend,omitempty"`
 	ControlTransport string  `json:"controlTransport,omitempty"`
@@ -103,11 +113,23 @@ func writeRuntimeState(path string, st durableState) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, raw, 0o644); err != nil {
+	tmp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".tmp-*")
+	if err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	defer os.Remove(tmp.Name())
+	if err := tmp.Chmod(0o644); err != nil {
+		tmp.Close()
+		return err
+	}
+	if _, err := tmp.Write(raw); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
 }
 
 func (s *server) snapshotDurableState() durableState {
@@ -157,8 +179,13 @@ func snapshotDurableProject(p *project) durableProject {
 }
 
 func (s *server) persistState() {
+	s.stateStore.mu.Lock()
+	defer s.stateStore.mu.Unlock()
 	path := runtimeStatePath()
 	st := s.snapshotDurableState()
+	if s.stateStore.afterSnapshot != nil {
+		s.stateStore.afterSnapshot()
+	}
 	if err := writeRuntimeState(path, st); err != nil {
 		log.Printf("persist runtime state %s: %v", path, err)
 	}

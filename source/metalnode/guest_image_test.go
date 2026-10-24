@@ -315,8 +315,8 @@ func TestVMMExitFailsReadinessFast(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	state := watchVMM(ctx, cmd.Process.Pid, cancel)
-	defer stopFirecracker(cmd.Process.Pid)
+	state := watchVMM(ctx, launchedVMM(cmd), cancel)
+	defer stopFirecracker(state)
 	old := podControlClient
 	t.Cleanup(func() { podControlClient = old })
 	podControlClient = &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) { <-ctx.Done(); return nil, ctx.Err() }}}

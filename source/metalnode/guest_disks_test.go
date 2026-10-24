@@ -570,8 +570,7 @@ func TestRestartCleansOverlayVerify(t *testing.T) {
 		t.Fatal(err)
 	}
 	pid := cmd.Process.Pid
-	launchedVMMs.Store(pid, cmd)
-	t.Cleanup(func() { _ = stopFirecracker(pid) })
+	t.Cleanup(func() { _ = cmd.Process.Kill(); _ = cmd.Wait() })
 	oldRead := readCmdline
 	readCmdline = func(int) (string, error) { return "firecracker --config-file " + cfg, nil }
 	t.Cleanup(func() { readCmdline = oldRead })

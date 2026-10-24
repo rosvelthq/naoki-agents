@@ -152,8 +152,10 @@ func TestCLIReadOnlyCommands(t *testing.T) {
 }
 
 func TestReclaimPublishPortRangeExceptKeepsReserved(t *testing.T) {
-	// Reclaim may invoke fuser for occupied ports; never kill host listeners.
-	t.Setenv("PATH", t.TempDir())
+	// Isolate process discovery; this test covers only reservation bookkeeping.
+	oldList := listProcPIDs
+	t.Cleanup(func() { listProcPIDs = oldList })
+	listProcPIDs = func() ([]int, error) { return nil, nil }
 	portMu.Lock()
 	usedPorts = map[int]bool{portMin: true, portMin + 1: true}
 	portMu.Unlock()

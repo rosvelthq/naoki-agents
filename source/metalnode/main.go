@@ -52,10 +52,14 @@ func dataDirFromEnv() string {
 
 type server struct {
 	mu                 sync.Mutex
+	admission          *hostAdmissionLedger
+	exportOutstanding  uint64
+	stateStore         runtimeStateStore
+	projectTimer       func(time.Duration, func()) *time.Timer
 	reservations       map[*project]map[string]resourceCommitment
 	hostRAM            func() (uint64, error)
 	statFilesystem     func(string) (nodeFilesystem, error)
-	building           map[string]bool
+	building           map[string]*pendingArtifactLease
 	projects           map[string]*project
 	imageBuilds        map[string]*pendingImageBuild
 	scripts            string
@@ -74,16 +78,19 @@ type project struct {
 	status        string
 	statusEnvs    []ecosystem.WireUnit
 	bridge        string
+	egress        *bridgeEgressLease
 	gateway       string
 	subnetOctet   int
 	nextPodHost   int
 	dnsmasqPID    int
+	dnsProcess    *projectDNSProcess
 	ttlTimer      *time.Timer
 	ttlGeneration uint64
 	expiresAt     time.Time // durable TTL deadline; restored across restarts
 }
 
 type vm struct {
+	controlSessions  controlSessions
 	template         string
 	diskBackend      string
 	ociSpec          ecosystem.OCIStartSpec
@@ -95,13 +102,14 @@ type vm struct {
 	tap              string
 	podIP            string
 	fcPID            int
+	process          *watchedVMM
 	vmDir            string
 	rootfs           string // per-VM writable clone; never the shared template
 	image            string
 	env              map[string]string // boot-time snapshot; not in status or durable state
 	containerPorts   []int
 	publishedPorts   []int
-	forwards         []*exec.Cmd
+	forwards         []*forwardLease
 }
 
 func metalnodeRootfsDir() string {
@@ -141,9 +149,22 @@ func runServe() {
 		log.Fatal(err)
 	}
 	defer func() {
-		_ = syscall.Flock(int(lock.Fd()), syscall.LOCK_UN)
 		_ = lock.Close()
 	}()
+
+	var uids jailUIDInterval
+	if jailerEnabled() {
+		cfg, err := jailerConfig()
+		if err != nil {
+			log.Fatal(err)
+		}
+		uids = jailUIDInterval{Min: uint64(cfg.UIDMin), Count: uint64(cfg.UIDCount)}
+	}
+	ledger, err := openHostAdmission(filepath.Join(hostNetworkLockDir, "admission"), instance, uids)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer ledger.lifetime.Close()
 
 	if jailerEnabled() {
 		jailParent, err = prepareJailCgroups()
@@ -172,6 +193,7 @@ func runServe() {
 	}
 	scripts := metalnodeRootfsDir()
 	s := &server{
+		admission:   ledger,
 		projects:    make(map[string]*project),
 		imageBuilds: make(map[string]*pendingImageBuild),
 		scripts:     scripts,
@@ -182,6 +204,12 @@ func runServe() {
 
 	if err := s.restoreImageBuilds(); err != nil {
 		log.Printf("restore pending image builds: %v", err)
+	}
+	s.mu.Lock()
+	err = s.publishAdmissionLocked()
+	s.mu.Unlock()
+	if err != nil {
+		log.Fatal(err)
 	}
 	s.logResourceHeadroom()
 	shutdownCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -893,7 +921,9 @@ func (s *server) bootEnvWithOverlay(ctx context.Context, p *project, env ecosyst
 	if rootfsTemplate != "" {
 		lock := templateLock(rootfsTemplate)
 		lock.RLock()
-		if overlay {
+		if rootfsErr = s.pendingTemplateReadable(ctx, rootfsTemplate); rootfsErr != nil {
+			// Retirement forbids new readers even while an existing VM retains it.
+		} else if overlay {
 			retainTemplate(rootfsTemplate)
 			retainedTemplate = rootfsTemplate
 			rootfs = rootfsTemplate
@@ -1057,20 +1087,22 @@ func (s *server) bootEnvWithOverlay(ctx context.Context, p *project, env ecosyst
 		}
 	}
 	vmmDone := startPhase(ctx, "vmm-start")
-	var pid int
+	var process *watchedVMM
 	console := &guestConsole{}
 	if jail == nil {
-		pid, err = startFirecracker(fcSock, cfgPath, console)
+		process, err = startFirecracker(fcSock, cfgPath, console)
 	} else {
-		pid, err = startJailedFirecracker(jail, jc.Binary, vcpu, memMiB, console)
+		process, err = startJailedFirecracker(jail, jc.Binary, vcpu, memMiB, console)
 	}
 	vmmDone()
 	if err != nil {
 		abortNet()
 		return ecosystem.WireUnit{}, err
 	}
+	controlVM := &vm{fcPID: process.process.pid, process: process, diskBackend: backend, ociSpec: ociSpec, controlTransport: controlVsock, vmDir: vmDir, podIP: podIP}
 	fail := func(err error) (ecosystem.WireUnit, error) {
-		_ = stopFirecracker(pid)
+		controlVM.controlSessions.closeAndWait()
+		_ = stopFirecracker(process)
 		console.logFailure(p.jobID + "/" + name)
 		_ = teardownTap(tap)
 		_ = os.RemoveAll(vmDir)
@@ -1079,7 +1111,7 @@ func (s *server) bootEnvWithOverlay(ctx context.Context, p *project, env ecosyst
 
 	bootCtx, cancelBoot := context.WithCancel(ctx)
 	defer cancelBoot()
-	exited := watchVMM(bootCtx, pid, cancelBoot)
+	exited := watchVMM(bootCtx, process, cancelBoot)
 	if importing != nil {
 		importing.beforePhoto = func() error { return s.reserveActualRootfs(p, name, rootfs) }
 		if err := importing.serveAndConnect(bootCtx, rootfs, tap, p.bridge); err != nil {
@@ -1089,7 +1121,6 @@ func (s *server) bootEnvWithOverlay(ctx context.Context, p *project, env ecosyst
 			fmt.Fprintf(os.Stderr, "template cache eviction: %v\n", err)
 		}
 	}
-	controlVM := &vm{fcPID: pid, diskBackend: backend, ociSpec: ociSpec, controlTransport: controlVsock, vmDir: vmDir, podIP: podIP}
 	if err := bootReady(bootCtx, controlVM, env.Env); err != nil {
 		return fail(vmmBootError(exited, err))
 	}
@@ -1099,27 +1130,20 @@ func (s *server) bootEnvWithOverlay(ctx context.Context, p *project, env ecosyst
 	if err != nil {
 		return fail(fmt.Errorf("ephemeral mounts: %w", err))
 	}
+	controlVM.controlSessions.closeAndWait()
 
 	containerPorts := containerPortsFromReq(env)
 	publishedPorts := make([]int, 0, len(containerPorts))
-	forwards := make([]*exec.Cmd, 0, len(containerPorts))
+	forwards := make([]*forwardLease, 0, len(containerPorts))
 	for _, containerPort := range containerPorts {
-		hostPort, err := allocateHostPort()
+		fwd, err := allocatePortForward(podIP, containerPort)
 		if err != nil {
-			for i, hp := range publishedPorts {
-				stopPortForward(hp, forwards[i])
-			}
-			return fail(fmt.Errorf("publish port: %w", err))
-		}
-		fwd, err := startPortForward(hostPort, podIP, containerPort)
-		if err != nil {
-			releaseHostPort(hostPort)
 			for i, hp := range publishedPorts {
 				stopPortForward(hp, forwards[i])
 			}
 			return fail(fmt.Errorf("publish port %d: %w", containerPort, err))
 		}
-		publishedPorts = append(publishedPorts, hostPort)
+		publishedPorts = append(publishedPorts, fwd.port)
 		forwards = append(forwards, fwd)
 	}
 	vm := &vm{
@@ -1130,7 +1154,8 @@ func (s *server) bootEnvWithOverlay(ctx context.Context, p *project, env ecosyst
 		name:             name,
 		tap:              tap,
 		podIP:            podIP,
-		fcPID:            pid,
+		fcPID:            process.process.pid,
+		process:          process,
 		vmDir:            vmDir,
 		rootfs:           rootfs,
 		image:            image,
@@ -1191,7 +1216,9 @@ func (s *server) destroyProject(_ context.Context, projectID string) error {
 	return s.destroyProjectLocked(projectID, p)
 }
 
-// destroyProjectLocked tears a project down while the caller holds p.opMu.
+// destroyProjectLocked owns the project's names and subnet through cleanup.
+// The registered entry and opMu keep create, DELETE, TTL and rollback on the
+// same lifecycle until its resources can safely pass to the next generation.
 func (s *server) destroyProjectLocked(projectID string, p *project) error {
 	s.mu.Lock()
 	if s.projects[projectID] != p {
@@ -1199,7 +1226,6 @@ func (s *server) destroyProjectLocked(projectID string, p *project) error {
 		return errors.New("not found")
 	}
 	releaseAfterCleanup := s.reserveTeardownLocked(p)
-	delete(s.projects, projectID)
 	s.mu.Unlock()
 	if releaseAfterCleanup {
 		defer s.releaseResources(p)
@@ -1225,7 +1251,10 @@ func (s *server) destroyProjectLocked(projectID string, p *project) error {
 	}
 	// Drop any leftover per-VM disks for this job (failed boots, races).
 	_ = os.RemoveAll(filepath.Join(dataDir, "vms", sanitizeID(projectID)))
-	teardownJobBridge(p.bridge, fmt.Sprintf("%s%d.0/24", subnetPrefix(), p.subnetOctet))
+	teardownJobBridge(p.bridge, fmt.Sprintf("%s%d.0/24", subnetPrefix(), p.subnetOctet), p.egress)
+	s.mu.Lock()
+	delete(s.projects, projectID)
+	s.mu.Unlock()
 	s.persistState()
 	return nil
 }
@@ -1243,7 +1272,8 @@ func cleanupVM(v *vm) {
 	if v == nil {
 		return
 	}
-	_ = stopFirecracker(v.fcPID)
+	v.controlSessions.closeAndWait()
+	_ = stopFirecracker(v.process)
 	teardownVMNetwork(v)
 	if v.vmDir != "" {
 		_ = os.RemoveAll(v.vmDir)
@@ -1266,6 +1296,11 @@ func (s *server) destroyAll() {
 
 func (s *server) buildNkpod(ctx context.Context, dest string) error {
 	defer startPhase(ctx, "nkpod-build")()
+	lease, err := acquireArtifactBuild(ctx, dest)
+	if err != nil {
+		return err
+	}
+	defer lease.Close()
 	src := strings.TrimSpace(os.Getenv("NAOKI_NAOKIPOD_SRC"))
 	if src == "" {
 		// rootfs/ sits beside ../naokipod under source/
@@ -1284,7 +1319,12 @@ func (s *server) buildNkpod(ctx context.Context, dest string) error {
 	// (its .git is a file pointing elsewhere) or when the service user cannot
 	// read the repository. That failure looks like "error obtaining VCS status:
 	// exit status 128" and stops a node from booting anything at all.
-	cmd := exec.CommandContext(ctx, "go", "build", "-buildvcs=false", "-o", dest, ".")
+	temp, err := artifactTemp(dest)
+	if err != nil {
+		return err
+	}
+	defer os.Remove(temp)
+	cmd := exec.CommandContext(ctx, "go", "build", "-buildvcs=false", "-o", temp, ".")
 	cmd.Dir = src
 	cmd.Env = append(os.Environ(),
 		"CGO_ENABLED=0",
@@ -1299,11 +1339,16 @@ func (s *server) buildNkpod(ctx context.Context, dest string) error {
 	if err != nil {
 		return fmt.Errorf("build nkpod: %w: %s", err, out)
 	}
-	return nil
+	return os.Rename(temp, dest)
 }
 
 func (s *server) buildNaokiMountExt4(ctx context.Context, dest string) error {
 	defer startPhase(ctx, "mount-ext4-build")()
+	lease, err := acquireArtifactBuild(ctx, dest)
+	if err != nil {
+		return err
+	}
+	defer lease.Close()
 	src := filepath.Join(s.scripts, "naoki-mount-ext4")
 	if !nkpodNeedsBuild(src, dest) {
 		// reuse timestamp check on main.go/go.mod
@@ -1324,7 +1369,12 @@ func (s *server) buildNaokiMountExt4(ctx context.Context, dest string) error {
 	// (its .git is a file pointing elsewhere) or when the service user cannot
 	// read the repository. That failure looks like "error obtaining VCS status:
 	// exit status 128" and stops a node from booting anything at all.
-	cmd := exec.CommandContext(ctx, "go", "build", "-buildvcs=false", "-o", dest, ".")
+	temp, err := artifactTemp(dest)
+	if err != nil {
+		return err
+	}
+	defer os.Remove(temp)
+	cmd := exec.CommandContext(ctx, "go", "build", "-buildvcs=false", "-o", temp, ".")
 	cmd.Dir = src
 	cmd.Env = append(os.Environ(),
 		"CGO_ENABLED=0",
@@ -1339,7 +1389,7 @@ func (s *server) buildNaokiMountExt4(ctx context.Context, dest string) error {
 	if err != nil {
 		return fmt.Errorf("build naoki-mount-ext4: %w: %s", err, out)
 	}
-	return nil
+	return os.Rename(temp, dest)
 }
 
 func nkpodNeedsBuild(src, dest string) bool {
@@ -1418,39 +1468,11 @@ func teardownTap(tap string) error {
 	return runCmd(context.Background(), "sudo", "ip", "link", "delete", tap)
 }
 
-func startFirecracker(sock, cfg string, console *guestConsole) (int, error) {
+func startFirecracker(sock, cfg string, console *guestConsole) (*watchedVMM, error) {
 	_ = os.Remove(sock)
 	cmd := exec.Command("firecracker", "--api-sock", sock, "--config-file", cfg)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	return startCapturedVMM(cmd, console)
-}
-
-func stopFirecracker(pid int) error {
-	if value, ok := launchedVMMs.LoadAndDelete(pid); ok {
-		cmd := value.(*exec.Cmd)
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
-		return nil
-	}
-	if value, ok := watchedVMMs.LoadAndDelete(pid); ok {
-		state := value.(*watchedVMM)
-		if state.process != nil {
-			_ = state.process.Kill()
-		}
-		<-state.done
-		return nil
-	}
-	if pid <= 0 {
-		return nil
-	}
-	proc, err := os.FindProcess(pid)
-	if err != nil {
-		return nil
-	}
-	_ = proc.Kill()
-	// Reap so Firecracker does not linger as a zombie on the Node.
-	_, _ = proc.Wait()
-	return nil
 }
 
 // A trusted-init guest answers about 0.1 s after the VMM starts, so a fixed

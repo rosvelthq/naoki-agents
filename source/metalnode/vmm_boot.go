@@ -6,39 +6,27 @@ import (
 	"os"
 	"os/exec"
 	"sync"
+	"syscall"
 )
 
+// watchedVMM owns one VMM generation and its sole waiter. Boot, readoption,
+// rollback and destroy carry this reference, never a lookup by recycled PID.
 type watchedVMM struct {
-	process *os.Process
-	done    chan struct{}
-	err     error
+	process  *processRef
+	done     chan struct{}
+	err      error
+	stopMu   sync.Mutex
+	stopped  bool
+	retained bool
 }
 
-var watchedVMMs sync.Map
+func launchedVMM(cmd *exec.Cmd) *watchedVMM {
+	state := &watchedVMM{process: &processRef{pid: cmd.Process.Pid, handle: cmd.Process}, done: make(chan struct{})}
+	go func() { state.err = cmd.Wait(); close(state.done) }()
+	return state
+}
 
-// Own Wait for booted VMMs. Using the same os.Process for Kill avoids signalling
-// a reused PID after Wait has reaped a failed jailer.
-func watchVMM(ctx context.Context, pid int, cancel context.CancelFunc) *watchedVMM {
-	process, err := os.FindProcess(pid)
-	state := &watchedVMM{process: process, done: make(chan struct{}), err: err}
-	command, captured := launchedVMMs.LoadAndDelete(pid)
-	if captured {
-		state.process = command.(*exec.Cmd).Process
-	}
-	watchedVMMs.Store(pid, state)
-	go func() {
-		if captured {
-			state.err = command.(*exec.Cmd).Wait()
-		} else if err == nil {
-			status, waitErr := process.Wait()
-			if waitErr != nil {
-				state.err = waitErr
-			} else {
-				state.err = fmt.Errorf("%s", status)
-			}
-		}
-		close(state.done)
-	}()
+func watchVMM(ctx context.Context, state *watchedVMM, cancel context.CancelFunc) *watchedVMM {
 	go func() {
 		select {
 		case <-ctx.Done():
@@ -48,6 +36,34 @@ func watchVMM(ctx context.Context, pid int, cancel context.CancelFunc) *watchedV
 	}()
 	return state
 }
+
+func stopFirecracker(state *watchedVMM) error {
+	if state == nil || state.process == nil {
+		return nil
+	}
+	state.stopMu.Lock()
+	defer state.stopMu.Unlock()
+	if state.stopped {
+		return nil
+	}
+	if err := state.process.signal(syscall.SIGKILL); err != nil {
+		return err
+	}
+	if state.done != nil {
+		<-state.done
+	} else {
+		if err := waitPinnedExit(state.process.handle); err != nil {
+			return err
+		}
+		if p, ok := state.process.handle.(*os.Process); ok {
+			_, _ = p.Wait()
+		}
+	}
+	state.process.release()
+	state.stopped = true
+	return nil
+}
+
 func vmmBootError(state *watchedVMM, fallback error) error {
 	select {
 	case <-state.done:

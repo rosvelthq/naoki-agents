@@ -59,14 +59,11 @@ func (c *guestConsole) logFailure(id string) {
 
 // cmd.Wait must drain os/exec's bounded-memory output copier as well as reap
 // the process. The watcher takes ownership immediately after launch.
-var launchedVMMs sync.Map
-
-func startCapturedVMM(cmd *exec.Cmd, console *guestConsole) (int, error) {
+func startCapturedVMM(cmd *exec.Cmd, console *guestConsole) (*watchedVMM, error) {
 	cmd.Stdout, cmd.Stderr = console, console
 	cmd.WaitDelay = time.Second
 	if err := cmd.Start(); err != nil {
-		return 0, err
+		return nil, err
 	}
-	launchedVMMs.Store(cmd.Process.Pid, cmd)
-	return cmd.Process.Pid, nil
+	return launchedVMM(cmd), nil
 }

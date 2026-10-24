@@ -37,9 +37,22 @@ func exportedGuestConfig(spec ecosystem.OCIStartSpec, cmd []string) v1.Config {
 
 // No layer constructor, magic detection or tar reader is involved. Even a stream
 // beginning with gzip magic is raw input whose exact bytes determine the DiffID.
-func buildGuestOCI(stream io.Reader, out string, config v1.Config, capBytes int64) (string, error) {
+func buildGuestOCI(stream io.Reader, out string, config v1.Config, capBytes int64, gates ...*exportWriteGate) (string, error) {
 	if capBytes <= 0 {
 		return "", fmt.Errorf("invalid export byte cap")
+	}
+	var gate *exportWriteGate
+	if len(gates) > 0 {
+		gate = gates[0]
+	}
+	writeFile := func(path string, raw []byte) error {
+		f, err := os.OpenFile(path, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0600)
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		_, err = (&checkedExportWriter{Writer: f, sync: f.Sync, gate: gate}).Write(raw)
+		return err
 	}
 	blobDir := filepath.Join(out, "blobs", "sha256")
 	if err := os.MkdirAll(blobDir, 0700); err != nil {
@@ -52,7 +65,8 @@ func buildGuestOCI(stream io.Reader, out string, config v1.Config, capBytes int6
 	defer os.Remove(blob.Name())
 	defer blob.Close()
 	rawHash, compressedHash := sha256.New(), sha256.New()
-	zw, err := newGuestExportGzip(io.MultiWriter(blob, compressedHash))
+	blobWriter := &checkedExportWriter{Writer: blob, sync: blob.Sync, gate: gate, chunk: 64 << 20}
+	zw, err := newGuestExportGzip(io.MultiWriter(blobWriter, compressedHash))
 	if err != nil {
 		return "", err
 	}
@@ -65,6 +79,9 @@ func buildGuestOCI(stream io.Reader, out string, config v1.Config, capBytes int6
 		return "", fmt.Errorf("export byte cap exceeded: stream passed %d bytes", capBytes)
 	}
 	if err := zw.Close(); err != nil {
+		return "", err
+	}
+	if err := blobWriter.settle(); err != nil {
 		return "", err
 	}
 	info, err := blob.Stat()
@@ -85,7 +102,7 @@ func buildGuestOCI(stream io.Reader, out string, config v1.Config, capBytes int6
 			return v1.Descriptor{}, err
 		}
 		digest := v1.Hash{Algorithm: "sha256", Hex: fmt.Sprintf("%x", sha256.Sum256(raw))}
-		err = os.WriteFile(filepath.Join(blobDir, digest.Hex), raw, 0600)
+		err = writeFile(filepath.Join(blobDir, digest.Hex), raw)
 		return v1.Descriptor{MediaType: media, Digest: digest, Size: int64(len(raw))}, err
 	}
 	cfg, err := writeBlob(v1.ConfigFile{Architecture: runtime.GOARCH, OS: "linux", Config: config, RootFS: v1.RootFS{Type: "layers", DiffIDs: []v1.Hash{diff}}}, types.OCIConfigJSON)
@@ -96,11 +113,15 @@ func buildGuestOCI(stream io.Reader, out string, config v1.Config, capBytes int6
 	if err != nil {
 		return "", err
 	}
-	if err := os.WriteFile(filepath.Join(out, "oci-layout"), []byte(`{"imageLayoutVersion":"1.0.0"}`), 0600); err != nil {
+	if err := writeFile(filepath.Join(out, "oci-layout"), []byte(`{"imageLayoutVersion":"1.0.0"}`)); err != nil {
 		return "", err
 	}
 	manifest.Platform = &v1.Platform{OS: "linux", Architecture: runtime.GOARCH}
-	if err := writeJSONFile(filepath.Join(out, "index.json"), v1.IndexManifest{SchemaVersion: 2, MediaType: types.OCIImageIndex, Manifests: []v1.Descriptor{manifest}}); err != nil {
+	index, err := json.Marshal(v1.IndexManifest{SchemaVersion: 2, MediaType: types.OCIImageIndex, Manifests: []v1.Descriptor{manifest}})
+	if err != nil {
+		return "", err
+	}
+	if err := writeFile(filepath.Join(out, "index.json"), index); err != nil {
 		return "", err
 	}
 	return cfg.Digest.String(), nil
@@ -148,7 +169,8 @@ func copyGuestExport(dst io.Writer, src io.Reader) (int64, error) {
 }
 
 func (s *server) exportGuestImage(ctx context.Context, p *project, v *vm, root, layout string, cmd []string) (digest string, result error) {
-	gate := exportWriteGate{s: s}
+	gate := &exportWriteGate{s: s}
+	defer gate.close()
 	if err := gate.allow(0); err != nil {
 		return "", err
 	}
@@ -186,7 +208,7 @@ func (s *server) exportGuestImage(ctx context.Context, p *project, v *vm, root, 
 	// times overlap; they are not additive phases.
 	defer startPhase(ctx, "export-stream")()
 	defer startPhase(ctx, "gzip-digest")()
-	digest, err = buildGuestOCI(&checkedExportReader{Reader: resp.Body, allow: gate.allow}, layout, exportedGuestConfig(v.ociSpec, cmd), buildMaxBytes())
+	digest, err = buildGuestOCI(resp.Body, layout, exportedGuestConfig(v.ociSpec, cmd), buildMaxBytes(), gate)
 	if err != nil {
 		return "", err
 	}
@@ -196,31 +218,104 @@ func (s *server) exportGuestImage(ctx context.Context, p *project, v *vm, root, 
 	return digest, nil
 }
 
-type checkedExportReader struct {
-	io.Reader
-	allow func(int) error
+// exportWriteGate owns outstanding output approvals (OWN-05). Charge while
+// holding s.mu; release only after the actual compressed/metadata write is
+// visible to statfs, so concurrent streams cannot spend the same headroom.
+type exportWriteGate struct {
+	s           *server
+	outstanding uint64 // protected by s.mu, including asynchronous gzip output
 }
 
-// Each chunk is authorized before it is read, so the host stops before the
-// output would cross the disk budget instead of after.
-func (r *checkedExportReader) Read(p []byte) (int, error) {
-	if err := r.allow(len(p)); err != nil {
-		return 0, err
-	}
-	return r.Reader.Read(p)
-}
-
-// exportWriteGate is the one place that authorizes host disk writes for a
-// guest-disks build export. It never estimates the output from the guest's
-// disk: the guest may still be writing it, and sparse files make allocated
-// blocks a poor predictor of a tar stream. statfs already counts what has
-// been written, so each chunk only needs room for itself.
-type exportWriteGate struct{ s *server }
-
-func (g exportWriteGate) allow(n int) error {
+func (g *exportWriteGate) allow(n int) error {
 	g.s.mu.Lock()
 	defer g.s.mu.Unlock()
-	return g.s.checkDiskHeadroomLocked(resourceCommitment{disk: uint64(max(n, 0))})
+	charge := uint64(max(n, 0))
+	if err := g.s.admitLocked(resourceCommitment{disk: charge}, true); err != nil {
+		return err
+	}
+	g.outstanding += charge
+	g.s.exportOutstanding += charge
+	return nil
+}
+
+func (g *exportWriteGate) release(n uint64) {
+	g.s.mu.Lock()
+	defer g.s.mu.Unlock()
+	n = min(n, g.outstanding)
+	g.outstanding -= n
+	g.s.exportOutstanding -= n
+	g.s.releaseAdmissionLocked()
+}
+
+func (g *exportWriteGate) close() { g.release(math.MaxUint64) }
+
+type checkedExportWriter struct {
+	io.Writer
+	sync func() error
+	gate *exportWriteGate
+	// chunk > 0 approves output ahead in chunks and syncs/releases only when
+	// crossing one. Charging, syncing and publishing the host ledger on every
+	// small gzip write made a 1 GiB sparse export take ~10 s instead of ~1 s.
+	chunk             uint64
+	approved, pending uint64
+}
+
+func (w *checkedExportWriter) Write(p []byte) (int, error) {
+	if w.chunk == 0 {
+		return w.writeExact(p)
+	}
+	need := uint64(len(p))
+	if w.gate != nil && w.approved < need {
+		// Bytes written since the last sync are not yet certain to be in
+		// statfs; sync them before handing their charge back.
+		if err := w.settle(); err != nil {
+			return 0, err
+		}
+		ask := max(need, w.chunk)
+		if err := w.gate.allow(int(ask)); err != nil {
+			return 0, err
+		}
+		w.approved += ask
+	}
+	n, err := w.Writer.Write(p)
+	w.approved -= min(uint64(n), w.approved)
+	w.pending += uint64(n)
+	return n, err
+}
+
+// settle syncs pending output and releases its charge: statfs now counts it.
+// Unused approval stays outstanding until the gate closes.
+func (w *checkedExportWriter) settle() error {
+	if w.pending == 0 {
+		return nil
+	}
+	if err := w.sync(); err != nil {
+		return err
+	}
+	if w.gate != nil {
+		w.gate.release(w.pending)
+	}
+	w.pending = 0
+	return nil
+}
+
+func (w *checkedExportWriter) writeExact(p []byte) (int, error) {
+	if w.gate != nil {
+		if err := w.gate.allow(len(p)); err != nil {
+			return 0, err
+		}
+	}
+	n, err := w.Writer.Write(p)
+	// Sync reconciles delayed allocation too. On failure retain the charge
+	// until export cleanup closes the lease and removes its partial output.
+	if syncErr := w.sync(); syncErr != nil {
+		if err == nil {
+			err = syncErr
+		}
+	} else if w.gate != nil {
+		w.gate.release(uint64(len(p)))
+	}
+	return n, err
 }
 
 func buildMaxBytes() int64 {

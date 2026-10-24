@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -42,6 +43,91 @@ const (
 	guestCID               = 3
 	maxVsockHandshakeBytes = 64
 )
+
+// controlSessions owns one VM's pending dials and open control connections.
+// Teardown closes admission, cancels dials and drains connections before any
+// address or socket path can be reused, for HTTP helpers as well as PTY.
+type controlSessions struct {
+	mu       sync.Mutex
+	closed   bool
+	sessions map[*controlSession]struct{}
+	active   sync.WaitGroup
+}
+
+type controlSession struct {
+	net.Conn
+	owner  *controlSessions
+	cancel context.CancelFunc
+	once   sync.Once
+}
+
+func (s *controlSession) release() {
+	s.once.Do(func() {
+		s.owner.mu.Lock()
+		delete(s.owner.sessions, s)
+		s.owner.mu.Unlock()
+		s.owner.active.Done()
+	})
+}
+
+func (s *controlSession) Close() error {
+	err := s.Conn.Close()
+	s.release()
+	return err
+}
+
+func (c *controlSessions) dial(ctx context.Context, network, address string, dial func(context.Context, string, string) (net.Conn, error)) (net.Conn, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	s := &controlSession{owner: c, cancel: cancel}
+	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		return nil, errors.New("VM control sessions closed")
+	}
+	if c.sessions == nil {
+		c.sessions = make(map[*controlSession]struct{})
+	}
+	c.sessions[s] = struct{}{}
+	c.active.Add(1)
+	c.mu.Unlock()
+
+	conn, err := dial(ctx, network, address)
+	c.mu.Lock()
+	if err == nil && (c.closed || ctx.Err() != nil) {
+		err = errors.New("VM control dial cancelled")
+	}
+	if err == nil {
+		s.Conn, s.cancel = conn, nil
+	}
+	c.mu.Unlock()
+	if err != nil {
+		if conn != nil {
+			conn.Close()
+		}
+		s.release()
+		return nil, err
+	}
+	return s, nil
+}
+
+func (c *controlSessions) closeAndWait() {
+	c.mu.Lock()
+	c.closed = true
+	stops := make([]func(), 0, len(c.sessions))
+	for s := range c.sessions {
+		if s.cancel != nil {
+			stops = append(stops, s.cancel)
+		} else {
+			stops = append(stops, func() { s.Close() })
+		}
+	}
+	c.mu.Unlock()
+	for _, stop := range stops {
+		stop()
+	}
+	c.active.Wait()
+}
 
 func vmVsockPath(vmDir string) string { return filepath.Join(vmDir, vsockSocketName) }
 
@@ -80,13 +166,22 @@ func (v *vm) controlClient() *http.Client {
 	if v.controlTransport != "" && v.controlTransport != "tcp" {
 		transport.DialContext = v.dialControl
 	}
+	dial := transport.DialContext
+	if dial == nil {
+		dial = (&net.Dialer{}).DialContext
+	}
+	transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+		return v.controlSessions.dial(ctx, network, address, dial)
+	}
 	client.Transport = transport
 	return &client
 }
 
 func (v *vm) controlDialer() *websocket.Dialer {
 	dialer := *podControlDialer
-	dialer.NetDialContext = v.dialControl
+	dialer.NetDialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+		return v.controlSessions.dial(ctx, network, address, v.dialControl)
+	}
 	return &dialer
 }
 

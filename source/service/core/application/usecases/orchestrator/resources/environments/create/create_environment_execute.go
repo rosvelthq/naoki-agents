@@ -36,6 +36,28 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if err != nil {
 		return Response{}, err
 	}
+	var missing []proclib.Workspace
+	for i := range ws {
+		ref, found, err := u.images.Resolve(ctx, *ws[i].Build)
+		if err != nil {
+			return Response{}, fmt.Errorf("%s: %w", ws[i].ShortName, err)
+		}
+		if !found {
+			missing = append(missing, ws[i])
+			continue
+		}
+		build := *ws[i].Build
+		build.Digest = envshared.ImageDigest(ref)
+		ws[i].Build = &build
+	}
+	if len(missing) > 0 {
+		for _, workspace := range missing {
+			if err := u.images.RequestRebuild(ctx, orgID, workspace.Repo.ID); err != nil {
+				return Response{}, err
+			}
+		}
+		return Response{TicketID: cmd.TicketID, ProjectID: projectID, Status: "PREPARING"}, nil
+	}
 	entry := envshared.EntryWorkspace(ws)
 	ttl, err := u.previewTTL(ctx, orgID)
 	if err != nil {

@@ -278,6 +278,7 @@ type AgenticConfig struct {
 
 // RegisterDeps holds bootstrap dependencies needed to register the org-scoped graph.
 type RegisterDeps struct {
+	ImageBuilder  output.ImageBuilder
 	PG            *postgresql.Client
 	Conversations conversations.Conversations
 	TxMgr         output.TxManager

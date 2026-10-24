@@ -20,6 +20,7 @@ type Config struct {
 }
 
 type UseCase struct {
+	images          interfaces.EnvironmentImagesService
 	cfg             Config
 	tickets         output.TicketRepository
 	trackers        output.TicketTrackerRepository
@@ -86,6 +87,7 @@ func NewUseCase(
 	naokifilePars output.NaokifileParser,
 	envResolver declaredreqs.Service,
 	lifecycle interfaces.EnvironmentLifecycleService,
+	images interfaces.EnvironmentImagesService,
 ) *UseCase {
 	if cfg.TTL <= 0 {
 		cfg.TTL = 24 * time.Hour
@@ -120,8 +122,12 @@ func NewUseCase(
 	if lifecycle == nil {
 		panic("create_environment: environment lifecycle service is required")
 	}
+	if images == nil {
+		panic("create_environment: environment images service is required")
+	}
 	return &UseCase{
-		cfg: cfg, tickets: tickets,
+		images: images,
+		cfg:    cfg, tickets: tickets,
 		trackers: trackers, links: links, installations: installations, vcs: vcs,
 		imageBuilds: imageBuilds, naokifileRes: naokifileRes, naokifilePars: naokifilePars,
 		envResolver: envResolver, lifecycle: lifecycle,

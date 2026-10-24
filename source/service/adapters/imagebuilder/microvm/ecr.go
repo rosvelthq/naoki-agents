@@ -30,19 +30,24 @@ func (b *Builder) existsECR(ctx context.Context, fingerprint string) (output.Dig
 	if err != nil {
 		return "", "", false, err
 	}
+	b.mu.Lock()
 	if b.ecr == nil {
 		client, err := newECRClient(ctx)
 		if err != nil {
+			b.mu.Unlock()
 			return "", "", false, fmt.Errorf("%w: microvm ecr client: %v", output.ErrInfrastructure, err)
 		}
 		b.ecr = client
 	}
-	result, err := b.ecr.DescribeImages(ctx, &ecr.DescribeImagesInput{
+	client := b.ecr
+	b.mu.Unlock()
+	result, err := client.DescribeImages(ctx, &ecr.DescribeImagesInput{
 		RepositoryName: aws.String(b.repoPath()),
 		ImageIds:       []ecrtypes.ImageIdentifier{{ImageTag: aws.String(tag)}},
 	})
 	var notFound *ecrtypes.ImageNotFoundException
-	if errors.As(err, &notFound) {
+	var apiError interface{ ErrorCode() string }
+	if errors.As(err, &notFound) || (errors.As(err, &apiError) && apiError.ErrorCode() == "MANIFEST_UNKNOWN") {
 		return "", "", false, nil
 	}
 	if err != nil {

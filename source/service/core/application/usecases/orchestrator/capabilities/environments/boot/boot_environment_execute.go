@@ -305,15 +305,26 @@ func (u *UseCase) bootEnvironment(ctx context.Context, row *domainenvironment.En
 	entryPort := resolved.Entry.Port
 	healthPath := resolved.Entry.HealthPath
 
-	// Every unit spec is built before anything boots. It is pure computation, so a
-	// spec that cannot be built fails while nothing is running — which matters more
-	// now than it did, because Provision is all-or-nothing and there is no partial
-	// group left behind to roll back.
+	// Resolve every image and build every unit spec before provisioning, so a
+	// missing image or invalid spec leaves no partial group to roll back.
 	decl := u.ecosystems.Declaration()
 	units := make([]ecosystem.Unit, 0, len(workspaces))
 	plans := make([]servicePlan, 0, len(workspaces))
 	for _, ws := range workspaces {
 		key := envshared.ServiceName(envshared.Service{ShortName: ws.ShortName, Naoki: ws.Naoki})
+		ref, found, err := u.images.Resolve(ctx, *ws.Build)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", key, err)
+		}
+		if !found {
+			if err := u.images.RequestRebuild(ctx, row.OrganizationID, ws.Repo.ID); err != nil {
+				return nil, err
+			}
+			return nil, fmt.Errorf("The image for %s expired and is being rebuilt; start the preview again in a minute.", key)
+		}
+		build := *ws.Build
+		build.Digest = ref
+		ws.Build = &build
 		u1, plan, err := u.unitSpecFor(environmentID, row.TicketID, ws, key, bindings[key], peerEnv, nki, branchName, decl)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", key, err)

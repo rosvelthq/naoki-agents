@@ -15,6 +15,11 @@ import (
 // key produced by [naokifile.Fingerprint]. IMAGE.TAG is a human alias
 // only and is never part of the cache identity.
 type ImageBuilder interface {
+	// Resolve looks up the fingerprint tag and returns its current pullable
+	// manifest digest reference. Missing manifests return found=false and no
+	// error; authentication, transport and other registry failures are errors.
+	Resolve(ctx context.Context, fingerprint string) (ref string, found bool, err error)
+
 	// Exists reports whether an image matching fingerprint is already
 	// available in the backing registry/cache. The returned [Digest] is
 	// the OCI digest of the existing image; it is empty when found is

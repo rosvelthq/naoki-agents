@@ -33,6 +33,7 @@ type Config struct {
 }
 
 type UseCase struct {
+	images        interfaces.EnvironmentImagesService
 	cfg           Config
 	environments  output.EnvironmentRepository
 	tickets       output.TicketRepository
@@ -71,6 +72,7 @@ func NewUseCase(
 	ecosystems Provisioner,
 	shellSteps interfaces.WorkspaceShellStepsService,
 	broadcast interfaces.BroadcastService,
+	images interfaces.EnvironmentImagesService,
 ) *UseCase {
 	if cfg.ReadinessTimeout <= 0 {
 		cfg.ReadinessTimeout = 5 * time.Minute
@@ -111,8 +113,12 @@ func NewUseCase(
 	if shellSteps == nil {
 		panic("boot_environment: workspace shell steps service is required")
 	}
+	if images == nil {
+		panic("boot_environment: environment images service is required")
+	}
 	return &UseCase{
-		cfg: cfg, environments: environments, tickets: tickets,
+		images: images,
+		cfg:    cfg, environments: environments, tickets: tickets,
 		trackers: trackers, links: links, installations: installations, vcs: vcs,
 		imageBuilds: imageBuilds, naokifileRes: naokifileRes, naokifilePars: naokifilePars,
 		envResolver: envResolver, ecosystems: ecosystems,

@@ -63,7 +63,6 @@ type WorkerRegisterDeps struct {
 	// unit battery green. One field, one place that sets it.
 
 	WorkerActivity interfaces.WorkerActivityService
-	ImageBuilder   output.ImageBuilder
 	ImageSmoker    output.ImageSmoker
 	BlobReader     output.NaokifileBlobReader
 

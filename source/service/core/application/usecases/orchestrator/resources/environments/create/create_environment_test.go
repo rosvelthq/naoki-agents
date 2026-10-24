@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"naokiagents/service/core/application/interfaces"
+	"naokiagents/service/core/application/services/environments/environmentimages"
+	"naokiagents/service/core/application/services/jobdispatch"
 	declaredreqs "naokiagents/service/core/application/services/projects"
 	resolverepofile "naokiagents/service/core/application/services/workspace"
 	createenvironment "naokiagents/service/core/application/usecases/orchestrator/resources/environments/create"
@@ -23,6 +25,7 @@ func TestExecute_RequiresTicketID(t *testing.T) {
 		&testutil.MockRepoImageBuildRepository{},
 		stubWorkspace{}, &testutil.MockNaokifileParser{},
 		stubProjects{}, stubLifecycle{},
+		environmentimages.NewService(&testutil.MockImageBuilder{}, &testutil.MockRepoImageBuildRepository{}, &testutil.MockJobQueue{}, jobdispatch.New(&testutil.MockJobQueue{}, nil)),
 	)
 	_, err := uc.Execute(context.Background(), createenvironment.Command{})
 	if err == nil {
@@ -46,6 +49,7 @@ func TestNewUseCase_PanicsWithoutLifecycle(t *testing.T) {
 		&testutil.MockRepoImageBuildRepository{},
 		stubWorkspace{}, &testutil.MockNaokifileParser{},
 		stubProjects{}, nil,
+		environmentimages.NewService(&testutil.MockImageBuilder{}, &testutil.MockRepoImageBuildRepository{}, &testutil.MockJobQueue{}, jobdispatch.New(&testutil.MockJobQueue{}, nil)),
 	)
 }
 

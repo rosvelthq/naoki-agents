@@ -472,6 +472,7 @@ func WireInfra(cfg config.Config, d *dependencies.Dependencies) (*state, error) 
 		LLMRegistry:                    d.Infra.LLMRegistry,
 		PricingCatalog:                 d.Infra.LLMPricing,
 		Parser:                         parser,
+		ImageBuilder:                   imgBuilder,
 		JobsEnabled:                    cfg.Jobs.Enabled,
 		JobsAgentic:                    cfg.Jobs.Agentic,
 		ProjectSecretKey:               cfg.Secrets.ProjectKey,

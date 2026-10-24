@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"naokiagents/service/core/application/interfaces"
+	"naokiagents/service/core/application/services/environments/environmentimages"
+	"naokiagents/service/core/application/services/jobdispatch"
 	declaredreqs "naokiagents/service/core/application/services/projects"
 	resolverepofile "naokiagents/service/core/application/services/workspace"
 	bootenvironment "naokiagents/service/core/application/usecases/orchestrator/capabilities/environments/boot"
@@ -23,6 +25,7 @@ func TestExecute_RequiresEnvironmentID(t *testing.T) {
 		&testutil.MockRepoImageBuildRepository{},
 		stubWorkspace{}, &testutil.MockNaokifileParser{},
 		stubProjects{}, &testutil.MockEcosystem{}, stubShellSteps{}, nil,
+		environmentimages.NewService(&testutil.MockImageBuilder{}, &testutil.MockRepoImageBuildRepository{}, &testutil.MockJobQueue{}, jobdispatch.New(&testutil.MockJobQueue{}, nil)),
 	)
 
 	_, err := uc.Execute(context.Background(), bootenvironment.Command{})
@@ -37,7 +40,7 @@ func TestNewUseCase_PanicsWithoutRequiredDeps(t *testing.T) {
 			t.Fatal("expected panic for nil environment repository")
 		}
 	}()
-	bootenvironment.NewUseCase(bootenvironment.Config{}, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	bootenvironment.NewUseCase(bootenvironment.Config{}, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 }
 
 type stubWorkspace struct{}

@@ -108,7 +108,8 @@ func (b *Builder) Exists(ctx context.Context, fingerprint string) (output.Digest
 		ImageIds:       []ecrtypes.ImageIdentifier{{ImageTag: aws.String(tag)}},
 	})
 	var notFound *ecrtypes.ImageNotFoundException
-	if errors.As(err, &notFound) {
+	var apiError interface{ ErrorCode() string }
+	if errors.As(err, &notFound) || (errors.As(err, &apiError) && apiError.ErrorCode() == "MANIFEST_UNKNOWN") {
 		return "", "", false, nil
 	}
 	if err != nil {

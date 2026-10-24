@@ -1425,11 +1425,17 @@ var _ output.TicketMemberRepository = (*MockTicketMemberRepository)(nil)
 // MockJobQueue stubs output.JobQueue. Only the methods a test needs are
 // wired via func fields; the rest return zero values.
 type MockJobQueue struct {
+	EnqueueFn    func(context.Context, job.Job) (job.Job, error)
 	ListByKeysFn func(ctx context.Context, keys []string, activeOnly bool) ([]job.Job, error)
 	CancelFn     func(ctx context.Context, jobID string) error
 }
 
-func (m *MockJobQueue) Enqueue(context.Context, job.Job) (job.Job, error) { return job.Job{}, nil }
+func (m *MockJobQueue) Enqueue(ctx context.Context, j job.Job) (job.Job, error) {
+	if m.EnqueueFn != nil {
+		return m.EnqueueFn(ctx, j)
+	}
+	return job.Job{}, nil
+}
 func (m *MockJobQueue) Claim(context.Context, string, []job.Kind) (job.Job, job.JobLog, error) {
 	return job.Job{}, job.JobLog{}, output.ErrNoJob
 }
@@ -1530,13 +1536,17 @@ func (m *MockEnvironmentRepository) DeleteEndpointsByEnvironmentID(context.Conte
 var _ output.EnvironmentRepository = (*MockEnvironmentRepository)(nil)
 
 type MockRepoImageBuildRepository struct {
-	GetLatestFn func(ctx context.Context, repositoryID string) (*repoimagebuild.Build, error)
+	MarkSucceededFn func(context.Context, string, string) error
+	GetLatestFn     func(ctx context.Context, repositoryID string) (*repoimagebuild.Build, error)
 }
 
 func (m *MockRepoImageBuildRepository) Upsert(context.Context, repoimagebuild.Build) (*repoimagebuild.Build, error) {
 	return nil, nil
 }
-func (m *MockRepoImageBuildRepository) MarkSucceeded(context.Context, string, string) error {
+func (m *MockRepoImageBuildRepository) MarkSucceeded(ctx context.Context, id, digest string) error {
+	if m.MarkSucceededFn != nil {
+		return m.MarkSucceededFn(ctx, id, digest)
+	}
 	return nil
 }
 func (m *MockRepoImageBuildRepository) MarkFailed(context.Context, string, string) error { return nil }

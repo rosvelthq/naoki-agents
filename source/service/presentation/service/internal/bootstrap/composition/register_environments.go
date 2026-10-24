@@ -7,6 +7,7 @@ import (
 	environmentrepo "naokiagents/service/adapters/repositories/environmentrepository/postgresql"
 	"naokiagents/service/core/application/interfaces"
 	agentloophatsu "naokiagents/service/core/application/services/agentloop/engines/hatsu"
+	"naokiagents/service/core/application/services/environments/environmentimages"
 	environmentlifecycle "naokiagents/service/core/application/services/environments/environmentlifecycle"
 	declaredreqs "naokiagents/service/core/application/services/projects"
 	resolverepofile "naokiagents/service/core/application/services/workspace"
@@ -67,6 +68,9 @@ func registerEnvironmentUseCases(app *App, deps RegisterDeps, org func(di.Resolv
 	readCfg := getenvironment.Config{EnvironmentDomain: deps.EnvironmentDomain, PublicBaseURL: deps.EnvironmentPublicBaseURL}
 	listCfg := listenvironments.Config{EnvironmentDomain: deps.EnvironmentDomain, PublicBaseURL: deps.EnvironmentPublicBaseURL}
 
+	AddScoped(app, func(r di.Resolver) (interfaces.EnvironmentImagesService, error) {
+		return environmentimages.NewService(deps.ImageBuilder, deps.Platform.RepoImageBuild, deps.Platform.JobQueue, deps.JobDispatch), nil
+	})
 	AddScoped(app, func(r di.Resolver) (*createenvironment.UseCase, error) {
 		useCase := createenvironment.NewUseCase(
 			environmentCfg,
@@ -80,6 +84,7 @@ func registerEnvironmentUseCases(app *App, deps RegisterDeps, org func(di.Resolv
 			deps.Parser,
 			di.MustGet[declaredreqs.Service](r),
 			di.MustGet[interfaces.EnvironmentLifecycleService](r),
+			di.MustGet[interfaces.EnvironmentImagesService](r),
 		)
 		if deps.SupabaseIntegrationService != nil && deps.JobDispatch != nil {
 			useCase = useCase.WithSupabase(deps.SupabaseIntegrationService, deps.JobDispatch)
@@ -105,6 +110,7 @@ func registerEnvironmentUseCases(app *App, deps RegisterDeps, org func(di.Resolv
 			deps.Ecosystem,
 			di.MustGet[interfaces.WorkspaceShellStepsService](r),
 			deps.Broadcast,
+			di.MustGet[interfaces.EnvironmentImagesService](r),
 		)
 		return uc.WithPreviewLimits(deps.PreviewLimits), nil
 	})

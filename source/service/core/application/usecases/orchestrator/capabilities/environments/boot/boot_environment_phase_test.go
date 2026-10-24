@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"naokiagents/service/core/application/interfaces"
+	"naokiagents/service/core/application/services/environments/environmentimages"
+	"naokiagents/service/core/application/services/jobdispatch"
 	declaredreqs "naokiagents/service/core/application/services/projects"
 	resolverepofile "naokiagents/service/core/application/services/workspace"
 	"naokiagents/service/core/application/usecases/testutil"
@@ -146,6 +148,14 @@ func newPhaseBootUseCase(envRepo *testutil.MockEnvironmentRepository, eco *testu
 			return &vcs.PullRequest{}, nil
 		},
 	}
+	builds := &testutil.MockRepoImageBuildRepository{
+		GetLatestFn: func(context.Context, string) (*repoimagebuild.Build, error) {
+			return &repoimagebuild.Build{
+				Status: repoimagebuild.StatusSucceeded,
+				Digest: "sha256:deadbeef",
+			}, nil
+		},
+	}
 	return NewUseCase(
 		Config{EnvironmentDomain: "localhost", PublicBaseURL: "http://localhost", ReadinessTimeout: time.Second},
 		envRepo,
@@ -179,14 +189,7 @@ func newPhaseBootUseCase(envRepo *testutil.MockEnvironmentRepository, eco *testu
 				return provider, nil
 			},
 		},
-		&testutil.MockRepoImageBuildRepository{
-			GetLatestFn: func(context.Context, string) (*repoimagebuild.Build, error) {
-				return &repoimagebuild.Build{
-					Status: repoimagebuild.StatusSucceeded,
-					Digest: "sha256:deadbeef",
-				}, nil
-			},
-		},
+		builds,
 		phaseStubWorkspace{},
 		&testutil.MockNaokifileParser{
 			ParseFn: func(context.Context, []byte) (naokifile.ParseResult, error) {
@@ -197,6 +200,7 @@ func newPhaseBootUseCase(envRepo *testutil.MockEnvironmentRepository, eco *testu
 		eco,
 		phaseStubShellSteps{},
 		nil,
+		environmentimages.NewService(&testutil.MockImageBuilder{}, builds, &testutil.MockJobQueue{}, jobdispatch.New(&testutil.MockJobQueue{}, nil)),
 	)
 }
 

@@ -47,6 +47,11 @@ type publishCall struct {
 	imageRefOut string
 }
 
+func (f *fakeBuilder) Resolve(ctx context.Context, fp string) (string, bool, error) {
+	_, ref, found, err := f.Exists(ctx, fp)
+	return ref, found, err
+}
+
 func (f *fakeBuilder) Exists(_ context.Context, _ string) (output.Digest, string, bool, error) {
 	f.calls = append(f.calls, "Exists")
 	return f.existsDigest, f.existsImageRef, f.existsFound, f.existsErr

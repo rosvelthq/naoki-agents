@@ -549,6 +549,8 @@ pending photos from expiry. Cache budgets may temporarily be exceeded while in u
 
 Every VM drive and interface gets a generous Firecracker rate limiter, so one VM cannot take the node's whole disk or uplink: `NAOKI_VM_DISK_MBPS` (default `1000`), `NAOKI_VM_DISK_IOPS` (default `50000`) and `NAOKI_VM_NET_MBITPS` (default `500`, each direction). Each allows a one-time burst of twice its rate; `0` disables that limit.
 
+`NAOKI_OCI_DOCKERHUB_MIRROR` (for example `<account>.dkr.ecr.us-east-1.amazonaws.com/ecr-public`) pulls Docker official images (`library/*`, such as `alpine:3.20`) through the ECR pull-through cache for ECR Public (`terraform/ecr.tf`) with the node's ECR login, instead of anonymously from Docker Hub. Digests are identical, so existing templates stay valid; the cache refreshes tags at most daily. A failed mirror pull falls back to Docker Hub. The node's IAM policy needs the `ecr-public/*` statement in `scripts/metalnode/create-ovh-ecr-iam-user.sh`.
+
 Phase timings are nknode log records `phase op=… id=… name=… ms=…` (service
 journal or foreground stderr): resolve/pull, clone/import/photo, VMM start,
 trusted-init-ready, export-quiesce, export-stream, gzip-digest, verify and total.

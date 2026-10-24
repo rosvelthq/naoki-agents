@@ -51,6 +51,18 @@ cat >"$POLICY_DOC" <<EOF
 ${ACTIONS}
       ],
       "Resource": "$REPO_ARN"
+    },
+    {
+      "Sid": "PullThroughCacheEcrPublic",
+      "Effect": "Allow",
+      "Action": [
+        "ecr:BatchGetImage",
+        "ecr:GetDownloadUrlForLayer",
+        "ecr:BatchCheckLayerAvailability",
+        "ecr:BatchImportUpstreamImage",
+        "ecr:CreateRepository"
+      ],
+      "Resource": "arn:aws:ecr:${REGION}:${ACCOUNT_ID}:repository/ecr-public/*"
     }
   ]
 }

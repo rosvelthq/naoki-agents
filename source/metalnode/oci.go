@@ -39,7 +39,7 @@ func resolveOCIImage(ctx context.Context, imageRef string) (v1.Image, error) {
 	if err != nil {
 		return nil, err
 	}
-	img, err := remote.Image(ref,
+	img, err := remoteImage(ref,
 		remote.WithContext(ctx),
 		remote.WithAuthFromKeychain(authn.DefaultKeychain),
 		remote.WithPlatform(v1.Platform{OS: "linux", Architecture: runtime.GOARCH}),

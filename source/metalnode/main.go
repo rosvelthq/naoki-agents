@@ -124,6 +124,10 @@ func main() {
 // runtimes instead of wiping host networking, and on SIGTERM detaches without
 // destroying Firecracker children (see systemd KillMode=process).
 func runServe() {
+	// systemd starts the service without HOME. Without this the registry
+	// keychain finds no ~/.docker/config.json, and every guest-disks pull of a
+	// private ECR image is anonymous until some publish happened to set HOME.
+	ensureDockerConfigHome(currentUserHome)
 	var err error
 	instance, err = parseInstance(os.Getenv("NAOKI_METALNODE_INSTANCE"))
 	if err != nil {

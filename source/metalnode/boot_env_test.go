@@ -157,7 +157,8 @@ func fakeBootControl(t *testing.T, handler http.Handler) {
 			defer guest.Close()
 			req, err := http.ReadRequest(bufio.NewReader(guest))
 			if err != nil {
-				t.Error(err)
+				// The client hangs up when its readiness deadline passes, possibly
+				// after the test returned; reporting then panics the whole run.
 				return
 			}
 			defer req.Body.Close()

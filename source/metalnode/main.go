@@ -1410,6 +1410,16 @@ func stopFirecracker(pid int) error {
 	return nil
 }
 
+// A trusted-init guest answers about 0.1 s after the VMM starts, so a fixed
+// 500 ms poll added most of a boot. Poll fast while a ready guest is likely,
+// then fall back for slow kernels (nested virtualization, legacy paths).
+func nkpodPollInterval(elapsed time.Duration) time.Duration {
+	if elapsed < 3*time.Second {
+		return 20 * time.Millisecond
+	}
+	return 500 * time.Millisecond
+}
+
 func waitNkpod(ctx context.Context, v *vm) error {
 	defer startPhase(ctx, "trusted-init-ready")()
 	client := v.controlClient()
@@ -1421,6 +1431,7 @@ func waitNkpod(ctx context.Context, v *vm) error {
 	}
 	ctx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
+	start := time.Now()
 	for time.Now().Before(deadline) {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 		if err != nil {
@@ -1443,7 +1454,7 @@ func waitNkpod(ctx context.Context, v *vm) error {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-time.After(500 * time.Millisecond):
+		case <-time.After(nkpodPollInterval(time.Since(start))):
 		}
 	}
 	return errors.New("nkpod timeout")

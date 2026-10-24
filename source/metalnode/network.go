@@ -86,6 +86,10 @@ func ensureJobBridge(ctx context.Context, p *project) error {
 
 	steps := [][]string{
 		{"ip", "link", "add", p.bridge, "type", "bridge"},
+		// Guests get IPv4 only, and the guest chains are iptables only. With no
+		// IPv6 address on the bridge, the host is unreachable from guests over
+		// link-local IPv6 whatever the host's ip6tables policy is.
+		{"sysctl", "-q", "-w", "net.ipv6.conf." + p.bridge + ".disable_ipv6=1"},
 		{"ip", "addr", "add", p.gateway + "/24", "dev", p.bridge},
 		{"ip", "link", "set", p.bridge, "up"},
 	}
@@ -93,6 +97,10 @@ func ensureJobBridge(ctx context.Context, p *project) error {
 		if err := runCmd(ctx, "sudo", args...); err != nil {
 			if strings.Contains(err.Error(), "File exists") ||
 				strings.Contains(err.Error(), "exists") {
+				continue
+			}
+			// A kernel without IPv6 has no such key and nothing to disable.
+			if args[0] == "sysctl" && strings.Contains(err.Error(), "cannot stat") {
 				continue
 			}
 			return fmt.Errorf("job bridge: %w", err)
@@ -364,7 +372,8 @@ func refreshJobDNS(ctx context.Context, p *project) error {
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("dnsmasq: %w", err)
 	}
-	if err := stayedUp(cmd, dnsStartGrace); err != nil {
+	listen := net.JoinHostPort(p.gateway, "53")
+	if err := stayedUpServing(cmd, dnsStartGrace, func() bool { return tcpListening(listen) }); err != nil {
 		return fmt.Errorf("dnsmasq on %s: %w", p.gateway, err)
 	}
 	p.mu.Lock()
@@ -398,17 +407,46 @@ const dnsStartGrace = 750 * time.Millisecond
 // cmd.Wait: a caller that waits as well has two concurrent Waits on one Cmd,
 // which is a data race.
 func stayedUp(cmd *exec.Cmd, grace time.Duration) error {
+	return stayedUpServing(cmd, grace, nil)
+}
+
+// dnsMinAlive keeps the early-exit check: a dnsmasq that loses the gateway to
+// another holder dies within milliseconds, while that holder already answers.
+const dnsMinAlive = 50 * time.Millisecond
+
+// stayedUpServing is stayedUp that returns early once serving reports true and
+// the process has outlived dnsMinAlive, instead of always waiting out grace.
+func stayedUpServing(cmd *exec.Cmd, grace time.Duration, serving func() bool) error {
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
-	select {
-	case err := <-done:
-		if err == nil {
-			return fmt.Errorf("exited immediately without an error, so it is not serving")
+	start := time.Now()
+	for {
+		wait := grace - time.Since(start)
+		if serving != nil {
+			wait = min(wait, 10*time.Millisecond)
 		}
-		return err
-	case <-time.After(grace):
-		return nil
+		select {
+		case err := <-done:
+			if err == nil {
+				return fmt.Errorf("exited immediately without an error, so it is not serving")
+			}
+			return err
+		case <-time.After(wait):
+		}
+		elapsed := time.Since(start)
+		if elapsed >= grace || serving != nil && elapsed >= dnsMinAlive && serving() {
+			return nil
+		}
 	}
+}
+
+func tcpListening(addr string) bool {
+	conn, err := net.DialTimeout("tcp", addr, 20*time.Millisecond)
+	if err != nil {
+		return false
+	}
+	conn.Close()
+	return true
 }
 
 func configureJobHosts(ctx context.Context, p *project) {
@@ -667,7 +705,7 @@ var networkEUID = os.Geteuid
 func rootNetworkCommand(euid int, name string, args []string) (string, []string) {
 	if euid == 0 && name == "sudo" && len(args) > 0 {
 		switch args[0] {
-		case "ip", "iptables", "iptables-restore", "dnsmasq":
+		case "ip", "iptables", "iptables-restore", "dnsmasq", "sysctl":
 			return args[0], args[1:]
 		}
 	}

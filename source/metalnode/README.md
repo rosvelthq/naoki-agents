@@ -544,6 +544,8 @@ Private verify photos are `image-builds/<repository-scoped-key>/template.ext4`.
 Running VMs retain template references; active VERIFY/publish references protect
 pending photos from expiry. Cache budgets may temporarily be exceeded while in use.
 
+`NAOKI_VERIFY_PARALLEL` bounds concurrent VERIFY steps per request (default `4`, range `1`–`16`; `1` runs sequentially; invalid values log a warning and use `4`).
+
 Phase timings are nknode log records `phase op=… id=… name=… ms=…` (service
 journal or foreground stderr): resolve/pull, clone/import/photo, VMM start,
 trusted-init-ready, export-quiesce, export-stream, gzip-digest, verify and total.

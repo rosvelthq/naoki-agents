@@ -16,7 +16,7 @@ import (
 
 	"github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/types"
-	"github.com/klauspost/compress/gzip"
+	"github.com/klauspost/pgzip"
 	"naokiagents/services/ecosystem"
 )
 
@@ -52,10 +52,11 @@ func buildGuestOCI(stream io.Reader, out string, config v1.Config, capBytes int6
 	defer os.Remove(blob.Name())
 	defer blob.Close()
 	rawHash, compressedHash := sha256.New(), sha256.New()
-	zw, err := gzip.NewWriterLevel(io.MultiWriter(blob, compressedHash), gzip.BestSpeed)
+	zw, err := newGuestExportGzip(io.MultiWriter(blob, compressedHash))
 	if err != nil {
 		return "", err
 	}
+	defer zw.Close()
 	n, err := copyGuestExport(io.MultiWriter(zw, rawHash), io.LimitReader(stream, capBytes+1))
 	if err != nil {
 		return "", err
@@ -103,6 +104,17 @@ func buildGuestOCI(stream io.Reader, out string, config v1.Config, capBytes int6
 		return "", err
 	}
 	return cfg.Digest.String(), nil
+}
+
+func newGuestExportGzip(out io.Writer) (*pgzip.Writer, error) {
+	zw, err := pgzip.NewWriterLevel(out, pgzip.BestSpeed)
+	if err != nil {
+		return nil, err
+	}
+	if err := zw.SetConcurrency(1<<20, min(runtime.GOMAXPROCS(0), 8)); err != nil {
+		return nil, err
+	}
+	return zw, nil
 }
 
 // Fill a large network read buffer, then hash/compress its slice directly.

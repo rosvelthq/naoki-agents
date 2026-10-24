@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -91,7 +92,8 @@ func TestGuestBootReadinessAndSpecRouting(t *testing.T) {
 			if err != nil || !reflect.DeepEqual(calls, []string{"/healthz", "/boot-spec"}) {
 				t.Fatal(calls, err)
 			}
-		} else if err == nil || len(calls) != 1 {
+		} else if err == nil || len(calls) == 0 || slices.Contains(calls, "/boot-spec") {
+			// Readiness keeps polling an untrusted guest; it must never get the spec.
 			t.Fatal("untrusted guest accepted", calls, err)
 		}
 	}

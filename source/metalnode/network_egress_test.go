@@ -258,3 +258,26 @@ func TestEgressRemovalToleratesMissingRulesAndReportsOtherFailures(t *testing.T)
 		})
 	}
 }
+
+func TestJobBridgeDisablesIPv6BeforeAddressing(t *testing.T) {
+	dir := t.TempDir()
+	trace := filepath.Join(dir, "commands")
+	t.Setenv("EGRESS_TRACE", trace)
+	writeTestFile(t, filepath.Join(dir, "sudo"), "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$EGRESS_TRACE\"\n", 0o755)
+	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
+	t.Setenv("NAOKI_METALNODE_DISABLE_GUEST_FIREWALL", "1")
+	t.Setenv("NAOKI_METALNODE_DISABLE_POD_EGRESS", "1")
+	p := &project{jobID: "v6-off", subnetOctet: 9}
+	if err := ensureJobBridge(context.Background(), p); err != nil {
+		t.Fatal(err)
+	}
+	out, err := os.ReadFile(trace)
+	if err != nil {
+		t.Fatal(err)
+	}
+	disable := "sysctl -q -w net.ipv6.conf." + p.bridge + ".disable_ipv6=1"
+	i, j := strings.Index(string(out), disable), strings.Index(string(out), "ip addr add")
+	if i < 0 || j < 0 || i > j {
+		t.Fatalf("bridge IPv6 not disabled before addressing:\n%s", out)
+	}
+}

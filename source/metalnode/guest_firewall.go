@@ -29,7 +29,7 @@ func guestFirewallDisabled() bool {
 // `-A <chain>` prefix.
 func guestFirewallChains() map[string][][]string {
 	guestInputChain, guestForwardChain, guestBridges := instanceFirewallNames()
-	return map[string][][]string{
+	rules := map[string][][]string{
 		guestInputChain: {
 			{"-m", "conntrack", "--ctstate", "RELATED,ESTABLISHED", "-j", "ACCEPT"},
 			{"-p", "udp", "--dport", "53", "-j", "ACCEPT"},
@@ -44,6 +44,13 @@ func guestFirewallChains() map[string][][]string {
 			{"-o", tailnetInterface, "-j", "DROP"},
 		},
 	}
+	if instance != "" {
+		// Keep the default instance's guests out of reach explicitly instead
+		// of relying on the host's FORWARD policy. The default instance cannot
+		// name every peer, so a named instance guards that direction itself.
+		rules[guestForwardChain] = append(rules[guestForwardChain], []string{"-o", "br-n+", "-j", "DROP"})
+	}
+	return rules
 }
 
 // guestFirewallJumps names the built-in chains that must send bridge traffic

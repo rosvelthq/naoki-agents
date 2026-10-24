@@ -107,6 +107,15 @@ func TestInstanceFirewallRulesMatchDefault(t *testing.T) {
 	normalize := strings.NewReplacer("NAOKI-GUEST-IN-G", "NAOKI-GUEST-IN", "NAOKI-GUEST-FWD-G", "NAOKI-GUEST-FWD", "br-g+", "br-n+")
 	gotChains := map[string][][]string{}
 	for chain, rules := range guestFirewallChains() {
+		// A named instance adds exactly one rule: dropping traffic toward the
+		// default instance's bridges.
+		if chain == "NAOKI-GUEST-FWD-G" {
+			last := rules[len(rules)-1]
+			if !reflect.DeepEqual(last, []string{"-o", "br-n+", "-j", "DROP"}) {
+				t.Fatalf("instance forward chain does not end with the default-bridge drop: %v", rules)
+			}
+			rules = rules[:len(rules)-1]
+		}
 		for _, rule := range rules {
 			for i := range rule {
 				rule[i] = normalize.Replace(rule[i])

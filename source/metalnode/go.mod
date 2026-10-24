@@ -5,6 +5,7 @@ go 1.25.0
 require (
 	github.com/google/go-containerregistry v0.22.1
 	github.com/gorilla/websocket v1.5.3
+	github.com/klauspost/pgzip v1.2.6
 	naokiagents/services/ecosystem v0.0.0
 )
 

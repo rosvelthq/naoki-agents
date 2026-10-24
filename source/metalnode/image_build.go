@@ -156,17 +156,11 @@ func (s *server) handleImageVerify(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(phaseCtx, 15*time.Minute)
 	defer cancel()
-	for i, step := range req.Steps {
-		step = strings.TrimSpace(step)
-		if step == "" {
-			continue
-		}
-		if err := s.verifyImageBuildStep(ctx, pend, workdir, step, i); err != nil {
-			writeJSON(w, http.StatusBadGateway, map[string]string{
-				"error": fmt.Sprintf("verify step %d: %v", i, err),
-			})
-			return
-		}
+	if err := runImageVerifySteps(ctx, req.Steps, verifyParallelFromEnv(), func(ctx context.Context, step string, index int) error {
+		return s.verifyImageBuildStep(ctx, pend, workdir, step, index)
+	}); err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }

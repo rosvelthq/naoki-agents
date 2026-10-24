@@ -45,11 +45,7 @@ func BenchmarkGuestExportCompression200MB(b *testing.B) {
 		}
 	}
 	const size = 200 << 20
-	for _, fast := range []bool{false, true} {
-		name := "stdlib-before"
-		if fast {
-			name = "klauspost-buffered-after"
-		}
+	for _, name := range []string{"stdlib-before", "klauspost-buffered-after", "pgzip-buffered-after"} {
 		b.Run(name, func(b *testing.B) {
 			b.SetBytes(size)
 			b.ReportAllocs()
@@ -58,9 +54,12 @@ func BenchmarkGuestExportCompression200MB(b *testing.B) {
 				out := io.MultiWriter(io.Discard, compressed)
 				var zw io.WriteCloser
 				var err error
-				if fast {
+				switch name {
+				case "pgzip-buffered-after":
+					zw, err = newGuestExportGzip(out)
+				case "klauspost-buffered-after":
 					zw, err = fastgzip.NewWriterLevel(out, fastgzip.BestSpeed)
-				} else {
+				default:
 					zw, err = stdgzip.NewWriterLevel(out, stdgzip.BestSpeed)
 				}
 				if err != nil {
@@ -68,7 +67,7 @@ func BenchmarkGuestExportCompression200MB(b *testing.B) {
 				}
 				stream := &tarLikeStream{block: block, remaining: size}
 				var n int64
-				if fast {
+				if name != "stdlib-before" {
 					n, err = copyGuestExport(io.MultiWriter(zw, raw), io.LimitReader(stream, size+1))
 				} else {
 					n, err = io.Copy(io.MultiWriter(zw, raw), io.LimitReader(stream, size+1))

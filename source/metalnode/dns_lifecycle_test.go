@@ -42,6 +42,35 @@ func TestStayedUpAcceptsAServerThatKeepsRunning(t *testing.T) {
 	}
 }
 
+// A serving dnsmasq is accepted as soon as it outlives the early-exit window,
+// instead of every project boot paying the whole grace.
+func TestStayedUpServingReturnsOnceServing(t *testing.T) {
+	cmd := exec.Command("sleep", "5")
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	t.Cleanup(func() { _ = cmd.Process.Kill() })
+	start := time.Now()
+	if err := stayedUpServing(cmd, dnsStartGrace, func() bool { return true }); err != nil {
+		t.Fatalf("stayedUpServing rejected a live process: %v", err)
+	}
+	if took := time.Since(start); took < dnsMinAlive || took > dnsStartGrace/2 {
+		t.Fatalf("returned after %v, want between %v and %v", took, dnsMinAlive, dnsStartGrace/2)
+	}
+}
+
+// Another process already answering on the gateway must not mask our dnsmasq
+// dying on bind.
+func TestStayedUpServingStillCatchesEarlyExit(t *testing.T) {
+	cmd := exec.Command("sh", "-c", "exit 2")
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("Start: %v", err)
+	}
+	if err := stayedUpServing(cmd, dnsStartGrace, func() bool { return true }); err == nil || !strings.Contains(err.Error(), "exit status 2") {
+		t.Fatalf("err = %v, want the exit status", err)
+	}
+}
+
 // TestKillingTheGroupReachesTheChild is the leak. dnsmasq runs as a child of
 // sudo inside the session sudo leads, so killing the recorded pid -- sudo's --
 // leaves dnsmasq holding the project's gateway. This reproduces that shape with

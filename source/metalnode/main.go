@@ -443,7 +443,7 @@ func (s *server) handleCreate(w http.ResponseWriter, r *http.Request) {
 		if !created {
 			s.resetProjectTTL(projectID, p, req.TTLMinutes)
 		}
-		writeErr(w, http.StatusServiceUnavailable, ecosystem.CodeExhausted, err.Error())
+		writeAdmissionErr(w, err)
 		return
 	}
 	admissionDone()
@@ -574,6 +574,18 @@ func (s *server) handleRenewTTL(w http.ResponseWriter, r *http.Request) {
 	s.resetProjectTTL(projectID, p, req.TTLMinutes)
 	s.persistState()
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// writeAdmissionErr answers EXHAUSTED only when the node is out of room.
+// Resolving the image is part of admission too, and a missing or unreadable
+// image is not capacity: retrying the same spec cannot succeed.
+func writeAdmissionErr(w http.ResponseWriter, err error) {
+	var admission *admissionError
+	if errors.As(err, &admission) {
+		writeErr(w, http.StatusServiceUnavailable, ecosystem.CodeExhausted, err.Error())
+		return
+	}
+	writeErr(w, http.StatusBadGateway, ecosystem.CodeInternal, err.Error())
 }
 
 func (s *server) lockProjectForCreate(projectID string) (*project, bool, error) {

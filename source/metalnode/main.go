@@ -830,336 +830,84 @@ func (s *server) bootEnvWithOverlay(ctx context.Context, p *project, env ecosyst
 		defer startPhase(ctx, "total")()
 	}
 	defer startPhase(ctx, "boot")()
-	if backend != guestDisksBackend && backend != legacyDisksBackend {
-		return ecosystem.WireUnit{}, fmt.Errorf("unknown disk backend %q", backend)
-	}
-	if !validRuntimeID(p.jobID) {
-		return ecosystem.WireUnit{}, errors.New("invalid projectId")
-	}
-	if err := validateUnitInputs(env); err != nil {
+	b := bootAttempt{s: s, p: p, env: env, backend: backend, overlay: overlay, upgradeControl: upgradeControl}
+	if err := b.validateBootRequest(ctx); err != nil {
 		return ecosystem.WireUnit{}, err
 	}
-	name := strings.TrimSpace(env.Name)
-	image := strings.TrimSpace(env.Image)
-	rootfsTemplate := strings.TrimSpace(env.RootfsTemplate)
-	if overlay && (backend != guestDisksBackend || rootfsTemplate == "") {
-		return ecosystem.WireUnit{}, errors.New("overlay requires a guest-disks verify photo")
-	}
-	if name == "" || (image == "" && rootfsTemplate == "") {
-		return ecosystem.WireUnit{}, errors.New("name and image or rootfs template required")
-	}
-	memMiB := env.Memory / (1024 * 1024)
-	if memMiB <= 0 {
-		memMiB = 512
-	}
-	vcpu := env.CPU
-	if vcpu <= 0 {
-		vcpu = 1
-	}
-
 	kernelDone := startPhase(ctx, "kernel-ensure")
 	defer kernelDone()
-	nkpodBin := filepath.Join(dataDir, "nkpod")
-	if backend == guestDisksBackend {
-		if err := bootArtifacts.verify(filepath.Join(dataDir, "vmlinux"), initramfsPath(), os.Getenv("NAOKI_KERNEL_SHA256"), os.Getenv("NAOKI_INITRAMFS_SHA256")); err != nil {
-			return ecosystem.WireUnit{}, err
-		}
-		kernelDone()
-	} else {
-		if err := runScript(ctx, filepath.Join(s.scripts, "ensure-kernel.sh")); err != nil {
-			return ecosystem.WireUnit{}, fmt.Errorf("kernel: %w", err)
-		}
-		kernelDone()
-		if err := s.buildNkpod(ctx, nkpodBin); err != nil {
-			return ecosystem.WireUnit{}, err
-		}
-		if err := s.buildNaokiMountExt4(ctx, filepath.Join(dataDir, "naoki-mount-ext4")); err != nil {
-			return ecosystem.WireUnit{}, err
-		}
+	b.kernelDone = kernelDone
+	if err := b.ensureBootArtifacts(ctx); err != nil {
+		return ecosystem.WireUnit{}, err
 	}
 
-	vmDir := filepath.Join(dataDir, "vms", sanitizeID(p.jobID), sanitizeID(name))
+	b.vmDir = filepath.Join(dataDir, "vms", sanitizeID(p.jobID), sanitizeID(b.name))
 	jailDone := startPhase(ctx, "jail-prepare")
-	jail, jc, err := prepareVMJail(vmDir, vcpu, memMiB)
+	var err error
+	b.jail, b.jc, err = prepareVMJail(b.vmDir, b.vcpu, b.memMiB)
 	jailDone()
 	if err != nil {
 		return ecosystem.WireUnit{}, err
 	}
 	booted := false
-	owner := provisionalVM{}
-	var retainedTemplate string
-	var importing *guestImportSession
-	cancelBoot := func() {}
+	b.cancelBoot = func() {}
 	defer func() {
 		if !booted {
-			owner.abort(p.jobID, name)
+			b.owner.abort(p.jobID, b.name)
 		}
-		cancelBoot()
-		if importing != nil {
-			importing.close()
+		b.cancelBoot()
+		if b.importing != nil {
+			b.importing.close()
 		}
 		if !booted {
-			releaseTemplate(retainedTemplate)
-			cleanupJail(jail)
+			releaseTemplate(b.retainedTemplate)
+			cleanupJail(b.jail)
 		}
 	}()
-	rootfs := filepath.Join(vmDir, "rootfs.ext4")
-	if err := os.MkdirAll(vmDir, 0o755); err != nil {
+	b.rootfs = filepath.Join(b.vmDir, "rootfs.ext4")
+	if err := b.prepareRootfs(ctx); err != nil {
 		return ecosystem.WireUnit{}, err
 	}
-	owner.vmDir = vmDir
-	var ociSpec ecosystem.OCIStartSpec
-	cloneTemplate := func(template string) error {
-		retainTemplate(template)
-		retainedTemplate = template
-		defer startPhase(ctx, "clone")()
-		if err := s.reserveActualRootfs(p, name, template); err != nil {
-			return err
-		}
-		if p.buildLimited {
-			if err := checkBuildDisksForBackend(backend, template); err != nil {
-				return err
-			}
-		}
-		if backend == guestDisksBackend {
-			var err error
-			ociSpec, err = readTemplateStartSpec(template)
-			if err != nil {
-				return err
-			}
-			return cloneGuestRootfs(template, rootfs, env.RootfsSizeMB)
-		}
-		if err := cloneRootfsForVM(template, rootfs); err != nil {
-			return fmt.Errorf("rootfs clone: %w", err)
-		}
-		return nil
-	}
-	var rootfsErr error
-	if rootfsTemplate != "" {
-		lock := templateLock(rootfsTemplate)
-		lock.RLock()
-		if rootfsErr = s.pendingTemplateReadable(ctx, rootfsTemplate); rootfsErr != nil {
-			// Retirement forbids new readers even while an existing VM retains it.
-		} else if overlay {
-			retainTemplate(rootfsTemplate)
-			retainedTemplate = rootfsTemplate
-			rootfs = rootfsTemplate
-			ociSpec, rootfsErr = readTemplateStartSpec(rootfsTemplate)
-			if rootfsErr == nil {
-				rootfsErr = s.reserveRootfsBytes(p, name, ephemeralEstimateBytes)
-			}
-		} else {
-			rootfsErr = cloneTemplate(rootfsTemplate)
-		}
-		lock.RUnlock()
-	} else if backend == guestDisksBackend {
-		importing, ociSpec, rootfsErr = prepareGuestImage(ctx, image, rootfs, env.RootfsSizeMB, cloneTemplate, func(size uint64) error { return s.reserveRootfsBytes(p, name, addResource(size, size)) })
-		if rootfsErr == nil && importing != nil {
-			retainTemplate(importing.template)
-			retainedTemplate = importing.template
-			rootfsErr = s.reserveActualRootfs(p, name, rootfs)
-		}
-	} else {
-		rootfsErr = withTemplateRootfs(ctx, s.scripts, image, nkpodBin, cloneTemplate)
-	}
-	if rootfsErr != nil {
-		return ecosystem.WireUnit{}, rootfsErr
-	}
-
-	tap := tapName(p.jobID, name)
-	podIP := p.allocPodIP()
-	tapDone := startPhase(ctx, "network-tap")
-	var netErr error
-	bridge := p.bridge
-	if importing != nil {
-		bridge = ""
-	}
-	if jail == nil {
-		netErr = attachTapToBridge(ctx, tap, bridge)
-	} else {
-		netErr = attachOwnedTapToBridge(ctx, tap, bridge, jail.UID)
-	}
-	tapDone()
-	if err := netErr; err != nil {
-		return ecosystem.WireUnit{}, fmt.Errorf("network: %w", err)
-	}
-	owner.tap = tap
-	// Restored pre-H2 pending builds have no transport metadata. Upgrade only
-	// their verification clone; H3 does the same inside its helper when enabled.
-	if backend != guestDisksBackend && upgradeControl && !diskHelperEnabled() {
-		if err := upgradeLegacyBuildAgent(rootfs, nkpodBin); err != nil {
-			return ecosystem.WireUnit{}, fmt.Errorf("upgrade verification agent: %w", err)
-		}
-	}
-	rootDone := startPhase(ctx, "root-prepare")
-	err = prepareVMRootfs(ctx, backend, rootfs, env.RootfsSizeMB)
-	rootDone()
-	if err != nil {
-		return ecosystem.WireUnit{}, fmt.Errorf("prepare rootfs: %w", err)
-	}
-
-	ephemeralMounts := resolveEphemeralMounts(env.Mounts)
-	drives := []any{bootRootDrive(backend, rootfs)}
-	resources := []string{filepath.Join(dataDir, "vmlinux"), rootfs, filepath.Join(vmDir, "config.json")}
-	var readOnly []string
-	if overlay {
-		drives[0].(map[string]any)["is_read_only"] = true
-		readOnly = append(readOnly, rootfs)
-		upper := filepath.Join(vmDir, "upper.ext4")
-		info, err := os.Stat(rootfs)
-		if err != nil {
-			return ecosystem.WireUnit{}, err
-		}
-		if info.Size()%(1<<20) != 0 {
-			return ecosystem.WireUnit{}, errors.New("verify photo size must be whole MiB")
-		}
-		if err := createGuestWorkDisk(upper, int(info.Size()>>20)); err != nil {
-			return ecosystem.WireUnit{}, err
-		}
-		resources = append(resources, upper)
-		drives = append(drives, map[string]any{"drive_id": "upper", "path_on_host": upper, "is_root_device": false, "is_read_only": false})
-	}
-	if backend == guestDisksBackend {
-		resources = append(resources, initramfsPath())
-	}
-	sizeMB := ephemeralSizeMB()
-	for i, m := range ephemeralMounts {
-		volPath := filepath.Join(vmDir, fmt.Sprintf("ephemeral-%d.ext4", i))
-		workDone := startPhase(ctx, fmt.Sprintf("work-disk-%d", i))
-		err := createVMWorkDisk(backend, volPath, sizeMB)
-		workDone()
-		if err != nil {
-			return ecosystem.WireUnit{}, fmt.Errorf("ephemeral volume %s: %w", m.Path, err)
-		}
-		resources = append(resources, volPath)
-		drives = append(drives, map[string]any{
-			"drive_id":       fmt.Sprintf("ephemeral%d", i),
-			"path_on_host":   volPath,
-			"is_root_device": false,
-			"is_read_only":   false,
-		})
-	}
-
-	fcSock := filepath.Join(vmDir, "firecracker.sock")
-	cfgPath := filepath.Join(vmDir, "config.json")
-	boot, err := bootSourceWithOverlay(backend, filepath.Join(dataDir, "vmlinux"), initramfsPath(), podIP, p.gateway, ephemeralMounts, importing != nil, overlay)
-	if err != nil {
+	if err := b.attachNetwork(ctx); err != nil {
 		return ecosystem.WireUnit{}, err
 	}
-
-	cfg := map[string]any{
-		"boot-source": boot,
-		"drives":      drives,
-		"vsock":       vsockConfig(vmDir),
-		"network-interfaces": []any{
-			map[string]any{
-				"iface_id":      "eth0",
-				"guest_mac":     podMAC(p.jobID, name),
-				"host_dev_name": tap,
-			},
-		},
-		"machine-config": map[string]any{
-			"vcpu_count":   vcpu,
-			"mem_size_mib": memMiB,
-		},
-	}
-	applyNestedVirtPolicy(cfg, runtime.GOARCH, os.Getenv("NAOKI_EXPOSE_NESTED_VIRT"))
-	applyIOLimits(cfg)
-	if jail != nil {
-		if err := translateJailConfig(cfg, vmDir, readOnly...); err != nil {
-			return ecosystem.WireUnit{}, err
-		}
-	}
-	if err := writeJSONFile(cfgPath, cfg); err != nil {
+	if err := b.buildVMConfig(ctx); err != nil {
 		return ecosystem.WireUnit{}, err
 	}
-
-	if jail != nil {
-		stageDone := startPhase(ctx, "jail-stage")
-		err := stageJail(jail, resources, readOnly...)
-		stageDone()
-		if err != nil {
-			return ecosystem.WireUnit{}, err
-		}
-	}
-	if importing != nil {
-		if err := importing.listen(vmDir, jail); err != nil {
-			return ecosystem.WireUnit{}, err
-		}
-	}
-	vmmDone := startPhase(ctx, "vmm-start")
-	var process *watchedVMM
-	console := &guestConsole{}
-	if jail == nil {
-		process, err = startFirecracker(fcSock, cfgPath, console)
-	} else {
-		process, err = startJailedFirecracker(jail, jc.Binary, vcpu, memMiB, console)
-	}
-	vmmDone()
-	if err != nil {
+	if err := b.startVMM(ctx); err != nil {
 		return ecosystem.WireUnit{}, err
 	}
-	controlVM := &vm{fcPID: process.process.pid, process: process, diskBackend: backend, ociSpec: ociSpec, controlTransport: controlVsock, vmDir: vmDir, podIP: podIP}
-	owner.process, owner.console, owner.controlVM = process, console, controlVM
-
 	var bootCtx context.Context
-	bootCtx, cancelBoot = context.WithCancel(ctx)
-	exited := watchVMM(bootCtx, process, cancelBoot)
-	if importing != nil {
-		importing.beforePhoto = func() error { return s.reserveActualRootfs(p, name, rootfs) }
-		if err := importing.serveAndConnect(bootCtx, rootfs, tap, p.bridge); err != nil {
-			return ecosystem.WireUnit{}, vmmBootError(exited, err)
-		}
-		if err := enforceTemplateCacheBudget(importing.template); err != nil {
-			fmt.Fprintf(os.Stderr, "template cache eviction: %v\n", err)
-		}
+	bootCtx, b.cancelBoot = context.WithCancel(ctx)
+	if err := b.awaitReady(ctx, bootCtx); err != nil {
+		return ecosystem.WireUnit{}, err
 	}
-	if err := bootReady(bootCtx, controlVM, env.Env); err != nil {
-		return ecosystem.WireUnit{}, vmmBootError(exited, err)
-	}
-	mountDone := startPhase(ctx, "work-disk-mount")
-	err = mountEphemeralInPod(ctx, controlVM, ephemeralMounts)
-	mountDone()
-	if err != nil {
-		return ecosystem.WireUnit{}, fmt.Errorf("ephemeral mounts: %w", err)
-	}
-	controlVM.controlSessions.closeAndWait()
-
-	containerPorts := containerPortsFromReq(env)
-	publishedPorts := make([]int, 0, len(containerPorts))
-	forwards := make([]*forwardLease, 0, len(containerPorts))
-	for _, containerPort := range containerPorts {
-		fwd, err := allocatePortForward(podIP, containerPort)
-		if err != nil {
-			return ecosystem.WireUnit{}, fmt.Errorf("publish port %d: %w", containerPort, err)
-		}
-		owner.forwards = append(owner.forwards, provisionalForward{hostPort: fwd.port, lease: fwd})
-		publishedPorts = append(publishedPorts, fwd.port)
-		forwards = append(forwards, fwd)
+	if err := b.publishPorts(ctx); err != nil {
+		return ecosystem.WireUnit{}, err
 	}
 	vm := &vm{
-		template:    retainedTemplate,
-		diskBackend: backend, ociSpec: ociSpec,
+		template:    b.retainedTemplate,
+		diskBackend: backend, ociSpec: b.ociSpec,
 		controlTransport: controlVsock,
-		jail:             jail,
-		name:             name,
-		tap:              tap,
-		podIP:            podIP,
-		fcPID:            process.process.pid,
-		process:          process,
-		vmDir:            vmDir,
-		rootfs:           rootfs,
-		image:            image,
+		jail:             b.jail,
+		name:             b.name,
+		tap:              b.tap,
+		podIP:            b.podIP,
+		fcPID:            b.owner.process.process.pid,
+		process:          b.owner.process,
+		vmDir:            b.vmDir,
+		rootfs:           b.rootfs,
+		image:            b.image,
 		env:              cloneEnvMap(env.Env),
-		containerPorts:   containerPorts,
-		publishedPorts:   publishedPorts,
-		forwards:         forwards,
+		containerPorts:   b.containerPorts,
+		publishedPorts:   b.publishedPorts,
+		forwards:         b.forwards,
 	}
 	p.mu.Lock()
-	p.vms[name] = vm
+	p.vms[b.name] = vm
 	p.mu.Unlock()
 	booted = true
-	return vmEnvResp(name, vm), nil
+	return vmEnvResp(b.name, vm), nil
 }
 
 func containerPortsFromReq(env ecosystem.WireUnitSpec) []int {

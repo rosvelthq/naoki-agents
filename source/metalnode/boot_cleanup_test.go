@@ -771,6 +771,19 @@ func TestBootCleanupDeferredExitOrder(t *testing.T) {
 		t.Fatal("boot function missing")
 	}
 	var defers [][]string
+	var selectorName func(ast.Expr) string
+	selectorName = func(expr ast.Expr) string {
+		switch expr := expr.(type) {
+		case *ast.Ident:
+			return expr.Name
+		case *ast.SelectorExpr:
+			prefix := selectorName(expr.X)
+			if prefix != "" {
+				return prefix + "." + expr.Sel.Name
+			}
+		}
+		return ""
+	}
 	for _, stmt := range body.List {
 		d, ok := stmt.(*ast.DeferStmt)
 		if !ok {
@@ -787,13 +800,11 @@ func TestBootCleanupDeferredExitOrder(t *testing.T) {
 			case *ast.Ident:
 				name = fn.Name
 			case *ast.SelectorExpr:
-				if id, ok := fn.X.(*ast.Ident); ok {
-					name = id.Name + "." + fn.Sel.Name
-				}
+				name = selectorName(fn)
 			}
 			switch name {
-			case "owner.abort", "cancelBoot", "importing.close", "releaseTemplate", "cleanupJail":
-				calls = append(calls, name)
+			case "owner.abort", "b.owner.abort", "cancelBoot", "b.cancelBoot", "importing.close", "b.importing.close", "releaseTemplate", "cleanupJail":
+				calls = append(calls, strings.TrimPrefix(name, "b."))
 			}
 			return true
 		})

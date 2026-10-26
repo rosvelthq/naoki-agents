@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"naokiagents/service/core/application/services/workspace"
+	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/application/usecases/workspace/capabilities/naokifile/evaluation"
 	evalpayload "naokiagents/service/core/application/usecases/workspace/capabilities/naokifile/evaluation/library/payload"
 	naokifileagent "naokiagents/service/core/application/usecases/workspace/capabilities/naokifile/run"
@@ -155,7 +155,7 @@ func TestExecute_BuildInfrastructureError_DoesNotEnterAgentLoop(t *testing.T) {
 }
 
 func TestExecute_NotFound_AgentSucceeds(t *testing.T) {
-	eval := &fakeEvaluator{queue: []evalReturn{{err: workspace.ErrNotFound}}}
+	eval := &fakeEvaluator{queue: []evalReturn{{err: interfaces.ErrNaokifileNotFound}}}
 	agent := &fakeAgent{res: naokifileagent.Response{Note: "digest sha256:ok", Succeeded: true}}
 	uc := testUseCase(eval, &fakeFinalizer{}, agent)
 
@@ -166,7 +166,7 @@ func TestExecute_NotFound_AgentSucceeds(t *testing.T) {
 }
 
 func TestExecute_AgentBudgetExhausted(t *testing.T) {
-	eval := &fakeEvaluator{fallback: evalReturn{err: workspace.ErrNotFound}}
+	eval := &fakeEvaluator{fallback: evalReturn{err: interfaces.ErrNaokifileNotFound}}
 	agent := &fakeAgent{res: naokifileagent.Response{
 		Succeeded:   false,
 		FailureNote: "agent gave up after 10 failed set_naokifile attempts (max 10)",
@@ -188,7 +188,7 @@ func TestExecute_AgentNotConfigured(t *testing.T) {
 }
 
 func TestExecute_AgentError_IsCrashClass(t *testing.T) {
-	eval := &fakeEvaluator{fallback: evalReturn{err: workspace.ErrNotFound}}
+	eval := &fakeEvaluator{fallback: evalReturn{err: interfaces.ErrNaokifileNotFound}}
 	agent := &fakeAgent{err: errors.New("503 LLM unavailable")}
 	_, err := testUseCase(eval, &fakeFinalizer{}, agent).
 		Execute(context.Background(), testCommand(t, payloadJSON(t, "r-5")))
@@ -198,7 +198,7 @@ func TestExecute_AgentError_IsCrashClass(t *testing.T) {
 }
 
 func TestExecute_AgentCloneError_Unworkable(t *testing.T) {
-	eval := &fakeEvaluator{fallback: evalReturn{err: workspace.ErrNotFound}}
+	eval := &fakeEvaluator{fallback: evalReturn{err: interfaces.ErrNaokifileNotFound}}
 	agent := &fakeAgent{err: fmt.Errorf("%w: clone exit 128: remote: Repository not found",
 		naokifileagent.ErrRepositoryInaccessible)}
 	resp, err := testUseCase(eval, &fakeFinalizer{}, agent).
@@ -239,7 +239,7 @@ func TestExecute_SmokeFailureFastPath_AgentGetsActionableReason(t *testing.T) {
 }
 
 func TestExecute_MissingNaokifile_NoPriorFailure(t *testing.T) {
-	eval := &fakeEvaluator{fallback: evalReturn{err: workspace.ErrNotFound}}
+	eval := &fakeEvaluator{fallback: evalReturn{err: interfaces.ErrNaokifileNotFound}}
 	agent := &fakeAgent{res: naokifileagent.Response{Note: "ok", Succeeded: true}}
 	if _, err := testUseCase(eval, &fakeFinalizer{}, agent).
 		Execute(context.Background(), testCommand(t, payloadJSON(t, "r-new"))); err != nil {
@@ -330,7 +330,7 @@ func TestExecute_ProfileStartsAfterAFastPathSuccess(t *testing.T) {
 
 func TestExecute_ProfileStartsAfterAnAgentSuccessOnly(t *testing.T) {
 	prof := &fakeProfiler{}
-	eval := &fakeEvaluator{fallback: evalReturn{err: workspace.ErrNotFound}}
+	eval := &fakeEvaluator{fallback: evalReturn{err: interfaces.ErrNaokifileNotFound}}
 	agent := &fakeAgent{res: naokifileagent.Response{Note: "ok", Succeeded: true}}
 	if _, err := testUseCase(eval, &fakeFinalizer{}, agent).WithProfiler(prof).
 		Execute(context.Background(), testCommand(t, payloadJSON(t, "r-agent"))); err != nil {
@@ -347,7 +347,7 @@ func TestExecute_ProfileStartsAfterAnAgentSuccessOnly(t *testing.T) {
 		"crash":      {err: errors.New("503")},
 	} {
 		prof := &fakeProfiler{}
-		_, _ = testUseCase(&fakeEvaluator{fallback: evalReturn{err: workspace.ErrNotFound}}, &fakeFinalizer{}, agent).
+		_, _ = testUseCase(&fakeEvaluator{fallback: evalReturn{err: interfaces.ErrNaokifileNotFound}}, &fakeFinalizer{}, agent).
 			WithProfiler(prof).Execute(context.Background(), testCommand(t, payloadJSON(t, "r-x")))
 		if len(prof.calls) != 0 {
 			t.Fatalf("%s: profile started after a failure", name)
@@ -365,7 +365,7 @@ func TestExecute_ProfilerCannotFailTheEvaluation(t *testing.T) {
 	}
 
 	agent := &fakeAgent{res: naokifileagent.Response{Note: "agent ok", Succeeded: true}}
-	resp, err = testUseCase(&fakeEvaluator{fallback: evalReturn{err: workspace.ErrNotFound}}, &fakeFinalizer{}, agent).
+	resp, err = testUseCase(&fakeEvaluator{fallback: evalReturn{err: interfaces.ErrNaokifileNotFound}}, &fakeFinalizer{}, agent).
 		WithProfiler(prof).Execute(context.Background(), testCommand(t, payloadJSON(t, "r-2")))
 	if err != nil || resp.Status != job.LogStatusSucceeded || resp.Note != "agent ok" {
 		t.Fatalf("resp=%+v err=%v", resp, err)

@@ -8,8 +8,6 @@ import (
 	"naokiagents/service/core/application/library/jobenqueue"
 	"naokiagents/service/core/application/library/jobenqueue/supabasebranchprovision"
 	"naokiagents/service/core/application/library/supabasepreview"
-	declaredreqs "naokiagents/service/core/application/services/projects"
-	resolvenaokifile "naokiagents/service/core/application/services/workspace"
 	"naokiagents/service/core/ports/output"
 )
 
@@ -28,9 +26,9 @@ type UseCase struct {
 	installations   output.VCSInstallationRepository
 	vcs             output.VCSProviderRegistry
 	imageBuilds     output.RepoImageBuildRepository
-	naokifileRes    resolvenaokifile.Service
+	naokifileRes    interfaces.NaokifileResolver
 	naokifilePars   output.NaokifileParser
-	envResolver     declaredreqs.Service
+	envResolver     interfaces.ProjectsService
 	lifecycle       interfaces.EnvironmentLifecycleService
 	runtimeSettings output.OrgRuntimeSettingsRepository
 	supabase        interfaces.SupabaseIntegrationService
@@ -83,9 +81,9 @@ func NewUseCase(
 	installations output.VCSInstallationRepository,
 	vcs output.VCSProviderRegistry,
 	imageBuilds output.RepoImageBuildRepository,
-	naokifileRes resolvenaokifile.Service,
+	naokifileRes interfaces.NaokifileResolver,
 	naokifilePars output.NaokifileParser,
-	envResolver declaredreqs.Service,
+	envResolver interfaces.ProjectsService,
 	lifecycle interfaces.EnvironmentLifecycleService,
 	images interfaces.EnvironmentImagesService,
 ) *UseCase {

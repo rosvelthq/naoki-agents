@@ -63,7 +63,7 @@ func (f *fakeLinks) ExistsByProjectAndRepository(context.Context, string, string
 func (f *fakeLinks) GetProjectIDByRepositoryID(context.Context, string) (string, error) {
 	return "", nil
 }
-func (f *fakeLinks) UpdateDefaultBranch(context.Context, string, string) error { return nil }
+func (f *fakeLinks) UpdateDefaultBranch(context.Context, string, string) error  { return nil }
 func (f *fakeLinks) CountByOrganization(context.Context, string) (int64, error) { return 0, nil }
 func (f *fakeLinks) ListProjectIDsByRepositoryID(context.Context, string) ([]string, error) {
 	return nil, nil
@@ -358,7 +358,7 @@ func TestAggregateDeclared_ProjectNotFound(t *testing.T) {
 
 func TestResolveRuntime_ProjectIDRequired(t *testing.T) {
 	svc := projects.NewService(nil, nil, nil, nil, &fakeVars{}, nil)
-	_, err := svc.ResolveRuntime(context.Background(), projects.ResolveRuntimeInput{})
+	_, err := svc.ResolveRuntime(context.Background(), interfaces.ResolveRuntimeInput{})
 	if err == nil {
 		t.Fatalf("expected error for empty project_id")
 	}
@@ -370,7 +370,7 @@ func TestResolveRuntime_HappyPath_WithInject(t *testing.T) {
 		"DOTNET_ROOT":  "/usr/share/dotnet",
 	}}, nil)
 
-	cmd := projects.ResolveRuntimeInput{
+	cmd := interfaces.ResolveRuntimeInput{
 		ProjectID:    "p-1",
 		RepositoryID: "r-1",
 		ImageEnv: naokifile.Environment{
@@ -404,7 +404,7 @@ func TestResolveRuntime_HappyPath_WithInject(t *testing.T) {
 
 func TestResolveRuntime_PerJobOverrideWins(t *testing.T) {
 	svc := projects.NewService(nil, nil, nil, nil, &fakeVars{inject: map[string]string{"NODE_ENV": "production"}}, nil)
-	resp, err := svc.ResolveRuntime(context.Background(), projects.ResolveRuntimeInput{
+	resp, err := svc.ResolveRuntime(context.Background(), interfaces.ResolveRuntimeInput{
 		ProjectID: "p-1", RepositoryID: "r-1",
 		WorkflowsEnv:    naokifile.Environment{Variables: map[string]string{"NODE_ENV": "production"}},
 		PerJobOverrides: map[string]string{"NODE_ENV": "staging", "DEBUG": "1"},
@@ -432,7 +432,7 @@ func TestResolveRuntime_IntegrationFallbackWithoutTicketDoesNotGate(t *testing.T
 		&fakeIntegrationResources{resource: integration.Resource{ID: "resource-1", Slug: "backend", Provider: integration.ProviderSupabase}},
 		currentorganization.New("org-1"),
 	)
-	resp, err := svc.ResolveRuntime(context.Background(), projects.ResolveRuntimeInput{ProjectID: "p-1", RepositoryID: "r-1"})
+	resp, err := svc.ResolveRuntime(context.Background(), interfaces.ResolveRuntimeInput{ProjectID: "p-1", RepositoryID: "r-1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -459,7 +459,7 @@ func TestResolveRuntime_PlainIntegrationSugarMaterializes(t *testing.T) {
 		&fakeIntegrationResources{resource: integration.Resource{ID: "resource-1", Slug: "backend", Provider: integration.ProviderSupabase}},
 		currentorganization.New("org-1"),
 	)
-	resp, err := svc.ResolveRuntime(context.Background(), projects.ResolveRuntimeInput{ProjectID: "p-1", RepositoryID: "r-1", TicketID: "ticket-1"})
+	resp, err := svc.ResolveRuntime(context.Background(), interfaces.ResolveRuntimeInput{ProjectID: "p-1", RepositoryID: "r-1", TicketID: "ticket-1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -480,7 +480,7 @@ func TestResolveRuntime_PlainIntegrationSugarWithoutTicketIsEmpty(t *testing.T) 
 		&fakeIntegrationResources{resource: integration.Resource{ID: "resource-1", Slug: "backend", Provider: integration.ProviderSupabase}},
 		currentorganization.New("org-1"),
 	)
-	resp, err := svc.ResolveRuntime(context.Background(), projects.ResolveRuntimeInput{ProjectID: "p-1", RepositoryID: "r-1"})
+	resp, err := svc.ResolveRuntime(context.Background(), interfaces.ResolveRuntimeInput{ProjectID: "p-1", RepositoryID: "r-1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -504,7 +504,7 @@ func TestResolveRuntime_EmptyTicketIntegrationOutputGates(t *testing.T) {
 		&fakeIntegrationResources{resource: integration.Resource{ID: "resource-1", Slug: "backend", Provider: integration.ProviderSupabase}},
 		currentorganization.New("org-1"),
 	)
-	resp, err := svc.ResolveRuntime(context.Background(), projects.ResolveRuntimeInput{ProjectID: "p-1", RepositoryID: "r-1", TicketID: "ticket-1"})
+	resp, err := svc.ResolveRuntime(context.Background(), interfaces.ResolveRuntimeInput{ProjectID: "p-1", RepositoryID: "r-1", TicketID: "ticket-1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -524,7 +524,7 @@ func TestResolveRuntime_DirectScriptReferenceInjectsOnlyRequestedCanonicalSecret
 		&fakeIntegrationResources{resource: integration.Resource{ID: "resource-1", Slug: "backend", Provider: integration.ProviderSupabase}},
 		currentorganization.New("org-1"),
 	)
-	resp, err := svc.ResolveRuntime(context.Background(), projects.ResolveRuntimeInput{
+	resp, err := svc.ResolveRuntime(context.Background(), interfaces.ResolveRuntimeInput{
 		ProjectID: "p-1", RepositoryID: "r-1", TicketID: "ticket-1",
 		IntegrationTemplates: []string{"echo ${int.backend.secret-key}"},
 	})

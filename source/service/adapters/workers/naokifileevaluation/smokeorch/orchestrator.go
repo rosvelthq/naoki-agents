@@ -23,8 +23,8 @@ import (
 
 	domainlog "naokiagents/service/core/domain/log"
 
+	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/application/library/integrationrefs"
-	resolveenv "naokiagents/service/core/application/services/projects"
 	"naokiagents/service/core/application/usecases/workspace/capabilities/images/smoke"
 	"naokiagents/service/core/application/usecases/workspace/capabilities/repository/finalize"
 	"naokiagents/service/core/domain/repoimagebuild"
@@ -37,7 +37,7 @@ type Orchestrator struct {
 	repos      output.VCSRepositoryRepository
 	links      output.VCSRepositoryLinkRepository
 	registry   output.VCSProviderRegistry
-	resolveEnv resolveenv.Service
+	resolveEnv interfaces.ProjectsService
 	builds     output.RepoImageBuildRepository
 	smoke      *smoke.UseCase
 	logger     output.Logger
@@ -49,7 +49,7 @@ func New(
 	repos output.VCSRepositoryRepository,
 	links output.VCSRepositoryLinkRepository,
 	registry output.VCSProviderRegistry,
-	resolveEnv resolveenv.Service,
+	resolveEnv interfaces.ProjectsService,
 	builds output.RepoImageBuildRepository,
 	smoke *smoke.UseCase,
 	logger output.Logger,
@@ -89,7 +89,7 @@ func (o *Orchestrator) SmokeAfterBuild(ctx context.Context, in finalize.SmokeInp
 		return nil, o.recordSkip(ctx, build.ID, repoimagebuild.SkipReasonAwaitingConfiguration)
 	}
 
-	resolved, err := o.resolveEnv.ResolveRuntime(ctx, resolveenv.ResolveRuntimeInput{
+	resolved, err := o.resolveEnv.ResolveRuntime(ctx, interfaces.ResolveRuntimeInput{
 		ProjectID:            projectID,
 		RepositoryID:         in.RepositoryID,
 		ValueTarget:          variable.ValueTargetDevelopment,

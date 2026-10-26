@@ -23,7 +23,6 @@ import (
 	"naokiagents/service/core/application/library/tools/namespaces/naoki"
 	"naokiagents/service/core/application/library/tracing"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
-	resolveenv "naokiagents/service/core/application/services/projects"
 	"naokiagents/service/core/application/services/promptresolver"
 	"naokiagents/service/core/application/unit"
 	bootenvironment "naokiagents/service/core/application/usecases/orchestrator/capabilities/environments/boot"
@@ -350,7 +349,7 @@ func (u *UseCase) resolveWorkspace(ctx context.Context, projectID string, link v
 	}
 	ws.Naoki = parsed.Naokifile
 
-	envRes, err := u.envResolver.ResolveRuntime(ctx, resolveenv.ResolveRuntimeInput{
+	envRes, err := u.envResolver.ResolveRuntime(ctx, interfaces.ResolveRuntimeInput{
 		ProjectID:            projectID,
 		RepositoryID:         repo.ID,
 		ValueTarget:          valueTarget,

@@ -8,30 +8,19 @@ import (
 	"path/filepath"
 	"strings"
 
+	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/domain/naokifile"
 	"naokiagents/service/core/ports/output"
 )
 
 // ErrNotFound is returned when neither the repo blob nor the database
 // holds a NAOKIFILE for the requested repository.
-var ErrNotFound = errors.New("naokifile: not found for repository")
+var ErrNotFound = interfaces.ErrNaokifileNotFound
 
 // DevSkipRepoBlob is set to "1" by local E2E via -ldflags -X.
 //
 //	go build -ldflags '-X naokiagents/service/core/application/services/workspace.DevSkipRepoBlob=1'
 var DevSkipRepoBlob string
-
-// ResolvedFile carries the raw NAOKIFILE bytes plus the origin that produced them.
-type ResolvedFile struct {
-	Content          []byte
-	Origin           naokifile.Origin
-	SupersededOrigin *naokifile.Origin
-}
-
-// Service is the workspace module contract.
-type Service interface {
-	Resolve(ctx context.Context, repoID string) (*ResolvedFile, error)
-}
 
 type service struct {
 	repos    output.VCSRepositoryRepository
@@ -39,17 +28,17 @@ type service struct {
 	virtuals output.NaokifileRepository
 }
 
-var _ Service = (*service)(nil)
+var _ interfaces.NaokifileResolver = (*service)(nil)
 
 func NewService(
 	repos output.VCSRepositoryRepository,
 	blobs output.NaokifileBlobReader,
 	virtuals output.NaokifileRepository,
-) Service {
+) interfaces.NaokifileResolver {
 	return &service{repos: repos, blobs: blobs, virtuals: virtuals}
 }
 
-func (s *service) Resolve(ctx context.Context, repoID string) (*ResolvedFile, error) {
+func (s *service) Resolve(ctx context.Context, repoID string) (*interfaces.ResolvedFile, error) {
 	if repoID == "" {
 		return nil, errors.New("repo id is required")
 	}
@@ -75,7 +64,7 @@ func (s *service) Resolve(ctx context.Context, repoID string) (*ResolvedFile, er
 	blobFound := blobErr == nil
 
 	if blobFound {
-		resp := &ResolvedFile{Content: blob, Origin: naokifile.OriginRepoBlob}
+		resp := &interfaces.ResolvedFile{Content: blob, Origin: naokifile.OriginRepoBlob}
 		v, vErr := s.virtuals.GetByRepoID(ctx, repoID)
 		if vErr == nil {
 			_ = v
@@ -97,7 +86,7 @@ func (s *service) Resolve(ctx context.Context, repoID string) (*ResolvedFile, er
 	if len(v.Content) == 0 {
 		return nil, ErrNotFound
 	}
-	return &ResolvedFile{Content: v.Content, Origin: naokifile.OriginDatabase}, nil
+	return &interfaces.ResolvedFile{Content: v.Content, Origin: naokifile.OriginDatabase}, nil
 }
 
 func skipRepoBlob() bool {

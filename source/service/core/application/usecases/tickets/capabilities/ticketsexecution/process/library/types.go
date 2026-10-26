@@ -3,8 +3,8 @@ package library
 import (
 	"time"
 
+	"naokiagents/service/core/application/interfaces"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
-	resolveenv "naokiagents/service/core/application/services/projects"
 	"naokiagents/service/core/application/unit"
 	"naokiagents/service/core/domain/naokifile"
 	"naokiagents/service/core/domain/repoimagebuild"
@@ -33,7 +33,7 @@ type Workspace struct {
 	InstallationRID string
 	Build           *repoimagebuild.Build
 	Naoki           naokifile.Naokifile
-	Env             *resolveenv.ResolvedRuntime
+	Env             *interfaces.ResolvedRuntime
 }
 
 // GateFailure is a terminal preflight verdict (not a Go error).

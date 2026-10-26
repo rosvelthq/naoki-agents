@@ -7,8 +7,6 @@ import (
 	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/application/services/environments/environmentimages"
 	"naokiagents/service/core/application/services/jobdispatch"
-	declaredreqs "naokiagents/service/core/application/services/projects"
-	resolverepofile "naokiagents/service/core/application/services/workspace"
 	bootenvironment "naokiagents/service/core/application/usecases/orchestrator/capabilities/environments/boot"
 	"naokiagents/service/core/application/usecases/testutil"
 )
@@ -45,17 +43,17 @@ func TestNewUseCase_PanicsWithoutRequiredDeps(t *testing.T) {
 
 type stubWorkspace struct{}
 
-func (stubWorkspace) Resolve(context.Context, string) (*resolverepofile.ResolvedFile, error) {
+func (stubWorkspace) Resolve(context.Context, string) (*interfaces.ResolvedFile, error) {
 	return nil, nil
 }
 
 type stubProjects struct{}
 
-func (stubProjects) AggregateDeclared(context.Context, string, string, string) (*declaredreqs.DeclaredView, error) {
+func (stubProjects) AggregateDeclared(context.Context, string, string, string) (*interfaces.DeclaredView, error) {
 	return nil, nil
 }
 
-func (stubProjects) ResolveRuntime(context.Context, declaredreqs.ResolveRuntimeInput) (*declaredreqs.ResolvedRuntime, error) {
+func (stubProjects) ResolveRuntime(context.Context, interfaces.ResolveRuntimeInput) (*interfaces.ResolvedRuntime, error) {
 	return nil, nil
 }
 

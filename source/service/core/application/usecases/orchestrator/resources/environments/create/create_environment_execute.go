@@ -9,7 +9,6 @@ import (
 	"naokiagents/service/core/application/interfaces"
 	envshared "naokiagents/service/core/application/library/environments"
 	"naokiagents/service/core/application/library/integrationrefs"
-	resolveenv "naokiagents/service/core/application/services/projects"
 	execlib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/library"
 	proclib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/process/library"
 	"naokiagents/service/core/domain/variable"
@@ -205,7 +204,7 @@ func (u *UseCase) resolveOne(ctx context.Context, projectID string, link vcs.Rep
 	}
 	ws.Naoki = parsed.Naokifile
 
-	envRes, err := u.envResolver.ResolveRuntime(ctx, resolveenv.ResolveRuntimeInput{
+	envRes, err := u.envResolver.ResolveRuntime(ctx, interfaces.ResolveRuntimeInput{
 		ProjectID: projectID, RepositoryID: repo.ID, ValueTarget: valueTarget, TicketID: ticketID,
 		ImageEnv:             ws.Naoki.MergedImageEnvironment(),
 		WorkflowsEnv:         ws.Naoki.MergedWorkflowsEnvironment(),

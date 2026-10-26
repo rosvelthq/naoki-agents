@@ -10,8 +10,6 @@ import (
 	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/application/services/environments/environmentimages"
 	"naokiagents/service/core/application/services/jobdispatch"
-	declaredreqs "naokiagents/service/core/application/services/projects"
-	resolverepofile "naokiagents/service/core/application/services/workspace"
 	"naokiagents/service/core/application/usecases/testutil"
 	domainenvironment "naokiagents/service/core/domain/environment"
 	"naokiagents/service/core/domain/naokifile"
@@ -221,18 +219,18 @@ func bootExecSuccess(_ context.Context, _ ecosystem.UnitRef, cmd ecosystem.Comma
 
 type phaseStubWorkspace struct{}
 
-func (phaseStubWorkspace) Resolve(context.Context, string) (*resolverepofile.ResolvedFile, error) {
-	return &resolverepofile.ResolvedFile{}, nil
+func (phaseStubWorkspace) Resolve(context.Context, string) (*interfaces.ResolvedFile, error) {
+	return &interfaces.ResolvedFile{}, nil
 }
 
 type phaseStubProjects struct{}
 
-func (phaseStubProjects) AggregateDeclared(context.Context, string, string, string) (*declaredreqs.DeclaredView, error) {
-	return &declaredreqs.DeclaredView{}, nil
+func (phaseStubProjects) AggregateDeclared(context.Context, string, string, string) (*interfaces.DeclaredView, error) {
+	return &interfaces.DeclaredView{}, nil
 }
 
-func (phaseStubProjects) ResolveRuntime(context.Context, declaredreqs.ResolveRuntimeInput) (*declaredreqs.ResolvedRuntime, error) {
-	return &declaredreqs.ResolvedRuntime{EnvValues: map[string]string{}}, nil
+func (phaseStubProjects) ResolveRuntime(context.Context, interfaces.ResolveRuntimeInput) (*interfaces.ResolvedRuntime, error) {
+	return &interfaces.ResolvedRuntime{EnvValues: map[string]string{}}, nil
 }
 
 type phaseStubShellSteps struct{}

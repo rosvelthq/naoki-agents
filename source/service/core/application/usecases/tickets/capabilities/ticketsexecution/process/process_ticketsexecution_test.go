@@ -9,9 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"naokiagents/service/core/application/interfaces"
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
 	"naokiagents/service/core/application/services/dependencyanalyzer"
-	resolveenv "naokiagents/service/core/application/services/projects"
 	"naokiagents/service/core/application/usecases/testutil"
 	proclib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/process/library"
 	"naokiagents/service/core/application/usecases/workspace/capabilities/runtime/shellsteps"
@@ -248,7 +248,7 @@ func testWorkspace(owner, name string) proclib.Workspace {
 		InstallationRID: "inst-1",
 		Build:           &repoimagebuild.Build{Status: repoimagebuild.StatusSucceeded, Digest: "sha256:test"},
 		Naoki:           naokifile.Naokifile{},
-		Env:             &resolveenv.ResolvedRuntime{},
+		Env:             &interfaces.ResolvedRuntime{},
 	}
 }
 

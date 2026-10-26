@@ -11,8 +11,6 @@ import (
 	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/application/services/environments/environmentimages"
 	"naokiagents/service/core/application/services/jobdispatch"
-	projects "naokiagents/service/core/application/services/projects"
-	workspace "naokiagents/service/core/application/services/workspace"
 	"naokiagents/service/core/application/usecases/testutil"
 	"naokiagents/service/core/domain/environment"
 	"naokiagents/service/core/domain/job"
@@ -189,14 +187,14 @@ func (l *imageLifecycle) Provision(_ context.Context, req interfaces.Environment
 
 type imageWorkspace struct{}
 
-func (imageWorkspace) Resolve(context.Context, string) (*workspace.ResolvedFile, error) {
-	return &workspace.ResolvedFile{}, nil
+func (imageWorkspace) Resolve(context.Context, string) (*interfaces.ResolvedFile, error) {
+	return &interfaces.ResolvedFile{}, nil
 }
 
-type imageProjects struct{ projects.Service }
+type imageProjects struct{ interfaces.ProjectsService }
 
-func (imageProjects) ResolveRuntime(context.Context, projects.ResolveRuntimeInput) (*projects.ResolvedRuntime, error) {
-	return &projects.ResolvedRuntime{}, nil
+func (imageProjects) ResolveRuntime(context.Context, interfaces.ResolveRuntimeInput) (*interfaces.ResolvedRuntime, error) {
+	return &interfaces.ResolvedRuntime{}, nil
 }
 
 func TestCreate_ResolvesEveryWorkspaceBeforeRequestingRebuilds(t *testing.T) {

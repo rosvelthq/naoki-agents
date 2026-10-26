@@ -4,13 +4,12 @@ import (
 	"context"
 
 	"naokiagents/service/core/application/interfaces"
-	"naokiagents/service/core/application/services/workspace"
 	"naokiagents/service/core/application/usecases/workspace/capabilities/images/build"
 	"naokiagents/service/core/ports/output"
 )
 
 type resolver interface {
-	Resolve(ctx context.Context, repoID string) (*workspace.ResolvedFile, error)
+	Resolve(ctx context.Context, repoID string) (*interfaces.ResolvedFile, error)
 }
 
 type builder interface {

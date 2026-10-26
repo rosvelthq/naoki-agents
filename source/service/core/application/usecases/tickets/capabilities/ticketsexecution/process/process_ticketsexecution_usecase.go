@@ -11,10 +11,8 @@ import (
 	nfworkspace "naokiagents/service/core/application/library/tools/namespaces/naokifile/workspace"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	"naokiagents/service/core/application/services/dependencyanalyzer"
-	resolveenv "naokiagents/service/core/application/services/projects"
 	"naokiagents/service/core/application/services/promptresolver"
 	ticketmove "naokiagents/service/core/application/services/ticketmove"
-	resolvenaokifile "naokiagents/service/core/application/services/workspace"
 	bootenvironment "naokiagents/service/core/application/usecases/orchestrator/capabilities/environments/boot"
 	"naokiagents/service/core/application/usecases/workspace/capabilities/runtime/shellsteps"
 	"naokiagents/service/core/ports/output"
@@ -50,9 +48,9 @@ type UseCase struct {
 	imageBuilds     output.RepoImageBuildRepository
 	events          output.TicketEventRepository
 	projects        output.ProjectRepository
-	naokifileRes    resolvenaokifile.Service
+	naokifileRes    interfaces.NaokifileResolver
 	naokifilePars   output.NaokifileParser
-	envResolver     resolveenv.Service
+	envResolver     interfaces.ProjectsService
 	loop            agentloopsvc.AgentLoop
 	broadcast       interfaces.BroadcastService
 	workerActivity  interfaces.WorkerActivityService
@@ -94,9 +92,9 @@ func NewUseCase(
 	imageBuilds output.RepoImageBuildRepository,
 	events output.TicketEventRepository,
 	projects output.ProjectRepository,
-	naokifileRes resolvenaokifile.Service,
+	naokifileRes interfaces.NaokifileResolver,
 	naokifilePars output.NaokifileParser,
-	envResolver resolveenv.Service,
+	envResolver interfaces.ProjectsService,
 	loop agentloopsvc.AgentLoop,
 	broadcast interfaces.BroadcastService,
 	workerActivity interfaces.WorkerActivityService,

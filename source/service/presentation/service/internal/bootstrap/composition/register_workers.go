@@ -11,10 +11,8 @@ import (
 	"naokiagents/service/core/application/services/jobreadiness"
 	notifiersvc "naokiagents/service/core/application/services/notifier"
 	ticketnotifier "naokiagents/service/core/application/services/notifier/ticket"
-	declaredreqs "naokiagents/service/core/application/services/projects"
 	"naokiagents/service/core/application/services/promptresolver"
 	ticketmove "naokiagents/service/core/application/services/ticketmove"
-	resolverepofile "naokiagents/service/core/application/services/workspace"
 	bootenvironment "naokiagents/service/core/application/usecases/orchestrator/capabilities/environments/boot"
 	outboundcheck "naokiagents/service/core/application/usecases/outbound/check"
 	applycodereview "naokiagents/service/core/application/usecases/tickets/capabilities/codereview/apply"
@@ -109,7 +107,7 @@ func registerWorkerWorkspaceUseCases(app *App, deps WorkerRegisterDeps) {
 	})
 	AddScoped(app, func(r di.Resolver) (*evaluaterepouc.UseCase, error) {
 		return evaluaterepouc.NewUseCase(
-			di.MustGet[resolverepofile.Service](r),
+			di.MustGet[interfaces.NaokifileResolver](r),
 			deps.Parser,
 			di.MustGet[*buildimage.UseCase](r),
 			deps.Logger,
@@ -124,7 +122,7 @@ func registerWorkerWorkspaceUseCases(app *App, deps WorkerRegisterDeps) {
 				deps.Platform.VCSRepository,
 				di.MustGet[output.VCSRepositoryLinkRepository](r),
 				deps.VCSRegistry,
-				di.MustGet[declaredreqs.Service](r),
+				di.MustGet[interfaces.ProjectsService](r),
 				deps.Platform.RepoImageBuild,
 				smokeImageUC,
 				deps.Logger,
@@ -316,9 +314,9 @@ func registerWorkerTicketPipelineUseCases(app *App, deps WorkerRegisterDeps) {
 			deps.Platform.RepoImageBuild,
 			di.MustGet[output.TicketEventRepository](r),
 			di.MustGet[output.ProjectRepository](r),
-			di.MustGet[resolverepofile.Service](r),
+			di.MustGet[interfaces.NaokifileResolver](r),
 			deps.Parser,
-			di.MustGet[declaredreqs.Service](r),
+			di.MustGet[interfaces.ProjectsService](r),
 			loop,
 			deps.Broadcast,
 			deps.WorkerActivity,

@@ -8,8 +8,6 @@ import (
 	agentloophatsu "naokiagents/service/core/application/services/agentloop/engines/hatsu"
 	"naokiagents/service/core/application/services/environments/environmentimages"
 	environmentlifecycle "naokiagents/service/core/application/services/environments/environmentlifecycle"
-	declaredreqs "naokiagents/service/core/application/services/projects"
-	resolverepofile "naokiagents/service/core/application/services/workspace"
 	wsshellsteps "naokiagents/service/core/application/services/workspace/shellsteps"
 	bootenvironment "naokiagents/service/core/application/usecases/orchestrator/capabilities/environments/boot"
 	rebootenvironment "naokiagents/service/core/application/usecases/orchestrator/capabilities/environments/reboot"
@@ -72,9 +70,9 @@ func registerEnvironmentUseCases(app *App, deps RegisterDeps, org func(di.Resolv
 			deps.Platform.VCSInstallation,
 			deps.VCSRegistry,
 			deps.Platform.RepoImageBuild,
-			di.MustGet[resolverepofile.Service](r),
+			di.MustGet[interfaces.NaokifileResolver](r),
 			deps.Parser,
-			di.MustGet[declaredreqs.Service](r),
+			di.MustGet[interfaces.ProjectsService](r),
 			di.MustGet[interfaces.EnvironmentLifecycleService](r),
 			di.MustGet[interfaces.EnvironmentImagesService](r),
 		)
@@ -96,9 +94,9 @@ func registerEnvironmentUseCases(app *App, deps RegisterDeps, org func(di.Resolv
 			deps.Platform.VCSInstallation,
 			deps.VCSRegistry,
 			deps.Platform.RepoImageBuild,
-			di.MustGet[resolverepofile.Service](r),
+			di.MustGet[interfaces.NaokifileResolver](r),
 			deps.Parser,
-			di.MustGet[declaredreqs.Service](r),
+			di.MustGet[interfaces.ProjectsService](r),
 			deps.Ecosystem,
 			di.MustGet[interfaces.WorkspaceShellStepsService](r),
 			deps.Broadcast,

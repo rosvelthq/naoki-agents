@@ -3,7 +3,7 @@ package library
 import (
 	"fmt"
 
-	resolveenv "naokiagents/service/core/application/services/projects"
+	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/domain/repoimagebuild"
 	"naokiagents/service/core/domain/ticketexecution"
 )
@@ -28,7 +28,7 @@ func GateMissingRepoImage(build *repoimagebuild.Build, repoFullName string) *Gat
 }
 
 // GateAwaitingConfiguration returns a gate when runtime env is incomplete.
-func GateAwaitingConfiguration(envRes *resolveenv.ResolvedRuntime, repoFullName string) *GateFailure {
+func GateAwaitingConfiguration(envRes *interfaces.ResolvedRuntime, repoFullName string) *GateFailure {
 	if envRes == nil {
 		return nil
 	}

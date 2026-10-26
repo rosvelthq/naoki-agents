@@ -5,8 +5,6 @@ import (
 	"time"
 
 	"naokiagents/service/core/application/interfaces"
-	declaredreqs "naokiagents/service/core/application/services/projects"
-	resolvenaokifile "naokiagents/service/core/application/services/workspace"
 	"naokiagents/service/core/ports/output"
 	"naokiagents/services/ecosystem"
 )
@@ -42,9 +40,9 @@ type UseCase struct {
 	installations output.VCSInstallationRepository
 	vcs           output.VCSProviderRegistry
 	imageBuilds   output.RepoImageBuildRepository
-	naokifileRes  resolvenaokifile.Service
+	naokifileRes  interfaces.NaokifileResolver
 	naokifilePars output.NaokifileParser
-	envResolver   declaredreqs.Service
+	envResolver   interfaces.ProjectsService
 	ecosystems    Provisioner
 	shellSteps    interfaces.WorkspaceShellStepsService
 	broadcast     interfaces.BroadcastService
@@ -66,9 +64,9 @@ func NewUseCase(
 	installations output.VCSInstallationRepository,
 	vcs output.VCSProviderRegistry,
 	imageBuilds output.RepoImageBuildRepository,
-	naokifileRes resolvenaokifile.Service,
+	naokifileRes interfaces.NaokifileResolver,
 	naokifilePars output.NaokifileParser,
-	envResolver declaredreqs.Service,
+	envResolver interfaces.ProjectsService,
 	ecosystems Provisioner,
 	shellSteps interfaces.WorkspaceShellStepsService,
 	broadcast interfaces.BroadcastService,

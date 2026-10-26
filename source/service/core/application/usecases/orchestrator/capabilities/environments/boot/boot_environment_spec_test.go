@@ -3,8 +3,8 @@ package boot
 import (
 	"testing"
 
+	"naokiagents/service/core/application/interfaces"
 	envshared "naokiagents/service/core/application/library/environments"
-	resolveenv "naokiagents/service/core/application/services/projects"
 	proclib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/process/library"
 	"naokiagents/service/core/domain/naokifile"
 	"naokiagents/service/core/domain/repoimagebuild"
@@ -24,7 +24,7 @@ func acmeLandingWorkspace() proclib.Workspace {
 		ShortName: "acme-landings",
 		Branch:    "main",
 		Build:     &repoimagebuild.Build{Digest: "sha256:deadbeef"},
-		Env:       &resolveenv.ResolvedRuntime{},
+		Env:       &interfaces.ResolvedRuntime{},
 		Naoki: naokifile.Naokifile{
 			Image: naokifile.Image{
 				Ports: []string{

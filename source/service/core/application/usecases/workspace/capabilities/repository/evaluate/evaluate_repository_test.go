@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	"naokiagents/service/core/application/services/workspace"
+	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/application/usecases/workspace/capabilities/images/build"
 	"naokiagents/service/core/domain/naokifile"
 )
@@ -32,7 +32,7 @@ func validParseResult() naokifile.ParseResult {
 }
 
 func TestExecute_HappyPath_DBOrigin(t *testing.T) {
-	r := &fakeResolver{resp: &workspace.ResolvedFile{
+	r := &fakeResolver{resp: &interfaces.ResolvedFile{
 		Content: []byte("draft"), Origin: naokifile.OriginDatabase,
 	}}
 	p := &fakeParser{result: validParseResult()}
@@ -57,7 +57,7 @@ func TestExecute_HappyPath_DBOrigin(t *testing.T) {
 }
 
 func TestExecute_HappyPath_BlobOrigin(t *testing.T) {
-	r := &fakeResolver{resp: &workspace.ResolvedFile{
+	r := &fakeResolver{resp: &interfaces.ResolvedFile{
 		Content: []byte("committed"), Origin: naokifile.OriginRepoBlob,
 	}}
 	p := &fakeParser{result: validParseResult()}
@@ -74,18 +74,18 @@ func TestExecute_HappyPath_BlobOrigin(t *testing.T) {
 }
 
 func TestExecute_NoNaokifileAnywhere(t *testing.T) {
-	r := &fakeResolver{err: workspace.ErrNotFound}
+	r := &fakeResolver{err: interfaces.ErrNaokifileNotFound}
 	uc := NewUseCase(r, &fakeParser{}, &fakeBuilder{}, nil)
 
 	_, err := uc.Execute(context.Background(), Command{RepoID: "repo-1"})
-	if !errors.Is(err, workspace.ErrNotFound) {
+	if !errors.Is(err, interfaces.ErrNaokifileNotFound) {
 		t.Fatalf("want ErrNotFound to propagate, got %v", err)
 	}
 }
 
 func TestExecute_InvalidNaokifile(t *testing.T) {
 	parseErr := errors.New("parse boom: unknown top-level KEY")
-	r := &fakeResolver{resp: &workspace.ResolvedFile{Content: []byte("garbage"), Origin: naokifile.OriginRepoBlob}}
+	r := &fakeResolver{resp: &interfaces.ResolvedFile{Content: []byte("garbage"), Origin: naokifile.OriginRepoBlob}}
 	p := &fakeParser{err: parseErr}
 	uc := NewUseCase(r, p, &fakeBuilder{}, nil)
 
@@ -99,7 +99,7 @@ func TestExecute_InvalidNaokifile(t *testing.T) {
 }
 
 func TestExecute_BuildCacheHit(t *testing.T) {
-	r := &fakeResolver{resp: &workspace.ResolvedFile{
+	r := &fakeResolver{resp: &interfaces.ResolvedFile{
 		Content: []byte("anything"), Origin: naokifile.OriginRepoBlob,
 	}}
 	p := &fakeParser{result: validParseResult()}
@@ -123,11 +123,11 @@ func TestExecute_BuildCacheHit(t *testing.T) {
 // fakes
 
 type fakeResolver struct {
-	resp *workspace.ResolvedFile
+	resp *interfaces.ResolvedFile
 	err  error
 }
 
-func (f *fakeResolver) Resolve(_ context.Context, _ string) (*workspace.ResolvedFile, error) {
+func (f *fakeResolver) Resolve(_ context.Context, _ string) (*interfaces.ResolvedFile, error) {
 	return f.resp, f.err
 }
 

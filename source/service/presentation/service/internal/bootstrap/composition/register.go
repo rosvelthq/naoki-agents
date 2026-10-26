@@ -572,7 +572,7 @@ func RegisterAll(app *App, deps RegisterDeps) error {
 		return di.MustGet[*ticketMoveBundle](r).Analyzer, nil
 	})
 
-	AddScoped(app, func(r di.Resolver) (declaredreqs.Service, error) {
+	AddScoped(app, func(r di.Resolver) (interfaces.ProjectsService, error) {
 		base := declaredreqs.NewService(
 			di.MustGet[output.ProjectRepository](r),
 			di.MustGet[output.VCSRepositoryLinkRepository](r),

@@ -6,11 +6,9 @@
 # Regenerate after fixing: go run -C scripts/service/rulecheck . -update
 adapter-imports-service	source/service/adapters/httpapi/platform/handlers/environments/handler.go	naokiagents/service/core/application/services/currentorganization
 adapter-imports-service	source/service/adapters/httpapi/platform/handlers/environments/proxy.go	naokiagents/service/core/application/services/currentorganization
-adapter-imports-service	source/service/adapters/httpapi/platform/handlers/projectruntime/declared.go	naokiagents/service/core/application/services/projects
 adapter-imports-service	source/service/adapters/httpapi/platform/handlers/tickets/transition_ticket.go	naokiagents/service/core/application/services/ticketmove
 adapter-imports-service	source/service/adapters/httpapi/platform/internal/middleware/organization.go	naokiagents/service/core/application/services/currentorganization
 adapter-imports-service	source/service/adapters/httpapi/platform/internal/testorgscope/factory.go	naokiagents/service/core/application/services/currentorganization
-adapter-imports-service	source/service/adapters/workers/naokifileevaluation/smokeorch/orchestrator.go	naokiagents/service/core/application/services/projects
 adapter-service-locator	source/service/adapters/httpapi/platform/handlers/agentic/answer.go	di.MustGet
 adapter-service-locator	source/service/adapters/httpapi/platform/handlers/agentic/handler.go	di.MustGet
 adapter-service-locator	source/service/adapters/httpapi/platform/handlers/agentic/send.go	di.MustGet
@@ -401,9 +399,7 @@ service-imports-usecase	source/service/core/application/services/promptresolver/
 service-imports-usecase	source/service/core/application/services/promptresolver/types.go	naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/process/library
 service-imports-usecase	source/service/core/application/services/workspace/shellsteps/shellsteps_service.go	naokiagents/service/core/application/usecases/workspace/capabilities/runtime/shellsteps
 service-root-filename	source/service/core/application/services/notifier/service.go
-service-root-filename	source/service/core/application/services/projects/service.go
 service-root-filename	source/service/core/application/services/promptresolver/service.go
-service-root-filename	source/service/core/application/services/workspace/service.go
 slice-without-test	source/service/core/application/usecases/projects/resources/mcpservers/link	link_mcpserver
 slice-without-test	source/service/core/application/usecases/projects/resources/mcpservers/unlink	unlink_mcpserver
 slice-without-test	source/service/core/application/usecases/projects/resources/projects/update	update_project
@@ -422,12 +418,6 @@ usecase-imports-concrete-service	source/service/core/application/usecases/chat/c
 usecase-imports-concrete-service	source/service/core/application/usecases/identity/capabilities/authentication/signin/signin_usecase.go	naokiagents/service/core/application/services/authprovision
 usecase-imports-concrete-service	source/service/core/application/usecases/identity/capabilities/authentication/signup/signup_usecase.go	naokiagents/service/core/application/services/authprovision
 usecase-imports-concrete-service	source/service/core/application/usecases/identity/capabilities/otp/verify/verify_otp_usecase.go	naokiagents/service/core/application/services/authprovision
-usecase-imports-concrete-service	source/service/core/application/usecases/orchestrator/capabilities/environments/boot/boot_environment_execute.go	naokiagents/service/core/application/services/projects
-usecase-imports-concrete-service	source/service/core/application/usecases/orchestrator/capabilities/environments/boot/boot_environment_usecase.go	naokiagents/service/core/application/services/projects
-usecase-imports-concrete-service	source/service/core/application/usecases/orchestrator/capabilities/environments/boot/boot_environment_usecase.go	naokiagents/service/core/application/services/workspace
-usecase-imports-concrete-service	source/service/core/application/usecases/orchestrator/resources/environments/create/create_environment_execute.go	naokiagents/service/core/application/services/projects
-usecase-imports-concrete-service	source/service/core/application/usecases/orchestrator/resources/environments/create/create_environment_usecase.go	naokiagents/service/core/application/services/projects
-usecase-imports-concrete-service	source/service/core/application/usecases/orchestrator/resources/environments/create/create_environment_usecase.go	naokiagents/service/core/application/services/workspace
 usecase-imports-concrete-service	source/service/core/application/usecases/organizations/capabilities/invites/accept/accept_invite_usecase.go	naokiagents/service/core/application/services/organizationinvite
 usecase-imports-concrete-service	source/service/core/application/usecases/organizations/resources/invites/preview/preview_invite_usecase.go	naokiagents/service/core/application/services/organizationinvite
 usecase-imports-concrete-service	source/service/core/application/usecases/organizations/resources/organizations/create/create_organization_usecase.go	naokiagents/service/core/application/services/organizationprovision
@@ -457,31 +447,24 @@ usecase-imports-concrete-service	source/service/core/application/usecases/ticket
 usecase-imports-concrete-service	source/service/core/application/usecases/tickets/capabilities/ticketsevaluation/process/process_ticketsevaluation_usecase.go	naokiagents/service/core/application/services/ticketmove
 usecase-imports-concrete-service	source/service/core/application/usecases/tickets/capabilities/ticketsexecution/apply/apply_ticketsexecution_usecase.go	naokiagents/service/core/application/services/ticketmove
 usecase-imports-concrete-service	source/service/core/application/usecases/tickets/capabilities/ticketsexecution/process/library/loop_tools.go	naokiagents/service/core/application/services/agentloop
-usecase-imports-concrete-service	source/service/core/application/usecases/tickets/capabilities/ticketsexecution/process/library/preflight_gates.go	naokiagents/service/core/application/services/projects
 usecase-imports-concrete-service	source/service/core/application/usecases/tickets/capabilities/ticketsexecution/process/library/prompt.go	naokiagents/service/core/application/services/agentloop
 usecase-imports-concrete-service	source/service/core/application/usecases/tickets/capabilities/ticketsexecution/process/library/types.go	naokiagents/service/core/application/services/agentloop
-usecase-imports-concrete-service	source/service/core/application/usecases/tickets/capabilities/ticketsexecution/process/library/types.go	naokiagents/service/core/application/services/projects
 usecase-imports-concrete-service	source/service/core/application/usecases/tickets/capabilities/ticketsexecution/process/process_ticketsexecution_execute.go	naokiagents/service/core/application/services/agentloop
-usecase-imports-concrete-service	source/service/core/application/usecases/tickets/capabilities/ticketsexecution/process/process_ticketsexecution_execute.go	naokiagents/service/core/application/services/projects
 usecase-imports-concrete-service	source/service/core/application/usecases/tickets/capabilities/ticketsexecution/process/process_ticketsexecution_execute.go	naokiagents/service/core/application/services/promptresolver
 usecase-imports-concrete-service	source/service/core/application/usecases/tickets/capabilities/ticketsexecution/process/process_ticketsexecution_usecase.go	naokiagents/service/core/application/services/agentloop
 usecase-imports-concrete-service	source/service/core/application/usecases/tickets/capabilities/ticketsexecution/process/process_ticketsexecution_usecase.go	naokiagents/service/core/application/services/dependencyanalyzer
-usecase-imports-concrete-service	source/service/core/application/usecases/tickets/capabilities/ticketsexecution/process/process_ticketsexecution_usecase.go	naokiagents/service/core/application/services/projects
 usecase-imports-concrete-service	source/service/core/application/usecases/tickets/capabilities/ticketsexecution/process/process_ticketsexecution_usecase.go	naokiagents/service/core/application/services/promptresolver
 usecase-imports-concrete-service	source/service/core/application/usecases/tickets/capabilities/ticketsexecution/process/process_ticketsexecution_usecase.go	naokiagents/service/core/application/services/ticketmove
-usecase-imports-concrete-service	source/service/core/application/usecases/tickets/capabilities/ticketsexecution/process/process_ticketsexecution_usecase.go	naokiagents/service/core/application/services/workspace
 usecase-imports-concrete-service	source/service/core/application/usecases/tickets/capabilities/ticketsexecution/publish/library/shipped_paths.go	naokiagents/service/core/application/services/dependencyanalyzer/library
 usecase-imports-concrete-service	source/service/core/application/usecases/tickets/capabilities/ticketsexecution/publish/publish_ticketsexecution_execute.go	naokiagents/service/core/application/services/dependencyanalyzer
 usecase-imports-concrete-service	source/service/core/application/usecases/tickets/capabilities/ticketsexecution/publish/publish_ticketsexecution_usecase.go	naokiagents/service/core/application/services/dependencyanalyzer
 usecase-imports-concrete-service	source/service/core/application/usecases/tickets/capabilities/ticketsexecution/publish/publish_ticketsexecution_usecase.go	naokiagents/service/core/application/services/ticketmove
 usecase-imports-concrete-service	source/service/core/application/usecases/tickets/resources/tickets/update/update_ticket_usecase.go	naokiagents/service/core/application/services/ticketmove
 usecase-imports-concrete-service	source/service/core/application/usecases/vcs/capabilities/repositoryinitialization/process/process_repositoryinitialization_usecase.go	naokiagents/service/core/application/services/ticketmove
-usecase-imports-concrete-service	source/service/core/application/usecases/workspace/capabilities/naokifile/evaluation/evaluation_naokifile_execute.go	naokiagents/service/core/application/services/workspace
 usecase-imports-concrete-service	source/service/core/application/usecases/workspace/capabilities/naokifile/run/library/tools/setnaokifile/execute.go	naokiagents/service/core/application/services/agentloop
 usecase-imports-concrete-service	source/service/core/application/usecases/workspace/capabilities/naokifile/run/library/tools/setnaokifile/tool.go	naokiagents/service/core/application/services/agentloop
 usecase-imports-concrete-service	source/service/core/application/usecases/workspace/capabilities/naokifile/run/run_naokifile_execute.go	naokiagents/service/core/application/services/agentloop
 usecase-imports-concrete-service	source/service/core/application/usecases/workspace/capabilities/naokifile/run/run_naokifile_usecase.go	naokiagents/service/core/application/services/agentloop
-usecase-imports-concrete-service	source/service/core/application/usecases/workspace/capabilities/repository/evaluate/evaluate_repository_usecase.go	naokiagents/service/core/application/services/workspace
 usecase-imports-usecase	source/service/core/application/usecases/projects/capabilities/backlog/create/create_backlog_execute.go	naokiagents/service/core/application/usecases/organizations/resources/agents/create
 usecase-imports-usecase	source/service/core/application/usecases/projects/capabilities/backlog/create/create_backlog_execute.go	naokiagents/service/core/application/usecases/organizations/resources/agents/linkskill
 usecase-imports-usecase	source/service/core/application/usecases/projects/capabilities/backlog/create/create_backlog_execute.go	naokiagents/service/core/application/usecases/organizations/resources/skills/create

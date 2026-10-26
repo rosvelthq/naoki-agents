@@ -2,7 +2,6 @@ package wire
 
 import (
 	interfaces "naokiagents/service/core/application/interfaces"
-	declaredreqs "naokiagents/service/core/application/services/projects"
 	ticketmove "naokiagents/service/core/application/services/ticketmove"
 	startcheckout "naokiagents/service/core/application/usecases/billing/capabilities/checkout/start"
 	startportal "naokiagents/service/core/application/usecases/billing/capabilities/portal/start"
@@ -348,7 +347,7 @@ func expectedGraphRoots() []graphRootCheck {
 		graphRoot[interfaces.OrgMemoryService](alwaysRoot, false),
 		graphRoot[interfaces.TurngateService](sessionsRoot, false),
 		graphRoot[interfaces.UserMemoryService](alwaysRoot, false),
-		graphRoot[declaredreqs.Service](alwaysRoot, true),
+		graphRoot[interfaces.ProjectsService](alwaysRoot, true),
 		graphRoot[ticketmove.TicketMoveService](alwaysRoot, true),
 		graphRoot[input.CurrentOrganization](alwaysRoot, true),
 		graphRoot[input.ScopeContext](alwaysRoot, true),

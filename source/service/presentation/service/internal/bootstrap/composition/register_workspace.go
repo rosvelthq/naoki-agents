@@ -2,6 +2,7 @@ package composition
 
 import (
 	ghblobreader "naokiagents/service/adapters/naokifileblobreader/github"
+	"naokiagents/service/core/application/interfaces"
 	resolverepofile "naokiagents/service/core/application/services/workspace"
 	"naokiagents/service/infrastructure/di"
 )
@@ -15,7 +16,7 @@ func registerRepoFileService(app *App, deps RegisterDeps) {
 		return
 	}
 	blobReader := ghblobreader.NewReader(deps.VCSRegistry)
-	AddScoped(app, func(di.Resolver) (resolverepofile.Service, error) {
+	AddScoped(app, func(di.Resolver) (interfaces.NaokifileResolver, error) {
 		return resolverepofile.NewService(deps.Platform.VCSRepository, blobReader, deps.Platform.Naokifile), nil
 	})
 }

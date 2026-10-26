@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"time"
 
+	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/application/library/tracing"
-	"naokiagents/service/core/application/services/workspace"
 	evalpayload "naokiagents/service/core/application/usecases/workspace/capabilities/naokifile/evaluation/library/payload"
 	naokifileagent "naokiagents/service/core/application/usecases/workspace/capabilities/naokifile/run"
 	evaluate "naokiagents/service/core/application/usecases/workspace/capabilities/repository/evaluate"
@@ -170,7 +170,7 @@ func naokifileEvalFastPathRepairable(err error) bool {
 	// Missing or unparseable NAOKIFILE → authoring agent. So is an existing one
 	// whose image build or smoke failed: the agent starts from it and the
 	// failure instead of leaving the repository FAILED until someone edits it.
-	if errors.Is(err, workspace.ErrNotFound) || errors.Is(err, evaluate.ErrParseNaokifile) {
+	if errors.Is(err, interfaces.ErrNaokifileNotFound) || errors.Is(err, evaluate.ErrParseNaokifile) {
 		return true
 	}
 	var smoke *finalize.ErrSmokeToolFailure
@@ -180,7 +180,7 @@ func naokifileEvalFastPathRepairable(err error) bool {
 // priorFailureFor is the agent's starting point: empty when there was simply
 // no NAOKIFILE to evaluate.
 func priorFailureFor(err error) string {
-	if errors.Is(err, workspace.ErrNotFound) {
+	if errors.Is(err, interfaces.ErrNaokifileNotFound) {
 		return ""
 	}
 	return err.Error()

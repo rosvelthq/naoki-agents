@@ -22,18 +22,6 @@ import (
 	"naokiagents/service/core/ports/output"
 )
 
-// Service is the projects module contract.
-type Service interface {
-	// AggregateDeclared returns the declared-vs-configured env view
-	// across every repo linked to the project. When ticketID is non-empty,
-	// contract files are also read from that ticket's exec branch and unioned.
-	AggregateDeclared(ctx context.Context, orgID, projectID, ticketID string) (*DeclaredView, error)
-
-	// ResolveRuntime materializes WORKFLOWS.ENVIRONMENT.VARIABLES and
-	// configured project variables into concrete values for one execution.
-	ResolveRuntime(ctx context.Context, in ResolveRuntimeInput) (*ResolvedRuntime, error)
-}
-
 type service struct {
 	projects     output.ProjectRepository
 	links        output.VCSRepositoryLinkRepository
@@ -46,7 +34,7 @@ type service struct {
 	organization input.CurrentOrganization
 }
 
-func WithIntegrations(base Service, integrations interfaces.SupabaseIntegrationService, resources output.IntegrationResourceRepository, organization input.CurrentOrganization) Service {
+func WithIntegrations(base interfaces.ProjectsService, integrations interfaces.SupabaseIntegrationService, resources output.IntegrationResourceRepository, organization input.CurrentOrganization) interfaces.ProjectsService {
 	if concrete, ok := base.(*service); ok {
 		concrete.integrations = integrations
 		concrete.resources = resources
@@ -55,7 +43,7 @@ func WithIntegrations(base Service, integrations interfaces.SupabaseIntegrationS
 	return base
 }
 
-var _ Service = (*service)(nil)
+var _ interfaces.ProjectsService = (*service)(nil)
 
 type declaredEnvAgg struct {
 	def     string
@@ -69,11 +57,11 @@ func NewService(
 	parser output.NaokifileParser,
 	vars output.VariableRepository,
 	vcs output.VCSProviderRegistry,
-) Service {
+) interfaces.ProjectsService {
 	return &service{projects: projects, links: links, files: files, parser: parser, vars: vars, vcs: vcs}
 }
 
-func (s *service) AggregateDeclared(ctx context.Context, orgID, projectID, ticketID string) (*DeclaredView, error) {
+func (s *service) AggregateDeclared(ctx context.Context, orgID, projectID, ticketID string) (*interfaces.DeclaredView, error) {
 	p, err := s.projects.GetByID(ctx, projectID)
 	if err != nil {
 		return nil, fmt.Errorf("get project: %w", err)
@@ -135,11 +123,11 @@ func (s *service) AggregateDeclared(ctx context.Context, orgID, projectID, ticke
 		configuredByRepo[repoID] = byName
 	}
 
-	envs := make([]EnvRequirement, 0, len(envByName))
+	envs := make([]interfaces.EnvRequirement, 0, len(envByName))
 	missingSet := map[string]struct{}{}
 	for _, name := range sortedKeys(envByName) {
 		a := envByName[name]
-		envs = append(envs, EnvRequirement{
+		envs = append(envs, interfaces.EnvRequirement{
 			Name:       name,
 			Default:    a.def,
 			DeclaredBy: sortedKeys(a.repoIDs),
@@ -152,7 +140,7 @@ func (s *service) AggregateDeclared(ctx context.Context, orgID, projectID, ticke
 		}
 	}
 
-	return &DeclaredView{
+	return &interfaces.DeclaredView{
 		Envs:              envs,
 		ConfiguredEnvs:    sortedKeys(configuredEnvs),
 		ConfiguredSecrets: sortedKeys(configuredSecrets),
@@ -287,13 +275,13 @@ func (s *service) declaredFromRepoTree(ctx context.Context, repo vcs.Repository,
 	return out, defs
 }
 
-func (s *service) ResolveRuntime(ctx context.Context, in ResolveRuntimeInput) (*ResolvedRuntime, error) {
+func (s *service) ResolveRuntime(ctx context.Context, in interfaces.ResolveRuntimeInput) (*interfaces.ResolvedRuntime, error) {
 	if in.ProjectID == "" {
 		return nil, fmt.Errorf("resolve_runtime_env: project_id is required")
 	}
 
 	inject := map[string]string{}
-	var integrationWarnings []IntegrationWarning
+	var integrationWarnings []interfaces.IntegrationWarning
 	var unresolved []string
 	if in.RepositoryID != "" && s.vars != nil {
 		target := in.ValueTarget
@@ -323,7 +311,7 @@ func (s *service) ResolveRuntime(ctx context.Context, in ResolveRuntimeInput) (*
 					}
 					refs = append(refs, "int."+ref.ResourceSlug+"."+ref.OutputKey)
 					if resolved.Warning != "" {
-						integrationWarnings = append(integrationWarnings, IntegrationWarning{Reference: "int." + ref.ResourceSlug + "." + ref.OutputKey, Code: resolved.Warning})
+						integrationWarnings = append(integrationWarnings, interfaces.IntegrationWarning{Reference: "int." + ref.ResourceSlug + "." + ref.OutputKey, Code: resolved.Warning})
 					}
 				}
 				flattened, err := integrationrefs.Flatten(configured.Value)
@@ -375,7 +363,7 @@ func (s *service) ResolveRuntime(ctx context.Context, in ResolveRuntimeInput) (*
 					return nil, err
 				}
 				if resource == nil {
-					integrationWarnings = append(integrationWarnings, IntegrationWarning{Reference: "int." + declared.Slug + "." + declared.OutputKey, Code: "resource_missing"})
+					integrationWarnings = append(integrationWarnings, interfaces.IntegrationWarning{Reference: "int." + declared.Slug + "." + declared.OutputKey, Code: "resource_missing"})
 					requestedRefs = append(requestedRefs, "int."+declared.Slug+"."+declared.OutputKey)
 					continue
 				}
@@ -394,7 +382,7 @@ func (s *service) ResolveRuntime(ctx context.Context, in ResolveRuntimeInput) (*
 					canonicalScope[canonical] = resolved.Value
 				}
 				if resolved.Warning != "" {
-					integrationWarnings = append(integrationWarnings, IntegrationWarning{Reference: "int." + declared.Slug + "." + declared.OutputKey, Code: resolved.Warning})
+					integrationWarnings = append(integrationWarnings, interfaces.IntegrationWarning{Reference: "int." + declared.Slug + "." + declared.OutputKey, Code: resolved.Warning})
 				}
 			}
 			if len(parsed) > 0 {
@@ -455,7 +443,7 @@ func (s *service) ResolveRuntime(ctx context.Context, in ResolveRuntimeInput) (*
 				}
 				if resource == nil {
 					envValues[canonical] = ""
-					integrationWarnings = append(integrationWarnings, IntegrationWarning{Reference: "int." + requested, Code: "resource_missing"})
+					integrationWarnings = append(integrationWarnings, interfaces.IntegrationWarning{Reference: "int." + requested, Code: "resource_missing"})
 					unresolved = appendTicketUnresolved(unresolved, in.TicketID, "", []string{"int." + requested})
 					continue
 				}
@@ -476,7 +464,7 @@ func (s *service) ResolveRuntime(ctx context.Context, in ResolveRuntimeInput) (*
 					envValues[canonical] = resolved.Value
 				}
 				if resolved.Warning != "" {
-					integrationWarnings = append(integrationWarnings, IntegrationWarning{Reference: "int." + requested, Code: resolved.Warning})
+					integrationWarnings = append(integrationWarnings, interfaces.IntegrationWarning{Reference: "int." + requested, Code: resolved.Warning})
 				}
 				unresolved = appendTicketUnresolved(unresolved, in.TicketID, resolved.Value, []string{"int." + requested})
 			}
@@ -485,7 +473,7 @@ func (s *service) ResolveRuntime(ctx context.Context, in ResolveRuntimeInput) (*
 	sort.Strings(unbound)
 	sort.Strings(unresolved)
 
-	return &ResolvedRuntime{
+	return &interfaces.ResolvedRuntime{
 		EnvValues:           envValues,
 		SecretValues:        maps.Clone(inject),
 		UnboundEnvVars:      unbound,

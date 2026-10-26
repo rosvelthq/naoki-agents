@@ -5,7 +5,7 @@ import (
 
 	"naokiagents/service/adapters/httpapi/platform/internal/httputil"
 	"naokiagents/service/adapters/httpapi/platform/internal/requestscope"
-	declared "naokiagents/service/core/application/services/projects"
+	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/ports/input"
 	"naokiagents/service/infrastructure/di"
 )
@@ -17,7 +17,7 @@ func (h *Handler) DeclaredRequirements(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	svc := di.MustGet[declared.Service](scope)
+	svc := di.MustGet[interfaces.ProjectsService](scope)
 	org := di.MustGet[input.CurrentOrganization](scope)
 	resp, err := svc.AggregateDeclared(r.Context(), org.ID(), r.PathValue("projectId"), r.URL.Query().Get("ticket_id"))
 	if err != nil {

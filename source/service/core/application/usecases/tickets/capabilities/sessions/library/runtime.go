@@ -13,7 +13,6 @@ import (
 	"naokiagents/service/core/application/interfaces"
 	envshared "naokiagents/service/core/application/library/environments"
 	memoryprompt "naokiagents/service/core/application/library/memory/prompt"
-	"naokiagents/service/core/application/library/messageid"
 	"naokiagents/service/core/application/library/referencehints"
 	"naokiagents/service/core/application/library/sessionworkspace"
 	"naokiagents/service/core/application/library/threadprompt"
@@ -552,13 +551,7 @@ func (r Runtime) RunSessionTurn(ctx context.Context, in TurnInput, leaseID strin
 	}
 }
 
-func (r Runtime) runOneAgentTurn(
-	ctx context.Context,
-	in TurnInput,
-	prepared *PreparedRun,
-	marker threadturn.Marker,
-	emit func(StreamEvent),
-) (stopReason string, head threadturn.Head, err error) {
+func (r Runtime) runOneAgentTurn(ctx context.Context, in TurnInput, prepared *PreparedRun, marker threadturn.Marker, emit func(StreamEvent)) (stopReason string, head threadturn.Head, err error) {
 	claimed, claimErr := r.SessionState.ClaimInboundPending(ctx, in.TicketID, ticket.SessionInboundNextIteration)
 	if claimErr != nil {
 		return "", threadturn.Head{}, fmt.Errorf("consume pre-turn next_iteration inbound: %w", claimErr)
@@ -572,113 +565,8 @@ func (r Runtime) runOneAgentTurn(
 		prepared.History = append(prepared.History, injected...)
 	}
 
-	var streamedContent strings.Builder
-	journal := &ToolRoundJournal{}
-	var appendMeta interfaces.MessageAppendMeta
-	activeResponseID := ""
-	var messageIDErr error
-	var assistantIDs []string
-	toolPersistIDs := make(map[string][]string)
-	toolFinishedIDs := make(map[string][]string)
-	newMessageID := func() string {
-		if messageIDErr != nil {
-			return ""
-		}
-		id, err := messageid.New()
-		if err != nil {
-			messageIDErr = err
-			return ""
-		}
-		return id
-	}
-	ensureResponseID := func() string {
-		if activeResponseID == "" {
-			activeResponseID = newMessageID()
-		}
-		return activeResponseID
-	}
-	popID := func(ids map[string][]string, key string) string {
-		queue := ids[key]
-		if len(queue) == 0 {
-			return ""
-		}
-		id := queue[0]
-		if len(queue) == 1 {
-			delete(ids, key)
-		} else {
-			ids[key] = queue[1:]
-		}
-		return id
-	}
-	persistLLM := func(msg output.LLMMessage) error {
-		if msg.Role == output.LLMRoleAssistant && strings.TrimSpace(msg.Content) == "" && streamedContent.Len() > 0 {
-			msg.Content = streamedContent.String()
-		}
-		if msg.Role == output.LLMRoleAssistant {
-			streamedContent.Reset()
-		}
-		human := appendMeta.ResultHuman
-		if strings.HasPrefix(string(msg.Role), "tool:") && human == "" {
-			human = "ok"
-		}
-		row, err := EncodeLLMMessage(msg, EncodeHint{
-			HumanBody:       human,
-			NameByCallID:    appendMeta.NameByCallID,
-			PreviewByCallID: appendMeta.PreviewByCallID,
-		})
-		if err != nil {
-			return err
-		}
-		row.ThreadID = prepared.ChatThreadID
-		switch {
-		case msg.Role == output.LLMRoleAssistant:
-			if len(assistantIDs) > 0 {
-				row.ID = assistantIDs[0]
-				assistantIDs = assistantIDs[1:]
-			} else {
-				row.ID = newMessageID()
-			}
-		case strings.HasPrefix(string(msg.Role), "tool:"):
-			callID := strings.TrimPrefix(string(msg.Role), "tool:")
-			row.ID = popID(toolPersistIDs, callID)
-			if row.ID == "" {
-				row.ID = newMessageID()
-			}
-		}
-		if messageIDErr != nil {
-			return messageIDErr
-		}
-		id, at, err := r.Tickets.CreateMessage(context.Background(), row)
-		if err != nil {
-			return err
-		}
-		row.ID = id
-		row.CreatedAt = at
-		r.PublishMessage(context.Background(), prepared.Ticket.ID, row)
-		stored, err := r.Conversations.GetMessage(context.Background(), conversations.GetMessage{
-			OrganizationID: prepared.OrgID, ThreadID: prepared.ChatThreadID, MessageID: id,
-		})
-		if err != nil {
-			return err
-		}
-		emitCommitted(emit, stored)
-		// Mirror DB append so after_turn chaining can skip full PrepareHistory.
-		prepared.History = append(prepared.History, msg)
-		return nil
-	}
-	flushJournal := func(msgs []output.LLMMessage) error {
-		for _, msg := range msgs {
-			if err := persistLLM(msg); err != nil {
-				return err
-			}
-		}
-		return nil
-	}
-	defer func() {
-		if sealed := journal.Seal(); len(sealed) > 0 {
-			_ = flushJournal(sealed)
-		}
-	}()
+	writer := newTurnWriter(r.Tickets, r.Conversations, r.PublishMessage, emit, prepared)
+	defer func() { _ = writer.seal() }()
 
 	result, err := r.SessionAgent.RunTurn(ctx, interfaces.SessionAgentTurnRequest{
 		TurnID:    marker.ID,
@@ -707,91 +595,32 @@ func (r Runtime) runOneAgentTurn(
 				}
 				return msgs, nil
 			},
-			OnConversationAppend: func(_ context.Context, msg output.LLMMessage, meta interfaces.MessageAppendMeta) error {
-				appendMeta = meta
-				if msg.Role == output.LLMRoleAssistant && strings.TrimSpace(msg.Content) == "" && streamedContent.Len() > 0 {
-					msg.Content = streamedContent.String()
-				}
-				if msg.Role == output.LLMRoleAssistant {
-					assistantIDs = append(assistantIDs, ensureResponseID())
-					activeResponseID = ""
-					streamedContent.Reset()
-				} else if strings.HasPrefix(string(msg.Role), "tool:") {
-					callID := strings.TrimPrefix(string(msg.Role), "tool:")
-					id := newMessageID()
-					toolPersistIDs[callID] = append(toolPersistIDs[callID], id)
-					toolFinishedIDs[callID] = append(toolFinishedIDs[callID], id)
-				}
-				if messageIDErr != nil {
-					return messageIDErr
-				}
-				return flushJournal(journal.Push(msg))
-			},
-			OnContentDelta: func(_ context.Context, delta string) {
-				if strings.TrimSpace(delta) == "" {
-					return
-				}
-				streamedContent.WriteString(delta)
-				emit(StreamEvent{Kind: EventTextDelta, MessageID: ensureResponseID(), Delta: delta})
-			},
-			OnToolCallStarted: func(_ context.Context, callID, name string, args []byte, preview string) {
-				emit(StreamEvent{
-					Kind:      EventToolCallStarted,
-					MessageID: ensureResponseID(),
-					ToolCallStarted: ToolCallStartedPayload{
-						CallID:  callID,
-						Name:    name,
-						Args:    args,
-						Preview: preview,
-					},
-				})
-			},
-			OnToolCallFinished: func(_ context.Context, callID, status, preview string) {
-				emit(StreamEvent{
-					Kind:      EventToolCallFinished,
-					MessageID: popID(toolFinishedIDs, callID),
-					ToolCallFinished: ToolCallFinishedPayload{
-						CallID:  callID,
-						Status:  status,
-						Preview: preview,
-					},
-				})
-			},
+			OnConversationAppend: writer.append,
+			OnContentDelta:       writer.delta,
+			OnToolCallStarted:    writer.toolStarted,
+			OnToolCallFinished:   writer.toolFinished,
 			OnEnvironmentBooting: func(_ context.Context, environmentID, ticketID, message string) {
 				emit(StreamEvent{
-					Kind: EventEnvironmentBooting,
-					EnvironmentBooting: EnvironmentPayload{
-						EnvironmentID: environmentID,
-						TicketID:      ticketID,
-						Message:       message,
-					},
+					Kind:               EventEnvironmentBooting,
+					EnvironmentBooting: EnvironmentPayload{EnvironmentID: environmentID, TicketID: ticketID, Message: message},
 				})
 			},
 			OnEnvironmentReady: func(_ context.Context, environmentID string, endpoints []map[string]any) {
 				emit(StreamEvent{
-					Kind: EventEnvironmentReady,
-					EnvironmentReady: EnvironmentReadyPayload{
-						EnvironmentID: environmentID,
-						Endpoints:     endpoints,
-					},
+					Kind:             EventEnvironmentReady,
+					EnvironmentReady: EnvironmentReadyPayload{EnvironmentID: environmentID, Endpoints: endpoints},
 				})
 			},
 			OnEnvironmentFailed: func(_ context.Context, code, message string) {
 				emit(StreamEvent{
-					Kind: EventEnvironmentFailed,
-					EnvironmentFailed: EnvironmentFailedPayload{
-						Code:    code,
-						Message: message,
-					},
+					Kind:              EventEnvironmentFailed,
+					EnvironmentFailed: EnvironmentFailedPayload{Code: code, Message: message},
 				})
 			},
 			OnSessionSummaryUpdated: func(_ context.Context, name, description string) {
 				emit(StreamEvent{
-					Kind: EventSessionSummaryUpdated,
-					SessionSummaryUpdated: SessionSummaryPayload{
-						Name:        name,
-						Description: description,
-					},
+					Kind:                  EventSessionSummaryUpdated,
+					SessionSummaryUpdated: SessionSummaryPayload{Name: name, Description: description},
 				})
 			},
 			OnKeepalive: func(context.Context) {
@@ -808,15 +637,11 @@ func (r Runtime) runOneAgentTurn(
 	// the branch is.
 	head = threadturn.Head{SHA: result.HeadSHA, Branch: result.Branch}
 	if result.StopReason == "AWAITING_USER" {
-		if open := journal.TakeOpenAssistant(); len(open) > 0 {
-			if sealErr := flushJournal(open); sealErr != nil && err == nil {
-				err = sealErr
-			}
-		}
-	} else if sealed := journal.Seal(); len(sealed) > 0 {
-		if sealErr := flushJournal(sealed); sealErr != nil && err == nil {
+		if sealErr := writer.takeOpenAssistant(); sealErr != nil && err == nil {
 			err = sealErr
 		}
+	} else if sealErr := writer.seal(); sealErr != nil && err == nil {
+		err = sealErr
 	}
 	text := threadturn.FailureNotice(result.ProviderErr)
 	if errors.Is(result.ProviderErr, output.ErrLLMContextTooLong) {

@@ -8,6 +8,7 @@ import (
 	agentloophatsu "naokiagents/service/core/application/services/agentloop/engines/hatsu"
 	"naokiagents/service/core/application/services/environments/environmentimages"
 	environmentlifecycle "naokiagents/service/core/application/services/environments/environmentlifecycle"
+	"naokiagents/service/core/application/services/environments/execworkspace"
 	wsshellsteps "naokiagents/service/core/application/services/workspace/shellsteps"
 	bootenvironment "naokiagents/service/core/application/usecases/orchestrator/capabilities/environments/boot"
 	rebootenvironment "naokiagents/service/core/application/usecases/orchestrator/capabilities/environments/reboot"
@@ -61,18 +62,23 @@ func registerEnvironmentUseCases(app *App, deps RegisterDeps, org func(di.Resolv
 	AddScoped(app, func(r di.Resolver) (interfaces.EnvironmentImagesService, error) {
 		return environmentimages.NewService(deps.ImageBuilder, deps.Platform.RepoImageBuild, deps.Platform.JobQueue, deps.JobDispatch), nil
 	})
-	AddScoped(app, func(r di.Resolver) (*createenvironment.UseCase, error) {
-		useCase := createenvironment.NewUseCase(
-			environmentCfg,
-			di.MustGet[output.TicketRepository](r),
-			di.MustGet[output.TicketTrackerRepository](r),
-			di.MustGet[output.VCSRepositoryLinkRepository](r),
+	AddScoped(app, func(r di.Resolver) (interfaces.ExecWorkspaceResolver, error) {
+		return execworkspace.NewService(
 			deps.Platform.VCSInstallation,
 			deps.VCSRegistry,
 			deps.Platform.RepoImageBuild,
 			di.MustGet[interfaces.NaokifileResolver](r),
 			deps.Parser,
 			di.MustGet[interfaces.ProjectsService](r),
+		), nil
+	})
+	AddScoped(app, func(r di.Resolver) (*createenvironment.UseCase, error) {
+		useCase := createenvironment.NewUseCase(
+			environmentCfg,
+			di.MustGet[output.TicketRepository](r),
+			di.MustGet[output.TicketTrackerRepository](r),
+			di.MustGet[output.VCSRepositoryLinkRepository](r),
+			di.MustGet[interfaces.ExecWorkspaceResolver](r),
 			di.MustGet[interfaces.EnvironmentLifecycleService](r),
 			di.MustGet[interfaces.EnvironmentImagesService](r),
 		)
@@ -91,12 +97,7 @@ func registerEnvironmentUseCases(app *App, deps RegisterDeps, org func(di.Resolv
 			di.MustGet[output.TicketRepository](r),
 			di.MustGet[output.TicketTrackerRepository](r),
 			di.MustGet[output.VCSRepositoryLinkRepository](r),
-			deps.Platform.VCSInstallation,
-			deps.VCSRegistry,
-			deps.Platform.RepoImageBuild,
-			di.MustGet[interfaces.NaokifileResolver](r),
-			deps.Parser,
-			di.MustGet[interfaces.ProjectsService](r),
+			di.MustGet[interfaces.ExecWorkspaceResolver](r),
 			deps.Ecosystem,
 			di.MustGet[interfaces.WorkspaceShellStepsService](r),
 			deps.Broadcast,

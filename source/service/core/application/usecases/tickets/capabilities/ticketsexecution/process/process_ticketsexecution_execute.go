@@ -234,7 +234,7 @@ func formatExecSeal(
 	return strings.TrimRight(body, "\n") + "\n\n" + extra.String()
 }
 
-func (u *UseCase) preflight(ctx context.Context, jobID, ticketID string) (*proclib.Resolved, *preflightgate.Failure, error) {
+func (u *UseCase) preflight(ctx context.Context, jobID, ticketID string) (*proclib.Resolved, *interfaces.PreflightFailure, error) {
 	_ = u.broadcast.Publish(ctx, broadcastutil.TicketJobUpdate{
 		TicketIDs: []string{ticketID}, JobID: jobID, JobKind: string(job.KindExecution), Action: broadcastutil.ActionResolvingWorkspaces,
 	})
@@ -291,7 +291,7 @@ func (u *UseCase) preflight(ctx context.Context, jobID, ticketID string) (*procl
 	return r, nil, nil
 }
 
-func (u *UseCase) checkDependencyPreflight(ctx context.Context, jobID, ticketID string) *preflightgate.Failure {
+func (u *UseCase) checkDependencyPreflight(ctx context.Context, jobID, ticketID string) *interfaces.PreflightFailure {
 	if u.deps == nil {
 		return nil
 	}
@@ -305,7 +305,7 @@ func (u *UseCase) checkDependencyPreflight(ctx context.Context, jobID, ticketID 
 	return preflightgate.BlockedDependency(blocker.BlockerTicketID, blocker.Reason)
 }
 
-func (u *UseCase) resolveWorkspace(ctx context.Context, projectID string, link vcs.RepositoryLink, repo vcs.Repository, ticketID string, valueTarget variable.ValueTarget, envOverrides map[string]string) (interfaces.ExecWorkspace, *preflightgate.Failure, error) {
+func (u *UseCase) resolveWorkspace(ctx context.Context, projectID string, link vcs.RepositoryLink, repo vcs.Repository, ticketID string, valueTarget variable.ValueTarget, envOverrides map[string]string) (interfaces.ExecWorkspace, *interfaces.PreflightFailure, error) {
 	owner, name, err := execbranch.SplitFullName(repo.FullName)
 	if err != nil {
 		return interfaces.ExecWorkspace{}, nil, fmt.Errorf("link %s: %w", link.ID, err)
@@ -841,7 +841,7 @@ func (u *UseCase) captureOutcomes(ctx context.Context, jobID, ticketID string, p
 	return out
 }
 
-func (u *UseCase) gateResponse(cmd Command, resolved *proclib.Resolved, gate *preflightgate.Failure) Response {
+func (u *UseCase) gateResponse(cmd Command, resolved *proclib.Resolved, gate *interfaces.PreflightFailure) Response {
 	purpose := ticket.PurposeImplementation
 	if resolved != nil && resolved.Ticket != nil {
 		purpose = resolved.Ticket.Purpose

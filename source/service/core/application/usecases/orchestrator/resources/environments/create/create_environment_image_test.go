@@ -10,6 +10,7 @@ import (
 
 	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/application/services/environments/environmentimages"
+	"naokiagents/service/core/application/services/environments/execworkspace"
 	"naokiagents/service/core/application/services/jobdispatch"
 	"naokiagents/service/core/application/usecases/testutil"
 	"naokiagents/service/core/domain/environment"
@@ -29,7 +30,7 @@ func TestCreate_RefreshesStoredDigestFromFingerprintTag(t *testing.T) {
 		lookedUp = fp
 		return "registry.example/environments@" + fresh, true, nil
 	}}
-	uc, stored, lifecycle := imageCreateFixture(builder, &testutil.MockJobQueue{})
+	uc, stored, lifecycle, _ := imageCreateFixture(builder, &testutil.MockJobQueue{})
 	resp, err := uc.Execute(context.Background(), Command{TicketID: "ticket-1"})
 	if err != nil || resp.Status != string(environment.StatusBooting) {
 		t.Fatalf("response=%+v error=%v", resp, err)
@@ -68,7 +69,7 @@ func TestCreate_MissingImageConcurrentRequestsEnqueueOneEvaluation(t *testing.T)
 		},
 	}
 	builder := &testutil.MockImageBuilder{ResolveFn: func(context.Context, string) (string, bool, error) { return "", false, nil }}
-	uc, _, lifecycle := imageCreateFixture(builder, queue)
+	uc, _, lifecycle, _ := imageCreateFixture(builder, queue)
 	var wg sync.WaitGroup
 	for range 2 {
 		wg.Add(1)
@@ -104,7 +105,7 @@ func TestCreate_MissingImageReusesActiveManualEvaluation(t *testing.T) {
 				},
 			}
 			builder := &testutil.MockImageBuilder{ResolveFn: func(context.Context, string) (string, bool, error) { return "", false, nil }}
-			uc, _, lifecycle := imageCreateFixture(builder, queue)
+			uc, _, lifecycle, _ := imageCreateFixture(builder, queue)
 			resp, err := uc.Execute(context.Background(), Command{TicketID: "ticket-1"})
 			if err != nil || resp.Status != "PREPARING" || lifecycle.calls.Load() != 0 {
 				t.Fatalf("response=%+v err=%v", resp, err)
@@ -120,7 +121,7 @@ func TestCreate_ResolveFailureDoesNotEnqueueOrProvision(t *testing.T) {
 		return job.Job{}, nil
 	}}
 	builder := &testutil.MockImageBuilder{ResolveFn: func(context.Context, string) (string, bool, error) { return "", false, failure }}
-	uc, _, lifecycle := imageCreateFixture(builder, queue)
+	uc, _, lifecycle, _ := imageCreateFixture(builder, queue)
 	_, err := uc.Execute(context.Background(), Command{TicketID: "ticket-1"})
 	if !errors.Is(err, failure) || lifecycle.calls.Load() != 0 {
 		t.Fatalf("err=%v provisions=%d", err, lifecycle.calls.Load())
@@ -135,8 +136,8 @@ func TestCreate_PersistenceAndEnqueueFailuresDoNotProvision(t *testing.T) {
 			builder := &testutil.MockImageBuilder{ResolveFn: func(context.Context, string) (string, bool, error) {
 				return "registry.example/environments@sha256:" + strings.Repeat("c", 64), operation == "persist", nil
 			}}
-			uc, _, lifecycle := imageCreateFixture(builder, queue)
-			uc.imageBuilds.(*testutil.MockRepoImageBuildRepository).MarkSucceededFn = func(context.Context, string, string) error { return failure }
+			uc, _, lifecycle, builds := imageCreateFixture(builder, queue)
+			builds.MarkSucceededFn = func(context.Context, string, string) error { return failure }
 			_, err := uc.Execute(context.Background(), Command{TicketID: "ticket-1"})
 			if !errors.Is(err, failure) || lifecycle.calls.Load() != 0 {
 				t.Fatalf("err=%v provisions=%d", err, lifecycle.calls.Load())
@@ -145,7 +146,7 @@ func TestCreate_PersistenceAndEnqueueFailuresDoNotProvision(t *testing.T) {
 	}
 }
 
-func imageCreateFixture(builder output.ImageBuilder, queue output.JobQueue) (*UseCase, *repoimagebuild.Build, *imageLifecycle) {
+func imageCreateFixture(builder output.ImageBuilder, queue output.JobQueue) (*UseCase, *repoimagebuild.Build, *imageLifecycle, *testutil.MockRepoImageBuildRepository) {
 	stored := &repoimagebuild.Build{ID: "build-1", RepositoryID: "repo-1", Fingerprint: "sha256:" + strings.Repeat("b", 64), Digest: "sha256:" + strings.Repeat("a", 64), Status: repoimagebuild.StatusSucceeded}
 	lifecycle := &imageLifecycle{}
 	builds := &testutil.MockRepoImageBuildRepository{
@@ -162,15 +163,16 @@ func imageCreateFixture(builder output.ImageBuilder, queue output.JobQueue) (*Us
 		&testutil.MockVCSRepositoryLinkRepository{ListByProjectWithRepoFn: func(context.Context, string) ([]vcs.RepositoryLinkWithRepo, error) {
 			return []vcs.RepositoryLinkWithRepo{{Link: vcs.RepositoryLink{DefaultBranch: "main"}, Repository: vcs.Repository{ID: "repo-1", FullName: "acme/repo", InstallationID: "inst-1"}}}, nil
 		}},
-		&testutil.MockVCSInstallationRepository{GetByIDFn: func(context.Context, string) (*vcs.Installation, error) {
-			return &vcs.Installation{InstallationRID: "rid-1"}, nil
-		}},
-		&testutil.MockVCSProviderRegistry{ForInstallationFn: func(context.Context, string) (output.VCSProvider, error) { return &testutil.MockVCSProvider{}, nil }},
-		builds,
-		imageWorkspace{}, &testutil.MockNaokifileParser{ParseFn: func(context.Context, []byte) (naokifile.ParseResult, error) { return naokifile.ParseResult{}, nil }},
-		imageProjects{}, lifecycle, environmentimages.NewService(builder, builds, queue, jobdispatch.New(queue, nil)),
+		execworkspace.NewService(
+			&testutil.MockVCSInstallationRepository{GetByIDFn: func(context.Context, string) (*vcs.Installation, error) {
+				return &vcs.Installation{InstallationRID: "rid-1"}, nil
+			}},
+			&testutil.MockVCSProviderRegistry{ForInstallationFn: func(context.Context, string) (output.VCSProvider, error) { return &testutil.MockVCSProvider{}, nil }},
+			builds,
+			imageWorkspace{}, &testutil.MockNaokifileParser{ParseFn: func(context.Context, []byte) (naokifile.ParseResult, error) { return naokifile.ParseResult{}, nil }},
+			imageProjects{}), lifecycle, environmentimages.NewService(builder, builds, queue, jobdispatch.New(queue, nil)),
 	)
-	return uc, stored, lifecycle
+	return uc, stored, lifecycle, builds
 }
 
 type imageLifecycle struct {
@@ -214,7 +216,7 @@ func TestCreate_ResolvesEveryWorkspaceBeforeRequestingRebuilds(t *testing.T) {
 				}
 				return "", false, nil
 			}}
-			uc, _, lifecycle := imageCreateFixture(builder, queue)
+			uc, _, lifecycle, _ := imageCreateFixture(builder, queue)
 			uc.links = &testutil.MockVCSRepositoryLinkRepository{ListByProjectWithRepoFn: func(context.Context, string) ([]vcs.RepositoryLinkWithRepo, error) {
 				return []vcs.RepositoryLinkWithRepo{
 					{Repository: vcs.Repository{ID: "primary", FullName: "acme/primary", InstallationID: "inst-1"}},
@@ -224,7 +226,15 @@ func TestCreate_ResolvesEveryWorkspaceBeforeRequestingRebuilds(t *testing.T) {
 			builds := &testutil.MockRepoImageBuildRepository{GetLatestFn: func(_ context.Context, repo string) (*repoimagebuild.Build, error) {
 				return &repoimagebuild.Build{ID: "build-" + repo, RepositoryID: repo, Fingerprint: "fp-" + repo, Digest: "sha256:" + strings.Repeat("a", 64), Status: repoimagebuild.StatusSucceeded}, nil
 			}}
-			uc.imageBuilds = builds
+			uc.workspaces = execworkspace.NewService(
+				&testutil.MockVCSInstallationRepository{GetByIDFn: func(context.Context, string) (*vcs.Installation, error) {
+					return &vcs.Installation{InstallationRID: "rid-1"}, nil
+				}},
+				&testutil.MockVCSProviderRegistry{ForInstallationFn: func(context.Context, string) (output.VCSProvider, error) { return &testutil.MockVCSProvider{}, nil }},
+				builds,
+				imageWorkspace{}, &testutil.MockNaokifileParser{ParseFn: func(context.Context, []byte) (naokifile.ParseResult, error) { return naokifile.ParseResult{}, nil }},
+				imageProjects{},
+			)
 			uc.images = environmentimages.NewService(builder, builds, queue, jobdispatch.New(queue, nil))
 			resp, err := uc.Execute(context.Background(), Command{TicketID: "ticket-1"})
 			if len(lookedUp) != 2 || lifecycle.calls.Load() != 0 {

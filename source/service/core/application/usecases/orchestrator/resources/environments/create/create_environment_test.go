@@ -6,6 +6,7 @@ import (
 
 	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/application/services/environments/environmentimages"
+	"naokiagents/service/core/application/services/environments/execworkspace"
 	"naokiagents/service/core/application/services/jobdispatch"
 	createenvironment "naokiagents/service/core/application/usecases/orchestrator/resources/environments/create"
 	"naokiagents/service/core/application/usecases/testutil"
@@ -18,11 +19,12 @@ func TestExecute_RequiresTicketID(t *testing.T) {
 		&testutil.MockTicketRepository{},
 		&testutil.MockTicketTrackerRepository{},
 		&testutil.MockVCSRepositoryLinkRepository{},
-		&testutil.MockVCSInstallationRepository{},
-		&testutil.MockVCSProviderRegistry{},
-		&testutil.MockRepoImageBuildRepository{},
-		stubWorkspace{}, &testutil.MockNaokifileParser{},
-		stubProjects{}, stubLifecycle{},
+		execworkspace.NewService(
+			&testutil.MockVCSInstallationRepository{},
+			&testutil.MockVCSProviderRegistry{},
+			&testutil.MockRepoImageBuildRepository{},
+			stubWorkspace{}, &testutil.MockNaokifileParser{},
+			stubProjects{}), stubLifecycle{},
 		environmentimages.NewService(&testutil.MockImageBuilder{}, &testutil.MockRepoImageBuildRepository{}, &testutil.MockJobQueue{}, jobdispatch.New(&testutil.MockJobQueue{}, nil)),
 	)
 	_, err := uc.Execute(context.Background(), createenvironment.Command{})
@@ -42,11 +44,12 @@ func TestNewUseCase_PanicsWithoutLifecycle(t *testing.T) {
 		&testutil.MockTicketRepository{},
 		&testutil.MockTicketTrackerRepository{},
 		&testutil.MockVCSRepositoryLinkRepository{},
-		&testutil.MockVCSInstallationRepository{},
-		&testutil.MockVCSProviderRegistry{},
-		&testutil.MockRepoImageBuildRepository{},
-		stubWorkspace{}, &testutil.MockNaokifileParser{},
-		stubProjects{}, nil,
+		execworkspace.NewService(
+			&testutil.MockVCSInstallationRepository{},
+			&testutil.MockVCSProviderRegistry{},
+			&testutil.MockRepoImageBuildRepository{},
+			stubWorkspace{}, &testutil.MockNaokifileParser{},
+			stubProjects{}), nil,
 		environmentimages.NewService(&testutil.MockImageBuilder{}, &testutil.MockRepoImageBuildRepository{}, &testutil.MockJobQueue{}, jobdispatch.New(&testutil.MockJobQueue{}, nil)),
 	)
 }

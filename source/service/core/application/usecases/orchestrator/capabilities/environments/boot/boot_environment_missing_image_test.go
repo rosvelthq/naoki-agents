@@ -31,6 +31,16 @@ func TestExecute_MissingStoredImageDoesNotSurfaceManifestUnknown(t *testing.T) {
 	// Model the registry's pull response for a manifest deleted after evaluation.
 	registryManifests := map[string]bool{}
 	provisions := 0
+	builds := &testutil.MockRepoImageBuildRepository{
+		GetLatestFn: func(context.Context, string) (*repoimagebuild.Build, error) {
+			return &repoimagebuild.Build{
+				ID: "build-1", RepositoryID: "repo-1",
+				Fingerprint: "sha256:" + strings.Repeat("b", 64),
+				Status:      repoimagebuild.StatusSucceeded,
+				Digest:      staleDigest,
+			}, nil
+		},
+	}
 	uc := newPhaseBootUseCase(envRepo, &testutil.MockEcosystem{
 		ProvisionFunc: func(_ context.Context, spec ecosystem.Spec) (ecosystem.Provisioned, error) {
 			provisions++
@@ -44,17 +54,7 @@ func TestExecute_MissingStoredImageDoesNotSurfaceManifestUnknown(t *testing.T) {
 			}
 			return ecosystem.Provisioned{}, nil
 		},
-	})
-	uc.imageBuilds = &testutil.MockRepoImageBuildRepository{
-		GetLatestFn: func(context.Context, string) (*repoimagebuild.Build, error) {
-			return &repoimagebuild.Build{
-				ID: "build-1", RepositoryID: "repo-1",
-				Fingerprint: "sha256:" + strings.Repeat("b", 64),
-				Status:      repoimagebuild.StatusSucceeded,
-				Digest:      staleDigest,
-			}, nil
-		},
-	}
+	}, builds)
 
 	builder := &testutil.MockImageBuilder{ResolveFn: func(context.Context, string) (string, bool, error) {
 		return "", false, nil
@@ -64,7 +64,7 @@ func TestExecute_MissingStoredImageDoesNotSurfaceManifestUnknown(t *testing.T) {
 		ListByKeysFn: func(context.Context, []string, bool) ([]job.Job, error) { return queued, nil },
 		EnqueueFn:    func(_ context.Context, j job.Job) (job.Job, error) { queued = append(queued, j); return j, nil },
 	}
-	uc.images = environmentimages.NewService(builder, uc.imageBuilds, queue, jobdispatch.New(queue, nil))
+	uc.images = environmentimages.NewService(builder, builds, queue, jobdispatch.New(queue, nil))
 	want := "The image for repo expired and is being rebuilt; start the preview again in a minute."
 	for range 2 {
 		_, err := uc.Execute(context.Background(), Command{EnvironmentID: "env-1"})
@@ -84,6 +84,7 @@ func TestExecute_UsesResolvedTagDigestBeforeProvisioning(t *testing.T) {
 	fresh := "sha256:" + strings.Repeat("c", 64)
 	ref := "registry.example/environments@" + fresh
 	var stored string
+	builds := phaseImageBuilds()
 	uc := newPhaseBootUseCase(&testutil.MockEnvironmentRepository{
 		GetByIDFn: func(context.Context, string) (*domainenvironment.Environment, error) {
 			return &domainenvironment.Environment{ID: "env-1", TicketID: "tkt-1", Status: domainenvironment.StatusBooting}, nil
@@ -100,16 +101,16 @@ func TestExecute_UsesResolvedTagDigestBeforeProvisioning(t *testing.T) {
 				Address: ecosystem.Address{Ports: []ecosystem.PortBinding{{UnitPort: 8080, PublishedPort: 18080}}},
 			}}}, nil
 		},
-	})
+	}, builds)
 	builder := &testutil.MockImageBuilder{ResolveFn: func(context.Context, string) (string, bool, error) {
 		return ref, true, nil
 	}}
-	uc.imageBuilds.(*testutil.MockRepoImageBuildRepository).MarkSucceededFn = func(_ context.Context, _, digest string) error {
+	builds.MarkSucceededFn = func(_ context.Context, _, digest string) error {
 		stored = digest
 		return nil
 	}
 	queue := &testutil.MockJobQueue{}
-	uc.images = environmentimages.NewService(builder, uc.imageBuilds, queue, jobdispatch.New(queue, nil))
+	uc.images = environmentimages.NewService(builder, builds, queue, jobdispatch.New(queue, nil))
 	resp, err := uc.Execute(context.Background(), Command{EnvironmentID: "env-1"})
 	if err != nil || resp.Status != string(domainenvironment.StatusRunning) {
 		t.Fatalf("response=%+v error=%v", resp, err)
@@ -118,6 +119,7 @@ func TestExecute_UsesResolvedTagDigestBeforeProvisioning(t *testing.T) {
 
 func TestExecute_RegistryFailureDoesNotEnqueueOrProvision(t *testing.T) {
 	failure := errors.New("registry unauthorized")
+	builds := phaseImageBuilds()
 	uc := newPhaseBootUseCase(&testutil.MockEnvironmentRepository{
 		GetByIDFn: func(context.Context, string) (*domainenvironment.Environment, error) {
 			return &domainenvironment.Environment{ID: "env-1", TicketID: "tkt-1", OrganizationID: "org-1", Status: domainenvironment.StatusBooting}, nil
@@ -127,13 +129,13 @@ func TestExecute_RegistryFailureDoesNotEnqueueOrProvision(t *testing.T) {
 			t.Fatal("provisioned after resolve failed")
 			return ecosystem.Provisioned{}, nil
 		},
-	})
+	}, builds)
 	builder := &testutil.MockImageBuilder{ResolveFn: func(context.Context, string) (string, bool, error) { return "", false, failure }}
 	queue := &testutil.MockJobQueue{EnqueueFn: func(context.Context, job.Job) (job.Job, error) {
 		t.Fatal("enqueued on registry error")
 		return job.Job{}, nil
 	}}
-	uc.images = environmentimages.NewService(builder, uc.imageBuilds, queue, jobdispatch.New(queue, nil))
+	uc.images = environmentimages.NewService(builder, builds, queue, jobdispatch.New(queue, nil))
 	_, err := uc.Execute(context.Background(), Command{EnvironmentID: "env-1"})
 	if !errors.Is(err, failure) {
 		t.Fatalf("Execute = %v, want registry error", err)

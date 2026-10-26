@@ -9,6 +9,7 @@ import (
 
 	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/application/services/environments/environmentimages"
+	"naokiagents/service/core/application/services/environments/execworkspace"
 	"naokiagents/service/core/application/services/jobdispatch"
 	"naokiagents/service/core/application/usecases/testutil"
 	domainenvironment "naokiagents/service/core/domain/environment"
@@ -128,7 +129,7 @@ func TestRemainingEnvironmentTTLClampsAndCeils(t *testing.T) {
 
 func timePtr(value time.Time) *time.Time { return &value }
 
-func newPhaseBootUseCase(envRepo *testutil.MockEnvironmentRepository, eco *testutil.MockEcosystem) *UseCase {
+func newPhaseBootUseCase(envRepo *testutil.MockEnvironmentRepository, eco *testutil.MockEcosystem, buildRepositories ...*testutil.MockRepoImageBuildRepository) *UseCase {
 	nf := naokifile.Naokifile{
 		Image: naokifile.Image{Ports: []string{"8080:8080"}},
 		Workflows: naokifile.Workflows{
@@ -146,13 +147,9 @@ func newPhaseBootUseCase(envRepo *testutil.MockEnvironmentRepository, eco *testu
 			return &vcs.PullRequest{}, nil
 		},
 	}
-	builds := &testutil.MockRepoImageBuildRepository{
-		GetLatestFn: func(context.Context, string) (*repoimagebuild.Build, error) {
-			return &repoimagebuild.Build{
-				Status: repoimagebuild.StatusSucceeded,
-				Digest: "sha256:deadbeef",
-			}, nil
-		},
+	builds := phaseImageBuilds()
+	if len(buildRepositories) > 0 {
+		builds = buildRepositories[0]
 	}
 	return NewUseCase(
 		Config{EnvironmentDomain: "localhost", PublicBaseURL: "http://localhost", ReadinessTimeout: time.Second},
@@ -177,24 +174,25 @@ func newPhaseBootUseCase(envRepo *testutil.MockEnvironmentRepository, eco *testu
 				}}, nil
 			},
 		},
-		&testutil.MockVCSInstallationRepository{
-			GetByIDFn: func(context.Context, string) (*vcs.Installation, error) {
-				return &vcs.Installation{ID: "inst-1", InstallationRID: "rid-1"}, nil
+		execworkspace.NewService(
+			&testutil.MockVCSInstallationRepository{
+				GetByIDFn: func(context.Context, string) (*vcs.Installation, error) {
+					return &vcs.Installation{ID: "inst-1", InstallationRID: "rid-1"}, nil
+				},
 			},
-		},
-		&testutil.MockVCSProviderRegistry{
-			ForInstallationFn: func(context.Context, string) (output.VCSProvider, error) {
-				return provider, nil
+			&testutil.MockVCSProviderRegistry{
+				ForInstallationFn: func(context.Context, string) (output.VCSProvider, error) {
+					return provider, nil
+				},
 			},
-		},
-		builds,
-		phaseStubWorkspace{},
-		&testutil.MockNaokifileParser{
-			ParseFn: func(context.Context, []byte) (naokifile.ParseResult, error) {
-				return naokifile.ParseResult{Naokifile: nf}, nil
+			builds,
+			phaseStubWorkspace{},
+			&testutil.MockNaokifileParser{
+				ParseFn: func(context.Context, []byte) (naokifile.ParseResult, error) {
+					return naokifile.ParseResult{Naokifile: nf}, nil
+				},
 			},
-		},
-		phaseStubProjects{},
+			phaseStubProjects{}),
 		eco,
 		phaseStubShellSteps{},
 		nil,
@@ -237,4 +235,15 @@ type phaseStubShellSteps struct{}
 
 func (phaseStubShellSteps) Execute(context.Context, interfaces.WorkspaceShellStepsRequest) (interfaces.WorkspaceShellStepsResult, error) {
 	return interfaces.WorkspaceShellStepsResult{ExitCode: 0}, nil
+}
+
+func phaseImageBuilds() *testutil.MockRepoImageBuildRepository {
+	return &testutil.MockRepoImageBuildRepository{
+		GetLatestFn: func(context.Context, string) (*repoimagebuild.Build, error) {
+			return &repoimagebuild.Build{
+				Status: repoimagebuild.StatusSucceeded,
+				Digest: "sha256:deadbeef",
+			}, nil
+		},
+	}
 }

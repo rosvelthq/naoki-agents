@@ -23,12 +23,7 @@ type UseCase struct {
 	tickets         output.TicketRepository
 	trackers        output.TicketTrackerRepository
 	links           output.VCSRepositoryLinkRepository
-	installations   output.VCSInstallationRepository
-	vcs             output.VCSProviderRegistry
-	imageBuilds     output.RepoImageBuildRepository
-	naokifileRes    interfaces.NaokifileResolver
-	naokifilePars   output.NaokifileParser
-	envResolver     interfaces.ProjectsService
+	workspaces      interfaces.ExecWorkspaceResolver
 	lifecycle       interfaces.EnvironmentLifecycleService
 	runtimeSettings output.OrgRuntimeSettingsRepository
 	supabase        interfaces.SupabaseIntegrationService
@@ -78,12 +73,7 @@ func NewUseCase(
 	tickets output.TicketRepository,
 	trackers output.TicketTrackerRepository,
 	links output.VCSRepositoryLinkRepository,
-	installations output.VCSInstallationRepository,
-	vcs output.VCSProviderRegistry,
-	imageBuilds output.RepoImageBuildRepository,
-	naokifileRes interfaces.NaokifileResolver,
-	naokifilePars output.NaokifileParser,
-	envResolver interfaces.ProjectsService,
+	workspaces interfaces.ExecWorkspaceResolver,
 	lifecycle interfaces.EnvironmentLifecycleService,
 	images interfaces.EnvironmentImagesService,
 ) *UseCase {
@@ -99,23 +89,8 @@ func NewUseCase(
 	if links == nil {
 		panic("create_environment: vcs repository link repository is required")
 	}
-	if installations == nil {
-		panic("create_environment: vcs installation repository is required")
-	}
-	if vcs == nil {
-		panic("create_environment: vcs provider registry is required")
-	}
-	if imageBuilds == nil {
-		panic("create_environment: repo image build repository is required")
-	}
-	if naokifileRes == nil {
-		panic("create_environment: naokifile resolver is required")
-	}
-	if naokifilePars == nil {
-		panic("create_environment: naokifile parser is required")
-	}
-	if envResolver == nil {
-		panic("create_environment: runtime env resolver is required")
+	if workspaces == nil {
+		panic("create_environment: exec workspace resolver is required")
 	}
 	if lifecycle == nil {
 		panic("create_environment: environment lifecycle service is required")
@@ -126,9 +101,7 @@ func NewUseCase(
 	return &UseCase{
 		images: images,
 		cfg:    cfg, tickets: tickets,
-		trackers: trackers, links: links, installations: installations, vcs: vcs,
-		imageBuilds: imageBuilds, naokifileRes: naokifileRes, naokifilePars: naokifilePars,
-		envResolver: envResolver, lifecycle: lifecycle,
+		trackers: trackers, links: links, workspaces: workspaces, lifecycle: lifecycle,
 	}
 }
 

@@ -37,12 +37,7 @@ type UseCase struct {
 	tickets       output.TicketRepository
 	trackers      output.TicketTrackerRepository
 	links         output.VCSRepositoryLinkRepository
-	installations output.VCSInstallationRepository
-	vcs           output.VCSProviderRegistry
-	imageBuilds   output.RepoImageBuildRepository
-	naokifileRes  interfaces.NaokifileResolver
-	naokifilePars output.NaokifileParser
-	envResolver   interfaces.ProjectsService
+	workspaces    interfaces.ExecWorkspaceResolver
 	ecosystems    Provisioner
 	shellSteps    interfaces.WorkspaceShellStepsService
 	broadcast     interfaces.BroadcastService
@@ -61,12 +56,7 @@ func NewUseCase(
 	tickets output.TicketRepository,
 	trackers output.TicketTrackerRepository,
 	links output.VCSRepositoryLinkRepository,
-	installations output.VCSInstallationRepository,
-	vcs output.VCSProviderRegistry,
-	imageBuilds output.RepoImageBuildRepository,
-	naokifileRes interfaces.NaokifileResolver,
-	naokifilePars output.NaokifileParser,
-	envResolver interfaces.ProjectsService,
+	workspaces interfaces.ExecWorkspaceResolver,
 	ecosystems Provisioner,
 	shellSteps interfaces.WorkspaceShellStepsService,
 	broadcast interfaces.BroadcastService,
@@ -87,23 +77,8 @@ func NewUseCase(
 	if links == nil {
 		panic("boot_environment: vcs repository link repository is required")
 	}
-	if installations == nil {
-		panic("boot_environment: vcs installation repository is required")
-	}
-	if vcs == nil {
-		panic("boot_environment: vcs provider registry is required")
-	}
-	if imageBuilds == nil {
-		panic("boot_environment: repo image build repository is required")
-	}
-	if naokifileRes == nil {
-		panic("boot_environment: naokifile resolver is required")
-	}
-	if naokifilePars == nil {
-		panic("boot_environment: naokifile parser is required")
-	}
-	if envResolver == nil {
-		panic("boot_environment: runtime env resolver is required")
+	if workspaces == nil {
+		panic("boot_environment: exec workspace resolver is required")
 	}
 	if ecosystems == nil {
 		panic("boot_environment: ecosystems service is required")
@@ -117,9 +92,7 @@ func NewUseCase(
 	return &UseCase{
 		images: images,
 		cfg:    cfg, environments: environments, tickets: tickets,
-		trackers: trackers, links: links, installations: installations, vcs: vcs,
-		imageBuilds: imageBuilds, naokifileRes: naokifileRes, naokifilePars: naokifilePars,
-		envResolver: envResolver, ecosystems: ecosystems,
+		trackers: trackers, links: links, workspaces: workspaces, ecosystems: ecosystems,
 		shellSteps: shellSteps, broadcast: broadcast,
 	}
 }

@@ -7,13 +7,13 @@ import (
 	"strings"
 	"time"
 
-	"naokiagents/service/core/application/library/preflightgate"
+	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/domain/naokifile"
 	"naokiagents/service/core/domain/ticketexecution"
 )
 
 // GateFailedAttempt builds a terminal Failed attempt for a preflight gate.
-func GateFailedAttempt(jobID, ticketID string, gate *preflightgate.Failure) ticketexecution.Attempt {
+func GateFailedAttempt(jobID, ticketID string, gate *interfaces.PreflightFailure) ticketexecution.Attempt {
 	startedAt := time.Now()
 	completedAt := startedAt
 	return ticketexecution.Attempt{

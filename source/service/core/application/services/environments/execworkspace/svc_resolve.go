@@ -22,7 +22,7 @@ func (s *service) Resolve(ctx context.Context, in interfaces.ResolveExecWorkspac
 	}
 	inst, err := s.installations.GetByID(ctx, repo.InstallationID)
 	if err != nil {
-		return ws, nil, fmt.Errorf("get installation: %w", err)
+		return ws, nil, fmt.Errorf("get installation %s: %w", repo.InstallationID, err)
 	}
 	if inst == nil {
 		return ws, nil, fmt.Errorf("installation %s not found", repo.InstallationID)
@@ -36,7 +36,7 @@ func (s *service) Resolve(ctx context.Context, in interfaces.ResolveExecWorkspac
 
 	build, err := s.imageBuilds.GetLatest(ctx, repo.ID)
 	if err != nil {
-		return ws, nil, fmt.Errorf("repo image lookup: %w", err)
+		return ws, nil, fmt.Errorf("repo image lookup %s: %w", repo.FullName, err)
 	}
 	if gate := preflightgate.MissingRepoImage(build, repo.FullName); gate != nil {
 		return ws, gate, nil
@@ -57,10 +57,11 @@ func (s *service) Resolve(ctx context.Context, in interfaces.ResolveExecWorkspac
 		ProjectID: projectID, RepositoryID: repo.ID, ValueTarget: valueTarget, TicketID: ticketID,
 		ImageEnv:             ws.Naoki.MergedImageEnvironment(),
 		WorkflowsEnv:         ws.Naoki.MergedWorkflowsEnvironment(),
+		PerJobOverrides:      in.PerJobOverrides,
 		IntegrationTemplates: integrationrefs.RuntimeTemplates(ws.Naoki),
 	})
 	if err != nil {
-		return ws, nil, fmt.Errorf("resolve runtime env: %w", err)
+		return ws, nil, fmt.Errorf("resolve runtime env for %s: %w", repo.FullName, err)
 	}
 	if gate := preflightgate.AwaitingConfiguration(envRes, repo.FullName); gate != nil {
 		return ws, gate, nil

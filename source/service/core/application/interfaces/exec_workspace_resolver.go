@@ -8,11 +8,12 @@ import (
 )
 
 type ResolveExecWorkspaceInput struct {
-	ProjectID   string
-	Link        vcs.RepositoryLink
-	Repo        vcs.Repository
-	TicketID    string
-	ValueTarget variable.ValueTarget
+	ProjectID       string
+	Link            vcs.RepositoryLink
+	Repo            vcs.Repository
+	TicketID        string
+	ValueTarget     variable.ValueTarget
+	PerJobOverrides map[string]string
 }
 
 type ExecWorkspaceResolver interface {

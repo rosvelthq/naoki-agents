@@ -40,17 +40,13 @@ type UseCase struct {
 	runtimeSettings output.OrgRuntimeSettingsRepository
 	lifecycle       interfaces.EnvironmentLifecycleService
 	envBoot         environmentBootUC
-	vcs             output.VCSProviderRegistry
 	tickets         output.TicketRepository
 	trackers        output.TicketTrackerRepository
 	links           output.VCSRepositoryLinkRepository
-	installations   output.VCSInstallationRepository
-	imageBuilds     output.RepoImageBuildRepository
+	workspaces      interfaces.ExecWorkspaceResolver
 	events          output.TicketEventRepository
 	projects        output.ProjectRepository
-	naokifileRes    interfaces.NaokifileResolver
 	naokifilePars   output.NaokifileParser
-	envResolver     interfaces.ProjectsService
 	loop            agentloopsvc.AgentLoop
 	broadcast       interfaces.BroadcastService
 	workerActivity  interfaces.WorkerActivityService
@@ -84,17 +80,13 @@ func NewUseCase(
 	environments output.EnvironmentRepository,
 	lifecycle interfaces.EnvironmentLifecycleService,
 	envBoot environmentBootUC,
-	vcs output.VCSProviderRegistry,
 	tickets output.TicketRepository,
 	trackers output.TicketTrackerRepository,
 	links output.VCSRepositoryLinkRepository,
-	installations output.VCSInstallationRepository,
-	imageBuilds output.RepoImageBuildRepository,
+	workspaces interfaces.ExecWorkspaceResolver,
 	events output.TicketEventRepository,
 	projects output.ProjectRepository,
-	naokifileRes interfaces.NaokifileResolver,
 	naokifilePars output.NaokifileParser,
-	envResolver interfaces.ProjectsService,
 	loop agentloopsvc.AgentLoop,
 	broadcast interfaces.BroadcastService,
 	workerActivity interfaces.WorkerActivityService,
@@ -114,17 +106,13 @@ func NewUseCase(
 		environments:   environments,
 		lifecycle:      lifecycle,
 		envBoot:        envBoot,
-		vcs:            vcs,
 		tickets:        tickets,
 		trackers:       trackers,
 		links:          links,
-		installations:  installations,
-		imageBuilds:    imageBuilds,
+		workspaces:     workspaces,
 		events:         events,
 		projects:       projects,
-		naokifileRes:   naokifileRes,
 		naokifilePars:  naokifilePars,
-		envResolver:    envResolver,
 		loop:           loop,
 		broadcast:      broadcast,
 		workerActivity: workerActivity,

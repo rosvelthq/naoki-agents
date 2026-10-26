@@ -37,13 +37,13 @@ func chainCalls(repo string, count int) []string {
 func chainError(stage, repo string) string {
 	switch stage {
 	case "installation":
-		return "get installation: installation failed"
+		return "get installation " + repo + ": installation failed"
 	case "nil installation":
 		return "installation " + repo + " not found"
 	case "provider":
 		return "vcs provider: provider failed"
 	case "image":
-		return "repo image lookup: image failed"
+		return "repo image lookup acme/" + repo + ": image failed"
 	case "missing image", "failed image", "empty digest":
 		return "no succeeded repo image build for acme/" + repo
 	case "resolve":
@@ -51,7 +51,7 @@ func chainError(stage, repo string) string {
 	case "parse":
 		return "parse naokifile for acme/" + repo + ": parse failed"
 	case "runtime":
-		return "resolve runtime env: runtime failed"
+		return "resolve runtime env for acme/" + repo + ": runtime failed"
 	case "awaiting configuration":
 		return "awaiting_configuration for acme/" + repo + ": missing_secrets=[secret] unbound_envs=[ENV]"
 	}

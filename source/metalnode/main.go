@@ -886,8 +886,18 @@ func (s *server) bootEnvWithOverlay(ctx context.Context, p *project, env ecosyst
 		return ecosystem.WireUnit{}, err
 	}
 	booted := false
+	owner := provisionalVM{}
 	var retainedTemplate string
+	var importing *guestImportSession
+	cancelBoot := func() {}
 	defer func() {
+		if !booted {
+			owner.abort(p.jobID, name)
+		}
+		cancelBoot()
+		if importing != nil {
+			importing.close()
+		}
 		if !booted {
 			releaseTemplate(retainedTemplate)
 			cleanupJail(jail)
@@ -897,6 +907,7 @@ func (s *server) bootEnvWithOverlay(ctx context.Context, p *project, env ecosyst
 	if err := os.MkdirAll(vmDir, 0o755); err != nil {
 		return ecosystem.WireUnit{}, err
 	}
+	owner.vmDir = vmDir
 	var ociSpec ecosystem.OCIStartSpec
 	cloneTemplate := func(template string) error {
 		retainTemplate(template)
@@ -924,12 +935,6 @@ func (s *server) bootEnvWithOverlay(ctx context.Context, p *project, env ecosyst
 		return nil
 	}
 	var rootfsErr error
-	var importing *guestImportSession
-	defer func() {
-		if importing != nil {
-			importing.close()
-		}
-	}()
 	if rootfsTemplate != "" {
 		lock := templateLock(rootfsTemplate)
 		lock.RLock()
@@ -958,7 +963,6 @@ func (s *server) bootEnvWithOverlay(ctx context.Context, p *project, env ecosyst
 		rootfsErr = withTemplateRootfs(ctx, s.scripts, image, nkpodBin, cloneTemplate)
 	}
 	if rootfsErr != nil {
-		_ = os.RemoveAll(vmDir)
 		return ecosystem.WireUnit{}, rootfsErr
 	}
 
@@ -977,18 +981,13 @@ func (s *server) bootEnvWithOverlay(ctx context.Context, p *project, env ecosyst
 	}
 	tapDone()
 	if err := netErr; err != nil {
-		_ = os.RemoveAll(vmDir)
 		return ecosystem.WireUnit{}, fmt.Errorf("network: %w", err)
 	}
-	abortNet := func() {
-		_ = teardownTap(tap)
-		_ = os.RemoveAll(vmDir)
-	}
+	owner.tap = tap
 	// Restored pre-H2 pending builds have no transport metadata. Upgrade only
 	// their verification clone; H3 does the same inside its helper when enabled.
 	if backend != guestDisksBackend && upgradeControl && !diskHelperEnabled() {
 		if err := upgradeLegacyBuildAgent(rootfs, nkpodBin); err != nil {
-			abortNet()
 			return ecosystem.WireUnit{}, fmt.Errorf("upgrade verification agent: %w", err)
 		}
 	}
@@ -996,7 +995,6 @@ func (s *server) bootEnvWithOverlay(ctx context.Context, p *project, env ecosyst
 	err = prepareVMRootfs(ctx, backend, rootfs, env.RootfsSizeMB)
 	rootDone()
 	if err != nil {
-		abortNet()
 		return ecosystem.WireUnit{}, fmt.Errorf("prepare rootfs: %w", err)
 	}
 
@@ -1010,15 +1008,12 @@ func (s *server) bootEnvWithOverlay(ctx context.Context, p *project, env ecosyst
 		upper := filepath.Join(vmDir, "upper.ext4")
 		info, err := os.Stat(rootfs)
 		if err != nil {
-			abortNet()
 			return ecosystem.WireUnit{}, err
 		}
 		if info.Size()%(1<<20) != 0 {
-			abortNet()
 			return ecosystem.WireUnit{}, errors.New("verify photo size must be whole MiB")
 		}
 		if err := createGuestWorkDisk(upper, int(info.Size()>>20)); err != nil {
-			abortNet()
 			return ecosystem.WireUnit{}, err
 		}
 		resources = append(resources, upper)
@@ -1034,7 +1029,6 @@ func (s *server) bootEnvWithOverlay(ctx context.Context, p *project, env ecosyst
 		err := createVMWorkDisk(backend, volPath, sizeMB)
 		workDone()
 		if err != nil {
-			abortNet()
 			return ecosystem.WireUnit{}, fmt.Errorf("ephemeral volume %s: %w", m.Path, err)
 		}
 		resources = append(resources, volPath)
@@ -1050,7 +1044,6 @@ func (s *server) bootEnvWithOverlay(ctx context.Context, p *project, env ecosyst
 	cfgPath := filepath.Join(vmDir, "config.json")
 	boot, err := bootSourceWithOverlay(backend, filepath.Join(dataDir, "vmlinux"), initramfsPath(), podIP, p.gateway, ephemeralMounts, importing != nil, overlay)
 	if err != nil {
-		abortNet()
 		return ecosystem.WireUnit{}, err
 	}
 
@@ -1074,12 +1067,10 @@ func (s *server) bootEnvWithOverlay(ctx context.Context, p *project, env ecosyst
 	applyIOLimits(cfg)
 	if jail != nil {
 		if err := translateJailConfig(cfg, vmDir, readOnly...); err != nil {
-			abortNet()
 			return ecosystem.WireUnit{}, err
 		}
 	}
 	if err := writeJSONFile(cfgPath, cfg); err != nil {
-		abortNet()
 		return ecosystem.WireUnit{}, err
 	}
 
@@ -1088,13 +1079,11 @@ func (s *server) bootEnvWithOverlay(ctx context.Context, p *project, env ecosyst
 		err := stageJail(jail, resources, readOnly...)
 		stageDone()
 		if err != nil {
-			abortNet()
 			return ecosystem.WireUnit{}, err
 		}
 	}
 	if importing != nil {
 		if err := importing.listen(vmDir, jail); err != nil {
-			abortNet()
 			return ecosystem.WireUnit{}, err
 		}
 	}
@@ -1108,39 +1097,31 @@ func (s *server) bootEnvWithOverlay(ctx context.Context, p *project, env ecosyst
 	}
 	vmmDone()
 	if err != nil {
-		abortNet()
 		return ecosystem.WireUnit{}, err
 	}
 	controlVM := &vm{fcPID: process.process.pid, process: process, diskBackend: backend, ociSpec: ociSpec, controlTransport: controlVsock, vmDir: vmDir, podIP: podIP}
-	fail := func(err error) (ecosystem.WireUnit, error) {
-		controlVM.controlSessions.closeAndWait()
-		_ = stopFirecracker(process)
-		console.logFailure(p.jobID + "/" + name)
-		_ = teardownTap(tap)
-		_ = os.RemoveAll(vmDir)
-		return ecosystem.WireUnit{}, err
-	}
+	owner.process, owner.console, owner.controlVM = process, console, controlVM
 
-	bootCtx, cancelBoot := context.WithCancel(ctx)
-	defer cancelBoot()
+	var bootCtx context.Context
+	bootCtx, cancelBoot = context.WithCancel(ctx)
 	exited := watchVMM(bootCtx, process, cancelBoot)
 	if importing != nil {
 		importing.beforePhoto = func() error { return s.reserveActualRootfs(p, name, rootfs) }
 		if err := importing.serveAndConnect(bootCtx, rootfs, tap, p.bridge); err != nil {
-			return fail(vmmBootError(exited, err))
+			return ecosystem.WireUnit{}, vmmBootError(exited, err)
 		}
 		if err := enforceTemplateCacheBudget(importing.template); err != nil {
 			fmt.Fprintf(os.Stderr, "template cache eviction: %v\n", err)
 		}
 	}
 	if err := bootReady(bootCtx, controlVM, env.Env); err != nil {
-		return fail(vmmBootError(exited, err))
+		return ecosystem.WireUnit{}, vmmBootError(exited, err)
 	}
 	mountDone := startPhase(ctx, "work-disk-mount")
 	err = mountEphemeralInPod(ctx, controlVM, ephemeralMounts)
 	mountDone()
 	if err != nil {
-		return fail(fmt.Errorf("ephemeral mounts: %w", err))
+		return ecosystem.WireUnit{}, fmt.Errorf("ephemeral mounts: %w", err)
 	}
 	controlVM.controlSessions.closeAndWait()
 
@@ -1150,11 +1131,9 @@ func (s *server) bootEnvWithOverlay(ctx context.Context, p *project, env ecosyst
 	for _, containerPort := range containerPorts {
 		fwd, err := allocatePortForward(podIP, containerPort)
 		if err != nil {
-			for i, hp := range publishedPorts {
-				stopPortForward(hp, forwards[i])
-			}
-			return fail(fmt.Errorf("publish port %d: %w", containerPort, err))
+			return ecosystem.WireUnit{}, fmt.Errorf("publish port %d: %w", containerPort, err)
 		}
+		owner.forwards = append(owner.forwards, provisionalForward{hostPort: fwd.port, lease: fwd})
 		publishedPorts = append(publishedPorts, fwd.port)
 		forwards = append(forwards, fwd)
 	}

@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"strings"
 
+	"naokiagents/service/core/application/interfaces"
 	envshared "naokiagents/service/core/application/library/environments"
 	"naokiagents/service/core/application/library/environments/phases"
 	execlib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/library"
-	proclib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/process/library"
 	domainenvironment "naokiagents/service/core/domain/environment"
 	"naokiagents/service/core/domain/naokifile"
 	"naokiagents/service/core/domain/variable"
@@ -118,6 +118,6 @@ func (u *UseCase) retryService(ctx context.Context, row *domainenvironment.Envir
 	return phases.RestartSupervisor(ctx, booted, run)
 }
 
-func redactRetryError(workspaces []proclib.Workspace, err error) error {
+func redactRetryError(workspaces []interfaces.ExecWorkspace, err error) error {
 	return fmt.Errorf("%s", strings.TrimSpace(redactApplicationError(workspaces, err.Error())))
 }

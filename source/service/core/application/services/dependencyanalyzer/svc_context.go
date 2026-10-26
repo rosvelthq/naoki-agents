@@ -6,7 +6,7 @@ import (
 	"sort"
 	"strings"
 
-	execrepo "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/library"
+	"naokiagents/service/core/application/library/execbranch"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/ticketevent"
 	"naokiagents/service/core/domain/vcs"
@@ -89,7 +89,7 @@ func (s *service) loadPeerPRFiles(ctx context.Context, ac *analyzeContext) error
 	}
 
 	for _, row := range links {
-		owner, name, err := execrepo.SplitFullName(row.Repository.FullName)
+		owner, name, err := execbranch.SplitFullName(row.Repository.FullName)
 		if err != nil {
 			s.logWarn(ctx, "dependencyanalyzer: invalid repo full name",
 				"ticket_id", ac.self.ID, "repo", row.Repository.FullName, "err", err)

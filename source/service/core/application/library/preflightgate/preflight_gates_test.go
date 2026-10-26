@@ -1,4 +1,4 @@
-package library
+package preflightgate
 
 import (
 	"testing"
@@ -7,12 +7,12 @@ import (
 	"naokiagents/service/core/domain/ticketexecution"
 )
 
-func TestGateMissingRepoImage(t *testing.T) {
-	if GateMissingRepoImage(nil, "acme/r") == nil {
+func TestMissingRepoImage(t *testing.T) {
+	if MissingRepoImage(nil, "acme/r") == nil {
 		t.Fatal("expected gate")
 	}
 	build := &repoimagebuild.Build{Status: repoimagebuild.StatusSucceeded, Digest: "sha256:x"}
-	if GateMissingRepoImage(build, "acme/r") != nil {
+	if MissingRepoImage(build, "acme/r") != nil {
 		t.Fatal("unexpected gate")
 	}
 }
@@ -26,8 +26,8 @@ func TestLinkDefaultBranch(t *testing.T) {
 	}
 }
 
-func TestGateSetupFailed(t *testing.T) {
-	g := GateSetupFailed("acme/r", "parse naokifile", errTest{})
+func TestSetupFailed(t *testing.T) {
+	g := SetupFailed("acme/r", "parse naokifile", errTest{})
 	if g.Reason != ticketexecution.StoppedReasonSetupFailed {
 		t.Fatalf("reason %s", g.Reason)
 	}

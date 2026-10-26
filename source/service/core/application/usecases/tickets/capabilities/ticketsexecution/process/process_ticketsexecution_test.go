@@ -11,6 +11,7 @@ import (
 
 	"naokiagents/service/core/application/interfaces"
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
+	"naokiagents/service/core/application/library/preflightgate"
 	"naokiagents/service/core/application/services/dependencyanalyzer"
 	"naokiagents/service/core/application/usecases/testutil"
 	proclib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/process/library"
@@ -237,8 +238,8 @@ func testBootstrapUseCase(t *testing.T, rt *bfRuntime) *UseCase {
 	}
 }
 
-func testWorkspace(owner, name string) proclib.Workspace {
-	return proclib.Workspace{
+func testWorkspace(owner, name string) interfaces.ExecWorkspace {
+	return interfaces.ExecWorkspace{
 		Repo:            vcs.Repository{ID: name + "-id", FullName: owner + "/" + name},
 		Owner:           owner,
 		Name:            name,
@@ -258,7 +259,7 @@ func TestBootstrapWorkspaces_FailedCloneClosesAll(t *testing.T) {
 
 	r := &proclib.Resolved{
 		Ticket: &ticket.Ticket{ID: "t-1"},
-		Workspaces: []proclib.Workspace{
+		Workspaces: []interfaces.ExecWorkspace{
 			testWorkspace("acme", "repo-a"),
 			testWorkspace("acme", "repo-b"),
 			testWorkspace("acme", "repo-c"),
@@ -292,7 +293,7 @@ func TestBootstrapWorkspaces_AllSucceed(t *testing.T) {
 
 	r := &proclib.Resolved{
 		Ticket: &ticket.Ticket{ID: "t-1"},
-		Workspaces: []proclib.Workspace{
+		Workspaces: []interfaces.ExecWorkspace{
 			testWorkspace("acme", "repo-a"),
 			testWorkspace("acme", "repo-b"),
 			testWorkspace("acme", "repo-c"),
@@ -422,7 +423,7 @@ func TestCheckDependencyPreflight_NilWhenDepsUnset(t *testing.T) {
 
 func TestGateResponse_BlockedDependencyAttempt(t *testing.T) {
 	u := &UseCase{}
-	gate := proclib.GateBlockedDependency("peer-1", "overlap")
+	gate := preflightgate.BlockedDependency("peer-1", "overlap")
 	resp := u.gateResponse(Command{JobID: "job-1", TicketID: "t-1"}, &proclib.Resolved{
 		Ticket: &ticket.Ticket{ID: "t-1"},
 	}, gate)
@@ -483,7 +484,7 @@ func TestBootstrapRefusesAProvisionMissingAUnit(t *testing.T) {
 
 	r := &proclib.Resolved{
 		Ticket: &ticket.Ticket{ID: "t-1"},
-		Workspaces: []proclib.Workspace{
+		Workspaces: []interfaces.ExecWorkspace{
 			testWorkspace("acme", "repo-a"),
 			testWorkspace("acme", "repo-b"),
 		},
@@ -536,7 +537,7 @@ func TestBootstrapCarriesFaceAndRefOntoEachSession(t *testing.T) {
 
 	r := &proclib.Resolved{
 		Ticket:     &ticket.Ticket{ID: "t-1"},
-		Workspaces: []proclib.Workspace{testWorkspace("acme", "repo-a")},
+		Workspaces: []interfaces.ExecWorkspace{testWorkspace("acme", "repo-a")},
 	}
 	sessions, _, release, err := u.bootstrapWorkspaces(context.Background(), "job-1", "t-1", r, "naoki/exec/t-1/1")
 	if err != nil {

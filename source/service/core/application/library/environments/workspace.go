@@ -6,20 +6,20 @@ import (
 	"strings"
 	"time"
 
-	proclib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/process/library"
+	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/domain/naokifile"
 )
 
 // EntryWorkspace is the browser-facing service. Prefer a repo whose short name
 // contains "frontend"; otherwise use the last linked repo.
-func EntryWorkspace(workspaces []proclib.Workspace) proclib.Workspace {
+func EntryWorkspace(workspaces []interfaces.ExecWorkspace) interfaces.ExecWorkspace {
 	for i := len(workspaces) - 1; i >= 0; i-- {
 		if strings.Contains(strings.ToLower(workspaces[i].ShortName), "frontend") {
 			return workspaces[i]
 		}
 	}
 	if len(workspaces) == 0 {
-		return proclib.Workspace{}
+		return interfaces.ExecWorkspace{}
 	}
 	return workspaces[len(workspaces)-1]
 }
@@ -81,7 +81,7 @@ func routedContainerPort(specs []naokifile.PortSpec) (containerPort uint16, rout
 }
 
 // ServiceKeys returns inter-service aliases (service names) in link order.
-func ServiceKeys(workspaces []proclib.Workspace) []string {
+func ServiceKeys(workspaces []interfaces.ExecWorkspace) []string {
 	keys := make([]string, len(workspaces))
 	for i, ws := range workspaces {
 		keys[i] = ServiceName(Service{ShortName: ws.ShortName, Naoki: ws.Naoki})
@@ -115,7 +115,7 @@ type ServiceBinding struct {
 // NFile host:listen host sides are ignored.
 // RouteID is set only when the slug's IMAGE.PORTS token uses `.port` (not
 // `.net_port`); legacy NAOKIFILEs with no nki token are routed on their primary port.
-func AssignServiceBindings(workspaces []proclib.Workspace) (map[string]ServiceBinding, error) {
+func AssignServiceBindings(workspaces []interfaces.ExecWorkspace) (map[string]ServiceBinding, error) {
 	out := make(map[string]ServiceBinding)
 	for _, ws := range workspaces {
 		envKey := ServiceName(Service{ShortName: ws.ShortName, Naoki: ws.Naoki})
@@ -212,7 +212,7 @@ func newRouteID() (string, error) {
 }
 
 // AssertHostPortBindingsUnique fails when two services request the same fixed host port.
-func AssertHostPortBindingsUnique(workspaces []proclib.Workspace) error {
+func AssertHostPortBindingsUnique(workspaces []interfaces.ExecWorkspace) error {
 	seen := make(map[uint16]string, len(workspaces))
 	for _, ws := range workspaces {
 		specs, err := ws.Naoki.Image.ResolvedPorts()
@@ -276,7 +276,7 @@ func DeclaredNkiServiceSlugs(svc Service) ([]string, error) {
 // same nki service slug (any ${nki.service.<slug>.*} in IMAGE.PORTS, or the repo
 // short name when there is no token). Shared by platform boot and nkfile plan —
 // a group network name / NKI__SERVICE__* key can only belong to one member.
-func AssertUniqueContainerNames(workspaces []proclib.Workspace) error {
+func AssertUniqueContainerNames(workspaces []interfaces.ExecWorkspace) error {
 	type claim struct {
 		workspace string
 		slug      string
@@ -306,7 +306,7 @@ func AssertUniqueContainerNames(workspaces []proclib.Workspace) error {
 
 // PeerServiceEnv maps NAOKI_SERVICE_<NAME>_URL for every declared NKI slug in the
 // group (one URL per face), using that slug's listen port as http://slug:port.
-func PeerServiceEnv(workspaces []proclib.Workspace) (map[string]string, error) {
+func PeerServiceEnv(workspaces []interfaces.ExecWorkspace) (map[string]string, error) {
 	out := make(map[string]string)
 	for _, ws := range workspaces {
 		slugs, err := DeclaredNkiServiceSlugs(Service{ShortName: ws.ShortName, Naoki: ws.Naoki})
@@ -361,7 +361,7 @@ func NkiEndpointsFromBindings(bindings map[string]ServiceBinding) []NkiEndpoint 
 }
 
 // HealthCheckPath derives the HTTP path used for environment readiness on the entry service.
-func HealthCheckPath(ws proclib.Workspace, port int) string {
+func HealthCheckPath(ws interfaces.ExecWorkspace, port int) string {
 	if check, ok := ws.Naoki.Workflows.Scripts["CHECK"]; ok {
 		body := flattenScript(check)
 		switch {

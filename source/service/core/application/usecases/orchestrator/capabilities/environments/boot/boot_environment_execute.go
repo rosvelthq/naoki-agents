@@ -15,10 +15,11 @@ import (
 	envshared "naokiagents/service/core/application/library/environments"
 	"naokiagents/service/core/application/library/environments/limits"
 	"naokiagents/service/core/application/library/environments/phases"
+	"naokiagents/service/core/application/library/execbranch"
 	"naokiagents/service/core/application/library/integrationrefs"
+	"naokiagents/service/core/application/library/preflightgate"
 	"naokiagents/service/core/application/unit"
 	execlib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/library"
-	proclib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/process/library"
 	domainenvironment "naokiagents/service/core/domain/environment"
 	"naokiagents/service/core/domain/naokifile"
 	"naokiagents/service/core/domain/variable"
@@ -180,7 +181,7 @@ type bootPhaseReporter func(domainenvironment.Phase)
 // A shared home is blocked until the legacy services/projects and services/workspace
 // contracts move to interfaces.*; see
 // docs/source/service/flows/orchestrator/environment-workspace-resolution.md.
-func (u *UseCase) resolveWorkspaces(ctx context.Context, ticketID string) ([]proclib.Workspace, variable.RunMode, variable.ValueTarget, error) {
+func (u *UseCase) resolveWorkspaces(ctx context.Context, ticketID string) ([]interfaces.ExecWorkspace, variable.RunMode, variable.ValueTarget, error) {
 	tk, err := u.tickets.GetByID(ctx, ticketID)
 	if err != nil {
 		return nil, "", "", fmt.Errorf("get ticket: %w", err)
@@ -216,7 +217,7 @@ func (u *UseCase) resolveWorkspaces(ctx context.Context, ticketID string) ([]pro
 		return nil, "", "", err
 	}
 
-	workspaces := make([]proclib.Workspace, 0, len(links))
+	workspaces := make([]interfaces.ExecWorkspace, 0, len(links))
 	for _, row := range links {
 		ws, gate, err := u.resolveOne(ctx, tracker.ProjectID, row.Link, row.Repository, ticketID, valueTarget)
 		if err != nil {
@@ -230,14 +231,14 @@ func (u *UseCase) resolveWorkspaces(ctx context.Context, ticketID string) ([]pro
 	return workspaces, runMode, valueTarget, nil
 }
 
-func (u *UseCase) resolveOne(ctx context.Context, projectID string, link vcs.RepositoryLink, repo vcs.Repository, ticketID string, valueTarget variable.ValueTarget) (proclib.Workspace, *proclib.GateFailure, error) {
-	owner, name, err := execlib.SplitFullName(repo.FullName)
+func (u *UseCase) resolveOne(ctx context.Context, projectID string, link vcs.RepositoryLink, repo vcs.Repository, ticketID string, valueTarget variable.ValueTarget) (interfaces.ExecWorkspace, *preflightgate.Failure, error) {
+	owner, name, err := execbranch.SplitFullName(repo.FullName)
 	if err != nil {
-		return proclib.Workspace{}, nil, fmt.Errorf("link %s: %w", link.ID, err)
+		return interfaces.ExecWorkspace{}, nil, fmt.Errorf("link %s: %w", link.ID, err)
 	}
-	ws := proclib.Workspace{
+	ws := interfaces.ExecWorkspace{
 		Repo: repo, Owner: owner, Name: name, ShortName: name,
-		Branch: proclib.LinkDefaultBranch(link.DefaultBranch),
+		Branch: preflightgate.LinkDefaultBranch(link.DefaultBranch),
 	}
 	inst, err := u.installations.GetByID(ctx, repo.InstallationID)
 	if err != nil {
@@ -257,18 +258,18 @@ func (u *UseCase) resolveOne(ctx context.Context, projectID string, link vcs.Rep
 	if err != nil {
 		return ws, nil, fmt.Errorf("repo image lookup: %w", err)
 	}
-	if gate := proclib.GateMissingRepoImage(build, repo.FullName); gate != nil {
+	if gate := preflightgate.MissingRepoImage(build, repo.FullName); gate != nil {
 		return ws, gate, nil
 	}
 	ws.Build = build
 
 	nfBytes, err := u.naokifileRes.Resolve(ctx, repo.ID)
 	if err != nil {
-		return ws, proclib.GateSetupFailed(repo.FullName, "resolve naokifile", err), nil
+		return ws, preflightgate.SetupFailed(repo.FullName, "resolve naokifile", err), nil
 	}
 	parsed, err := u.naokifilePars.Parse(ctx, nfBytes.Content)
 	if err != nil {
-		return ws, proclib.GateSetupFailed(repo.FullName, "parse naokifile", err), nil
+		return ws, preflightgate.SetupFailed(repo.FullName, "parse naokifile", err), nil
 	}
 	ws.Naoki = parsed.Naokifile
 
@@ -281,14 +282,14 @@ func (u *UseCase) resolveOne(ctx context.Context, projectID string, link vcs.Rep
 	if err != nil {
 		return ws, nil, fmt.Errorf("resolve runtime env: %w", err)
 	}
-	if gate := proclib.GateAwaitingConfiguration(envRes, repo.FullName); gate != nil {
+	if gate := preflightgate.AwaitingConfiguration(envRes, repo.FullName); gate != nil {
 		return ws, gate, nil
 	}
 	ws.Env = envRes
 	return ws, nil, nil
 }
 
-func (u *UseCase) bootEnvironment(ctx context.Context, row *domainenvironment.Environment, workspaces []proclib.Workspace, branchName string, runMode variable.RunMode, target variable.ValueTarget) ([]domainenvironment.Endpoint, error) {
+func (u *UseCase) bootEnvironment(ctx context.Context, row *domainenvironment.Environment, workspaces []interfaces.ExecWorkspace, branchName string, runMode variable.RunMode, target variable.ValueTarget) ([]domainenvironment.Endpoint, error) {
 	environmentID := row.ID
 	resolved, err := phases.Resolve(workspaces, phases.ResolveOptions{
 		EnvironmentDomain: u.cfg.EnvironmentDomain,
@@ -496,7 +497,7 @@ func remainingEnvironmentTTL(expiresAt *time.Time, now time.Time) time.Duration 
 	return time.Duration(minutes) * time.Minute
 }
 
-func resourceLimits(workspaces []proclib.Workspace) (int, int) {
+func resourceLimits(workspaces []interfaces.ExecWorkspace) (int, int) {
 	var cpuMillis, memoryMiB int
 	for _, ws := range workspaces {
 		limits := envshared.LimitsFromNaokifile(ws.Naoki.MergedWorkflowsEnvironment())
@@ -506,7 +507,7 @@ func resourceLimits(workspaces []proclib.Workspace) (int, int) {
 	return cpuMillis, memoryMiB
 }
 
-func redactApplicationError(workspaces []proclib.Workspace, message string) string {
+func redactApplicationError(workspaces []interfaces.ExecWorkspace, message string) string {
 	var values []string
 	for _, ws := range workspaces {
 		// Only secrets: plain env values are visible in Settings anyway, and PORT=3000
@@ -568,7 +569,7 @@ func redactURLCredentials(message string) string {
 // servicePlan is what setting one unit up needs, computed before anything booted.
 type servicePlan struct {
 	key        string
-	ws         proclib.Workspace
+	ws         interfaces.ExecWorkspace
 	portSpecs  []naokifile.PortSpec
 	workingDir string
 	meta       envshared.MetaEnvInput
@@ -591,7 +592,7 @@ type servicePlan struct {
 func (u *UseCase) unitSpecFor(
 	environmentID string,
 	ticketID string,
-	ws proclib.Workspace,
+	ws interfaces.ExecWorkspace,
 	serviceKey string,
 	binding envshared.ServiceBinding,
 	peerEnv map[string]string,
@@ -751,7 +752,7 @@ func (u *UseCase) setupService(
 	return phases.PublishedPortsFrom(booted.Address, plan.portSpecs)
 }
 
-func runScriptFor(ws proclib.Workspace, runMode variable.RunMode) (naokifile.Script, error) {
+func runScriptFor(ws interfaces.ExecWorkspace, runMode variable.RunMode) (naokifile.Script, error) {
 	run, ok := ws.Naoki.Workflows.Scripts[naokifile.RunScriptName]
 	if runMode == variable.RunModeBuildStart {
 		if start, hasStart := ws.Naoki.Workflows.Scripts[naokifile.StartScriptName]; hasStart {
@@ -770,7 +771,7 @@ func runScriptFor(ws proclib.Workspace, runMode variable.RunMode) (naokifile.Scr
 // runBootScript runs an optional boot-time script (SETUP, BUILD). A NAOKIFILE that
 // declares no such script is not an error here — the platform boots repos that have
 // nothing to build. A non-zero exit is.
-func (u *UseCase) runBootScript(ctx context.Context, booted phases.Booted, ws proclib.Workspace, name string, values phases.ScriptValues) error {
+func (u *UseCase) runBootScript(ctx context.Context, booted phases.Booted, ws interfaces.ExecWorkspace, name string, values phases.ScriptValues) error {
 	exitCode, lastStderr, err := phases.RunNamedScript(ctx, u.shellSteps, booted, ws.Naoki, name, values)
 	if err != nil {
 		var notFound phases.ErrScriptNotFound
@@ -785,7 +786,7 @@ func (u *UseCase) runBootScript(ctx context.Context, booted phases.Booted, ws pr
 	return nil
 }
 
-func (u *UseCase) ensureExecutionPR(ctx context.Context, environmentID string, ws proclib.Workspace, branchName string) error {
+func (u *UseCase) ensureExecutionPR(ctx context.Context, environmentID string, ws interfaces.ExecWorkspace, branchName string) error {
 	if ws.Provider == nil {
 		return fmt.Errorf("ensure PR: vcs provider missing for %s/%s", ws.Owner, ws.Name)
 	}

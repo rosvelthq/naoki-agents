@@ -5,7 +5,6 @@ import (
 
 	"naokiagents/service/core/application/interfaces"
 	envshared "naokiagents/service/core/application/library/environments"
-	proclib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/process/library"
 	"naokiagents/service/core/domain/naokifile"
 	"naokiagents/service/core/domain/repoimagebuild"
 	"naokiagents/services/ecosystem"
@@ -17,8 +16,8 @@ import (
 //
 // It is copied from acme-org/acme-landings rather than invented, because the
 // alias question only looks academic until you see a file that depends on it.
-func acmeLandingWorkspace() proclib.Workspace {
-	return proclib.Workspace{
+func acmeLandingWorkspace() interfaces.ExecWorkspace {
+	return interfaces.ExecWorkspace{
 		Owner:     "acme-org",
 		Name:      "acme-landings",
 		ShortName: "acme-landings",

@@ -1,4 +1,4 @@
-package library
+package preflightgate
 
 import (
 	"fmt"
@@ -16,10 +16,10 @@ func LinkDefaultBranch(branch string) string {
 	return branch
 }
 
-// GateMissingRepoImage returns a gate when no succeeded image build exists.
-func GateMissingRepoImage(build *repoimagebuild.Build, repoFullName string) *GateFailure {
+// MissingRepoImage returns a gate when no succeeded image build exists.
+func MissingRepoImage(build *repoimagebuild.Build, repoFullName string) *Failure {
 	if build == nil || build.Status != repoimagebuild.StatusSucceeded || build.Digest == "" {
-		return &GateFailure{
+		return &Failure{
 			Reason: ticketexecution.StoppedReasonNoRepoImage,
 			Note:   fmt.Sprintf("no succeeded repo image build for %s", repoFullName),
 		}
@@ -27,44 +27,44 @@ func GateMissingRepoImage(build *repoimagebuild.Build, repoFullName string) *Gat
 	return nil
 }
 
-// GateAwaitingConfiguration returns a gate when runtime env is incomplete.
-func GateAwaitingConfiguration(envRes *interfaces.ResolvedRuntime, repoFullName string) *GateFailure {
+// AwaitingConfiguration returns a gate when runtime env is incomplete.
+func AwaitingConfiguration(envRes *interfaces.ResolvedRuntime, repoFullName string) *Failure {
 	if envRes == nil {
 		return nil
 	}
 	if len(envRes.UnresolvedRefs) == 0 && len(envRes.UnboundEnvVars) == 0 {
 		return nil
 	}
-	return &GateFailure{
+	return &Failure{
 		Reason: ticketexecution.StoppedReasonSetupFailed,
 		Note: fmt.Sprintf("awaiting_configuration for %s: missing_secrets=%v unbound_envs=%v",
 			repoFullName, envRes.UnresolvedRefs, envRes.UnboundEnvVars),
 	}
 }
 
-// GateSetupFailed builds a setup-failed gate with a formatted note.
-func GateSetupFailed(repoFullName, action string, err error) *GateFailure {
-	return &GateFailure{
+// SetupFailed builds a setup-failed gate with a formatted note.
+func SetupFailed(repoFullName, action string, err error) *Failure {
+	return &Failure{
 		Reason: ticketexecution.StoppedReasonSetupFailed,
 		Note:   fmt.Sprintf("%s for %s: %v", action, repoFullName, err),
 	}
 }
 
-// GateBlockedDependency returns a gate when dependency analysis auto-blocked the ticket.
-func GateBlockedDependency(blockerTicketID, reason string) *GateFailure {
+// BlockedDependency returns a gate when dependency analysis auto-blocked the ticket.
+func BlockedDependency(blockerTicketID, reason string) *Failure {
 	note := reason
 	if blockerTicketID != "" {
 		note = fmt.Sprintf("blocked by ticket %s: %s", blockerTicketID, reason)
 	}
-	return &GateFailure{
+	return &Failure{
 		Reason: ticketexecution.StoppedReasonBlockedDependency,
 		Note:   note,
 	}
 }
 
-// GateInteractivePipeline returns a gate when a pipeline job targets an interactive session ticket.
-func GateInteractivePipeline(ticketID string) *GateFailure {
-	return &GateFailure{
+// InteractivePipeline returns a gate when a pipeline job targets an interactive session ticket.
+func InteractivePipeline(ticketID string) *Failure {
+	return &Failure{
 		Reason: ticketexecution.StoppedReasonSetupFailed,
 		Note:   fmt.Sprintf("interactive session ticket %s cannot run pipeline execution", ticketID),
 	}

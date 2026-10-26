@@ -8,9 +8,9 @@ import (
 
 	"naokiagents/service/core/application/interfaces"
 	envshared "naokiagents/service/core/application/library/environments"
+	"naokiagents/service/core/application/library/execbranch"
 	"naokiagents/service/core/application/library/integrationrefs"
-	execlib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/library"
-	proclib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/process/library"
+	"naokiagents/service/core/application/library/preflightgate"
 	"naokiagents/service/core/domain/variable"
 	"naokiagents/service/core/domain/vcs"
 )
@@ -35,7 +35,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	if err != nil {
 		return Response{}, err
 	}
-	var missing []proclib.Workspace
+	var missing []interfaces.ExecWorkspace
 	for i := range ws {
 		ref, found, err := u.images.Resolve(ctx, *ws[i].Build)
 		if err != nil {
@@ -119,7 +119,7 @@ func (u *UseCase) resolveProjectScope(ctx context.Context, ticketID string) (str
 }
 
 // resolveWorkspaces mirrors boot.UseCase.resolveWorkspaces — keep both in sync.
-func (u *UseCase) resolveWorkspaces(ctx context.Context, ticketID string) ([]proclib.Workspace, string, string, error) {
+func (u *UseCase) resolveWorkspaces(ctx context.Context, ticketID string) ([]interfaces.ExecWorkspace, string, string, error) {
 	tk, err := u.tickets.GetByID(ctx, ticketID)
 	if err != nil {
 		return nil, "", "", fmt.Errorf("get ticket: %w", err)
@@ -148,7 +148,7 @@ func (u *UseCase) resolveWorkspaces(ctx context.Context, ticketID string) ([]pro
 		valueTarget = variable.ValueTargetDevelopment
 	}
 
-	workspaces := make([]proclib.Workspace, 0, len(links))
+	workspaces := make([]interfaces.ExecWorkspace, 0, len(links))
 	for _, row := range links {
 		ws, gate, err := u.resolveOne(ctx, tracker.ProjectID, row.Link, row.Repository, ticketID, valueTarget)
 		if err != nil {
@@ -162,14 +162,14 @@ func (u *UseCase) resolveWorkspaces(ctx context.Context, ticketID string) ([]pro
 	return workspaces, tracker.ProjectID, tracker.OrganizationID, nil
 }
 
-func (u *UseCase) resolveOne(ctx context.Context, projectID string, link vcs.RepositoryLink, repo vcs.Repository, ticketID string, valueTarget variable.ValueTarget) (proclib.Workspace, *proclib.GateFailure, error) {
-	owner, name, err := execlib.SplitFullName(repo.FullName)
+func (u *UseCase) resolveOne(ctx context.Context, projectID string, link vcs.RepositoryLink, repo vcs.Repository, ticketID string, valueTarget variable.ValueTarget) (interfaces.ExecWorkspace, *preflightgate.Failure, error) {
+	owner, name, err := execbranch.SplitFullName(repo.FullName)
 	if err != nil {
-		return proclib.Workspace{}, nil, fmt.Errorf("link %s: %w", link.ID, err)
+		return interfaces.ExecWorkspace{}, nil, fmt.Errorf("link %s: %w", link.ID, err)
 	}
-	ws := proclib.Workspace{
+	ws := interfaces.ExecWorkspace{
 		Repo: repo, Owner: owner, Name: name, ShortName: name,
-		Branch: proclib.LinkDefaultBranch(link.DefaultBranch),
+		Branch: preflightgate.LinkDefaultBranch(link.DefaultBranch),
 	}
 	inst, err := u.installations.GetByID(ctx, repo.InstallationID)
 	if err != nil {
@@ -189,18 +189,18 @@ func (u *UseCase) resolveOne(ctx context.Context, projectID string, link vcs.Rep
 	if err != nil {
 		return ws, nil, fmt.Errorf("repo image lookup: %w", err)
 	}
-	if gate := proclib.GateMissingRepoImage(build, repo.FullName); gate != nil {
+	if gate := preflightgate.MissingRepoImage(build, repo.FullName); gate != nil {
 		return ws, gate, nil
 	}
 	ws.Build = build
 
 	nfBytes, err := u.naokifileRes.Resolve(ctx, repo.ID)
 	if err != nil {
-		return ws, proclib.GateSetupFailed(repo.FullName, "resolve naokifile", err), nil
+		return ws, preflightgate.SetupFailed(repo.FullName, "resolve naokifile", err), nil
 	}
 	parsed, err := u.naokifilePars.Parse(ctx, nfBytes.Content)
 	if err != nil {
-		return ws, proclib.GateSetupFailed(repo.FullName, "parse naokifile", err), nil
+		return ws, preflightgate.SetupFailed(repo.FullName, "parse naokifile", err), nil
 	}
 	ws.Naoki = parsed.Naokifile
 
@@ -213,7 +213,7 @@ func (u *UseCase) resolveOne(ctx context.Context, projectID string, link vcs.Rep
 	if err != nil {
 		return ws, nil, fmt.Errorf("resolve runtime env: %w", err)
 	}
-	if gate := proclib.GateAwaitingConfiguration(envRes, repo.FullName); gate != nil {
+	if gate := preflightgate.AwaitingConfiguration(envRes, repo.FullName); gate != nil {
 		return ws, gate, nil
 	}
 	ws.Env = envRes

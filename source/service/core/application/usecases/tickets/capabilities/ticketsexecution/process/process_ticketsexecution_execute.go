@@ -15,8 +15,10 @@ import (
 	"naokiagents/service/core/application/library/ensurepr"
 	envshared "naokiagents/service/core/application/library/environments"
 	"naokiagents/service/core/application/library/environments/limits"
+	"naokiagents/service/core/application/library/execbranch"
 	"naokiagents/service/core/application/library/integrationrefs"
 	"naokiagents/service/core/application/library/naokifile/completiongate"
+	"naokiagents/service/core/application/library/preflightgate"
 	"naokiagents/service/core/application/library/sessionworkspace"
 	evalappend "naokiagents/service/core/application/library/ticketeventappend/evaluated"
 	agentlooptools "naokiagents/service/core/application/library/tools"
@@ -232,7 +234,7 @@ func formatExecSeal(
 	return strings.TrimRight(body, "\n") + "\n\n" + extra.String()
 }
 
-func (u *UseCase) preflight(ctx context.Context, jobID, ticketID string) (*proclib.Resolved, *proclib.GateFailure, error) {
+func (u *UseCase) preflight(ctx context.Context, jobID, ticketID string) (*proclib.Resolved, *preflightgate.Failure, error) {
 	_ = u.broadcast.Publish(ctx, broadcastutil.TicketJobUpdate{
 		TicketIDs: []string{ticketID}, JobID: jobID, JobKind: string(job.KindExecution), Action: broadcastutil.ActionResolvingWorkspaces,
 	})
@@ -244,7 +246,7 @@ func (u *UseCase) preflight(ctx context.Context, jobID, ticketID string) (*procl
 		return nil, nil, fmt.Errorf("ticket not found: %s", ticketID)
 	}
 	if tk.IsInteractive() {
-		return &proclib.Resolved{Ticket: tk}, proclib.GateInteractivePipeline(ticketID), nil
+		return &proclib.Resolved{Ticket: tk}, preflightgate.InteractivePipeline(ticketID), nil
 	}
 	r := &proclib.Resolved{Ticket: tk}
 
@@ -272,7 +274,7 @@ func (u *UseCase) preflight(ctx context.Context, jobID, ticketID string) (*procl
 		valueTarget = variable.ValueTargetDevelopment
 	}
 
-	r.Workspaces = make([]proclib.Workspace, 0, len(repoLinks))
+	r.Workspaces = make([]interfaces.ExecWorkspace, 0, len(repoLinks))
 	for _, row := range repoLinks {
 		ws, gate, err := u.resolveWorkspace(ctx, r.ProjectID, row.Link, row.Repository, tk.ID, valueTarget, envOverrides)
 		if err != nil {
@@ -289,31 +291,31 @@ func (u *UseCase) preflight(ctx context.Context, jobID, ticketID string) (*procl
 	return r, nil, nil
 }
 
-func (u *UseCase) checkDependencyPreflight(ctx context.Context, jobID, ticketID string) *proclib.GateFailure {
+func (u *UseCase) checkDependencyPreflight(ctx context.Context, jobID, ticketID string) *preflightgate.Failure {
 	if u.deps == nil {
 		return nil
 	}
 	blocker, err := u.deps.PreflightCheck(ctx, ticketID, jobID)
 	if err != nil {
-		return proclib.GateSetupFailed("dependency", "preflight analyze", err)
+		return preflightgate.SetupFailed("dependency", "preflight analyze", err)
 	}
 	if blocker == nil {
 		return nil
 	}
-	return proclib.GateBlockedDependency(blocker.BlockerTicketID, blocker.Reason)
+	return preflightgate.BlockedDependency(blocker.BlockerTicketID, blocker.Reason)
 }
 
-func (u *UseCase) resolveWorkspace(ctx context.Context, projectID string, link vcs.RepositoryLink, repo vcs.Repository, ticketID string, valueTarget variable.ValueTarget, envOverrides map[string]string) (proclib.Workspace, *proclib.GateFailure, error) {
-	owner, name, err := execlib.SplitFullName(repo.FullName)
+func (u *UseCase) resolveWorkspace(ctx context.Context, projectID string, link vcs.RepositoryLink, repo vcs.Repository, ticketID string, valueTarget variable.ValueTarget, envOverrides map[string]string) (interfaces.ExecWorkspace, *preflightgate.Failure, error) {
+	owner, name, err := execbranch.SplitFullName(repo.FullName)
 	if err != nil {
-		return proclib.Workspace{}, nil, fmt.Errorf("link %s: %w", link.ID, err)
+		return interfaces.ExecWorkspace{}, nil, fmt.Errorf("link %s: %w", link.ID, err)
 	}
-	ws := proclib.Workspace{
+	ws := interfaces.ExecWorkspace{
 		Repo:      repo,
 		Owner:     owner,
 		Name:      name,
 		ShortName: name,
-		Branch:    proclib.LinkDefaultBranch(link.DefaultBranch),
+		Branch:    preflightgate.LinkDefaultBranch(link.DefaultBranch),
 	}
 
 	inst, err := u.installations.GetByID(ctx, repo.InstallationID)
@@ -334,18 +336,18 @@ func (u *UseCase) resolveWorkspace(ctx context.Context, projectID string, link v
 	if err != nil {
 		return ws, nil, fmt.Errorf("repo image lookup %s: %w", repo.FullName, err)
 	}
-	if gate := proclib.GateMissingRepoImage(build, repo.FullName); gate != nil {
+	if gate := preflightgate.MissingRepoImage(build, repo.FullName); gate != nil {
 		return ws, gate, nil
 	}
 	ws.Build = build
 
 	nfBytes, err := u.naokifileRes.Resolve(ctx, repo.ID)
 	if err != nil {
-		return ws, proclib.GateSetupFailed(repo.FullName, "resolve naokifile", err), nil
+		return ws, preflightgate.SetupFailed(repo.FullName, "resolve naokifile", err), nil
 	}
 	parsed, err := u.naokifilePars.Parse(ctx, nfBytes.Content)
 	if err != nil {
-		return ws, proclib.GateSetupFailed(repo.FullName, "parse naokifile", err), nil
+		return ws, preflightgate.SetupFailed(repo.FullName, "parse naokifile", err), nil
 	}
 	ws.Naoki = parsed.Naokifile
 
@@ -362,7 +364,7 @@ func (u *UseCase) resolveWorkspace(ctx context.Context, projectID string, link v
 	if err != nil {
 		return ws, nil, fmt.Errorf("resolve runtime env for %s: %w", repo.FullName, err)
 	}
-	if gate := proclib.GateAwaitingConfiguration(envRes, repo.FullName); gate != nil {
+	if gate := preflightgate.AwaitingConfiguration(envRes, repo.FullName); gate != nil {
 		return ws, gate, nil
 	}
 	ws.Env = envRes
@@ -622,7 +624,7 @@ func (u *UseCase) bootstrapLegacyWorkspaces(ctx context.Context, jobID, ticketID
 			return nil, nil, nil, fmt.Errorf("%s: the provisioned ecosystem has no unit by that name", env.ShortName)
 		}
 		wg.Add(1)
-		go func(idx int, ws proclib.Workspace, booted ecosystem.ProvisionedUnit, exec unit.Executor) {
+		go func(idx int, ws interfaces.ExecWorkspace, booted ecosystem.ProvisionedUnit, exec unit.Executor) {
 			defer wg.Done()
 			sess, err := u.setUpOne(ctx, ticketID, ws, booted, exec, branchName, purpose)
 			results[idx] = result{sess: sess, err: err}
@@ -659,7 +661,7 @@ func (u *UseCase) bootstrapLegacyWorkspaces(ctx context.Context, jobID, ticketID
 // dropped on the way.
 func (u *UseCase) executionUnitFor(
 	jobID, ticketID string,
-	env proclib.Workspace,
+	env interfaces.ExecWorkspace,
 	branchName string,
 	decl ecosystem.Declaration,
 ) ecosystem.Unit {
@@ -691,7 +693,7 @@ func (u *UseCase) executionUnitFor(
 func (u *UseCase) setUpOne(
 	ctx context.Context,
 	ticketID string,
-	env proclib.Workspace,
+	env interfaces.ExecWorkspace,
 	booted ecosystem.ProvisionedUnit,
 	wsEnv unit.Executor,
 	branchName string,
@@ -768,7 +770,7 @@ func (u *UseCase) setUpOne(
 	}, nil
 }
 
-func (u *UseCase) ensureExecutionPR(ctx context.Context, env proclib.Workspace, branchName string) error {
+func (u *UseCase) ensureExecutionPR(ctx context.Context, env interfaces.ExecWorkspace, branchName string) error {
 	if env.Provider == nil {
 		return fmt.Errorf("%s/%s: ensure PR: vcs provider missing", env.Owner, env.Name)
 	}
@@ -839,7 +841,7 @@ func (u *UseCase) captureOutcomes(ctx context.Context, jobID, ticketID string, p
 	return out
 }
 
-func (u *UseCase) gateResponse(cmd Command, resolved *proclib.Resolved, gate *proclib.GateFailure) Response {
+func (u *UseCase) gateResponse(cmd Command, resolved *proclib.Resolved, gate *preflightgate.Failure) Response {
 	purpose := ticket.PurposeImplementation
 	if resolved != nil && resolved.Ticket != nil {
 		purpose = resolved.Ticket.Purpose

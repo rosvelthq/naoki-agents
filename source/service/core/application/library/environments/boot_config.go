@@ -6,10 +6,10 @@ import (
 	"strings"
 	"time"
 
+	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/application/library/integrationrefs"
 	agentlooptools "naokiagents/service/core/application/library/tools"
 	"naokiagents/service/core/application/unit"
-	proclib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/process/library"
 	"naokiagents/service/core/domain/environment"
 	"naokiagents/service/core/domain/naokifile"
 	"naokiagents/services/ecosystem"
@@ -28,7 +28,7 @@ import (
 // capability, and the caller gates them because only the caller knows the driver:
 // Command (the keep-alive that waits for the supervisor) and Labels. See
 // unitSpecFor in the boot use case.
-func BootConfig(environmentID string, ws proclib.Workspace, serviceKey string, peerEnv map[string]string, portSpecs []naokifile.PortSpec) (ecosystem.Unit, error) {
+func BootConfig(environmentID string, ws interfaces.ExecWorkspace, serviceKey string, peerEnv map[string]string, portSpecs []naokifile.PortSpec) (ecosystem.Unit, error) {
 	if len(portSpecs) == 0 {
 		var err error
 		portSpecs, err = ws.Naoki.Image.ResolvedPorts()
@@ -44,7 +44,7 @@ func BootConfig(environmentID string, ws proclib.Workspace, serviceKey string, p
 		primaryPort = environment.DefaultPort
 	}
 
-	env := proclib.MergedRuntimeEnv(ws)
+	env := MergedRuntimeEnv(ws)
 	env["PORT"] = fmt.Sprintf("%d", primaryPort)
 	env["NAOKI_WORKDIR"] = agentlooptools.WorkspacePath
 	for k, v := range peerEnv {

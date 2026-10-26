@@ -9,12 +9,12 @@ import (
 	"naokiagents/service/core/application/interfaces"
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
 	"naokiagents/service/core/application/library/ensurepr"
+	"naokiagents/service/core/application/library/execbranch"
 	"naokiagents/service/core/application/library/gitensure"
 	"naokiagents/service/core/application/library/jobenqueue"
 	codereviewenqueue "naokiagents/service/core/application/library/jobenqueue/codereview"
 	gitsyncbaseenqueue "naokiagents/service/core/application/library/jobenqueue/gitsyncbase"
 	dependencyanalyzer "naokiagents/service/core/application/services/dependencyanalyzer"
-	execrepo "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/library"
 	publishlib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/publish/library"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/ticket"
@@ -144,7 +144,7 @@ func (u *UseCase) annotatePRsDependencyBlock(
 		if !ok || route.InstallationID == "" {
 			continue
 		}
-		owner, name, err := execrepo.SplitFullName(route.RepoKey)
+		owner, name, err := execbranch.SplitFullName(route.RepoKey)
 		if err != nil {
 			return err
 		}
@@ -246,7 +246,7 @@ func (u *UseCase) ensureBranchesNotBehind(ctx context.Context, ticketID string, 
 		if err != nil {
 			return fmt.Errorf("publishexecution: vcs for %s: %w", route.RepoKey, err)
 		}
-		owner, name, err := execrepo.SplitFullName(route.RepoKey)
+		owner, name, err := execbranch.SplitFullName(route.RepoKey)
 		if err != nil {
 			return fmt.Errorf("publishexecution: repo %s: %w", route.RepoKey, err)
 		}
@@ -351,7 +351,7 @@ func (u *UseCase) openOrUpdatePR(
 	if route.RepoKey == "" || route.InstallationID == "" {
 		return 0, "", errors.New("publishexecution: route missing RepoKey or InstallationID")
 	}
-	owner, name, err := execrepo.SplitFullName(route.RepoKey)
+	owner, name, err := execbranch.SplitFullName(route.RepoKey)
 	if err != nil {
 		return 0, "", err
 	}

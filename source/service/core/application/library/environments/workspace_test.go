@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	proclib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/process/library"
+	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/domain/naokifile"
 )
 
@@ -24,7 +24,7 @@ func TestNewRouteID_isUUIDVersion7(t *testing.T) {
 }
 
 func TestAssertHostPortBindingsUnique_conflict(t *testing.T) {
-	workspaces := []proclib.Workspace{
+	workspaces := []interfaces.ExecWorkspace{
 		{ShortName: "backend", Naoki: naokifile.Naokifile{Image: naokifile.Image{Ports: []string{"8080:8080"}}}},
 		{ShortName: "frontend", Naoki: naokifile.Naokifile{Image: naokifile.Image{Ports: []string{"8080:8080"}}}},
 	}
@@ -35,7 +35,7 @@ func TestAssertHostPortBindingsUnique_conflict(t *testing.T) {
 }
 
 func TestAssignServiceBindings_ignoresNFileHostAndDedups(t *testing.T) {
-	workspaces := []proclib.Workspace{
+	workspaces := []interfaces.ExecWorkspace{
 		{ShortName: "Hola123", Naoki: naokifile.Naokifile{Image: naokifile.Image{Ports: []string{"10001:3000"}}}},
 		{ShortName: "Hola1234", Naoki: naokifile.Naokifile{Image: naokifile.Image{Ports: []string{"10001:3000"}}}},
 	}
@@ -60,7 +60,7 @@ func TestAssignServiceBindings_ignoresNFileHostAndDedups(t *testing.T) {
 }
 
 func TestAssignServiceBindings_containerOnly(t *testing.T) {
-	workspaces := []proclib.Workspace{
+	workspaces := []interfaces.ExecWorkspace{
 		{ShortName: "web", Naoki: naokifile.Naokifile{Image: naokifile.Image{Ports: []string{"3000"}}}},
 	}
 	got, err := AssignServiceBindings(workspaces)
@@ -90,7 +90,7 @@ func TestServiceName_fromPortToken(t *testing.T) {
 }
 
 func TestAssignServiceBindings_keysByPortTokenName(t *testing.T) {
-	workspaces := []proclib.Workspace{
+	workspaces := []interfaces.ExecWorkspace{
 		{ShortName: "nsb-web-frontend", Naoki: naokifile.Naokifile{Image: naokifile.Image{Ports: []string{"${nki.service.web.port}:3000"}}}},
 	}
 	got, err := AssignServiceBindings(workspaces)
@@ -108,7 +108,7 @@ func TestAssignServiceBindings_keysByPortTokenName(t *testing.T) {
 
 func TestAssignServiceBindings_netPortOnlyIsNotRouted(t *testing.T) {
 	// A service that declares only .net_port is internal-only: identity yes, route no.
-	workspaces := []proclib.Workspace{
+	workspaces := []interfaces.ExecWorkspace{
 		{ShortName: "repo-x", Naoki: naokifile.Naokifile{Image: naokifile.Image{Ports: []string{"${nki.service.worker.net_port}:9000"}}}},
 	}
 	got, err := AssignServiceBindings(workspaces)
@@ -128,7 +128,7 @@ func TestAssignServiceBindings_netPortOnlyIsNotRouted(t *testing.T) {
 }
 
 func TestAssertUniqueContainerNames_portTokenCollision(t *testing.T) {
-	workspaces := []proclib.Workspace{
+	workspaces := []interfaces.ExecWorkspace{
 		{ShortName: "repo-a", Naoki: naokifile.Naokifile{Image: naokifile.Image{Ports: []string{"${nki.service.api.port}:3000"}}}},
 		{ShortName: "repo-b", Naoki: naokifile.Naokifile{Image: naokifile.Image{Ports: []string{"${nki.service.api.port}:4000"}}}},
 	}
@@ -143,7 +143,7 @@ func TestAssertUniqueContainerNames_portTokenCollision(t *testing.T) {
 
 func TestAssertUniqueContainerNames_secondarySlugCollision(t *testing.T) {
 	// ServiceName(first token) differs, but both claim "app" — must still fail.
-	workspaces := []proclib.Workspace{
+	workspaces := []interfaces.ExecWorkspace{
 		{ShortName: "gateway-repo", Naoki: naokifile.Naokifile{Image: naokifile.Image{Ports: []string{
 			"${nki.service.gateway.port}:8080",
 			"${nki.service.app.port}:3000",
@@ -159,7 +159,7 @@ func TestAssertUniqueContainerNames_secondarySlugCollision(t *testing.T) {
 }
 
 func TestAssertUniqueContainerNames_distinctMultiSlugOK(t *testing.T) {
-	workspaces := []proclib.Workspace{
+	workspaces := []interfaces.ExecWorkspace{
 		{ShortName: "identity-repo", Naoki: naokifile.Naokifile{Image: naokifile.Image{Ports: []string{
 			"${nki.service.identity.port}:3000",
 			"${nki.service.database.net_port}:5432",
@@ -174,7 +174,7 @@ func TestAssertUniqueContainerNames_distinctMultiSlugOK(t *testing.T) {
 }
 
 func TestDeclaredNkiServiceSlugs_allPortTokens(t *testing.T) {
-	ws := proclib.Workspace{ShortName: "repo", Naoki: naokifile.Naokifile{Image: naokifile.Image{Ports: []string{
+	ws := interfaces.ExecWorkspace{ShortName: "repo", Naoki: naokifile.Naokifile{Image: naokifile.Image{Ports: []string{
 		"${nki.service.identity.port}:3000",
 		"${nki.service.database.net_port}:5432",
 	}}}}
@@ -188,7 +188,7 @@ func TestDeclaredNkiServiceSlugs_allPortTokens(t *testing.T) {
 }
 
 func TestAssignServiceBindings_multiSlugFaces(t *testing.T) {
-	workspaces := []proclib.Workspace{
+	workspaces := []interfaces.ExecWorkspace{
 		{ShortName: "identity-repo", Naoki: naokifile.Naokifile{Image: naokifile.Image{Ports: []string{
 			"${nki.service.identity.port}:3000",
 			"${nki.service.database.net_port}:5432",
@@ -250,7 +250,7 @@ func TestAssignServiceBindings_multiSlugFaces(t *testing.T) {
 }
 
 func TestAssignServiceBindings_multiSlugSameListenPort(t *testing.T) {
-	workspaces := []proclib.Workspace{
+	workspaces := []interfaces.ExecWorkspace{
 		{ShortName: "app-repo", Naoki: naokifile.Naokifile{Image: naokifile.Image{Ports: []string{
 			"${nki.service.sub1-app.port}:8080",
 			"${nki.service.sub2-app.port}:8080",
@@ -343,7 +343,7 @@ func TestDeclaredNkiServiceSlugs_realMultiSlugRepositories(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.repo, func(t *testing.T) {
-			ws := proclib.Workspace{
+			ws := interfaces.ExecWorkspace{
 				ShortName: tc.repo,
 				Naoki:     naokifile.Naokifile{Image: naokifile.Image{Ports: tc.ports}},
 			}

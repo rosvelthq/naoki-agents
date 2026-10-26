@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"naokiagents/service/core/application/interfaces"
+	"naokiagents/service/core/application/library/execbranch"
 	"naokiagents/service/core/application/library/gitensure"
 	"naokiagents/service/core/application/library/sessionworkspace"
 	agentlooptools "naokiagents/service/core/application/library/tools"
@@ -117,7 +118,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (resp Response, err 
 		if perr != nil {
 			return "", perr
 		}
-		owner, name, serr := execlib.SplitFullName(primary.Repository.FullName)
+		owner, name, serr := execbranch.SplitFullName(primary.Repository.FullName)
 		if serr != nil {
 			return "", serr
 		}

@@ -6,9 +6,9 @@ import (
 	"sort"
 	"strings"
 
+	"naokiagents/service/core/application/interfaces"
 	environments "naokiagents/service/core/application/library/environments"
 	"naokiagents/service/core/application/library/environments/phases"
-	proclib "naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/process/library"
 	"naokiagents/service/core/domain/naokifile"
 )
 
@@ -17,7 +17,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 		return Response{}, fmt.Errorf("plan environments: at least one service is required")
 	}
 
-	workspaces := make([]proclib.Workspace, 0, len(cmd.Services))
+	workspaces := make([]interfaces.ExecWorkspace, 0, len(cmd.Services))
 	for i, svc := range cmd.Services {
 		res, err := u.parser.Parse(ctx, []byte(svc.Naokifile))
 		if err != nil {
@@ -29,7 +29,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 			return Response{}, fmt.Errorf("service[%d]: %w", i, err)
 		}
 		name := strings.TrimSpace(svc.Name)
-		workspaces = append(workspaces, proclib.Workspace{
+		workspaces = append(workspaces, interfaces.ExecWorkspace{
 			ShortName: name,
 			Name:      name,
 			Owner:     localOwner,

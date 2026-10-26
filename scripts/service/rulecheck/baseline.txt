@@ -310,9 +310,6 @@ library-imports-service	source/service/core/application/library/tools/namespaces
 library-imports-usecase	source/service/core/application/library/agentloop/ticketloop/system_replies.go	naokiagents/service/core/application/usecases/tickets/capabilities/agentic/library
 library-imports-usecase	source/service/core/application/library/agentloop/ticketloop/system_replies.go	naokiagents/service/core/application/usecases/tickets/capabilities/sessions/library
 library-imports-usecase	source/service/core/application/library/agentloop/ticketloop/system_replies.go	naokiagents/service/core/application/usecases/tickets/resources/messages/create/library
-library-imports-usecase	source/service/core/application/library/environments/boot_config.go	naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/process/library
-library-imports-usecase	source/service/core/application/library/environments/phases/resolve.go	naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/process/library
-library-imports-usecase	source/service/core/application/library/environments/workspace.go	naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/process/library
 library-imports-usecase	source/service/core/application/library/pushdispatch/pushdispatch.go	naokiagents/service/core/application/usecases/vcs/capabilities/webhooks/push
 library-imports-usecase	source/service/core/application/library/tools/internal/core/paths.go	naokiagents/service/core/application/usecases/workspace/library
 service-imports-usecase	source/service/core/application/services/chat/assistantplan/assistantplan_service.go	naokiagents/service/core/application/usecases/projects/capabilities/backlog/create
@@ -392,7 +389,6 @@ service-imports-usecase	source/service/core/application/services/chat/assistantw
 service-imports-usecase	source/service/core/application/services/chat/assistantwrites/tool_update_project.go	naokiagents/service/core/application/usecases/projects/resources/projects/update
 service-imports-usecase	source/service/core/application/services/chat/assistantwrites/tool_update_skill.go	naokiagents/service/core/application/usecases/organizations/resources/skills/update
 service-imports-usecase	source/service/core/application/services/chat/assistantwrites/tool_update_ticket.go	naokiagents/service/core/application/usecases/tickets/resources/tickets/update
-service-imports-usecase	source/service/core/application/services/dependencyanalyzer/svc_context.go	naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/library
 service-imports-usecase	source/service/core/application/services/promptresolver/service.go	naokiagents/service/core/application/usecases/tickets/capabilities/decomposition/process/library
 service-imports-usecase	source/service/core/application/services/promptresolver/service.go	naokiagents/service/core/application/usecases/tickets/capabilities/ticketsevaluation/process/library
 service-imports-usecase	source/service/core/application/services/promptresolver/service.go	naokiagents/service/core/application/usecases/tickets/capabilities/ticketsexecution/process/library

@@ -6,12 +6,8 @@ import (
 	"naokiagents/service/core/application/interfaces"
 	agentloopsvc "naokiagents/service/core/application/services/agentloop"
 	"naokiagents/service/core/application/unit"
-	"naokiagents/service/core/domain/naokifile"
-	"naokiagents/service/core/domain/repoimagebuild"
 	"naokiagents/service/core/domain/ticket"
 	"naokiagents/service/core/domain/ticketexecution"
-	"naokiagents/service/core/domain/vcs"
-	"naokiagents/service/core/ports/output"
 )
 
 // Resolved is the workspace topology produced by preflight.
@@ -19,32 +15,12 @@ type Resolved struct {
 	Ticket         *ticket.Ticket
 	ProjectID      string
 	OrganizationID string
-	Workspaces     []Workspace
-}
-
-// Workspace is one linked repo ready for bootstrap.
-type Workspace struct {
-	Repo            vcs.Repository
-	Owner           string
-	Name            string
-	ShortName       string
-	Branch          string
-	Provider        output.VCSProvider
-	InstallationRID string
-	Build           *repoimagebuild.Build
-	Naoki           naokifile.Naokifile
-	Env             *interfaces.ResolvedRuntime
-}
-
-// GateFailure is a terminal preflight verdict (not a Go error).
-type GateFailure struct {
-	Reason ticketexecution.StoppedReason
-	Note   string
+	Workspaces     []interfaces.ExecWorkspace
 }
 
 // Session is a bootstrapped workspace environment.
 type Session struct {
-	Env Workspace
+	Env interfaces.ExecWorkspace
 
 	// Face is the unit's name inside its ecosystem — the endpoint container name
 	// for a preview, the boot key for a legacy boot. It is carried separately

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"naokiagents/service/core/application/interfaces"
 	"naokiagents/service/core/application/library/naokifile/completiongate"
 	"naokiagents/service/core/application/library/tracing"
 	"naokiagents/service/core/application/unit"
@@ -36,7 +37,7 @@ func (e *gateEnv) Exec(_ context.Context, command []string, _ string) (unit.Resu
 
 func gateSession(env unit.Executor) []*Session {
 	return []*Session{{
-		Env:     Workspace{ShortName: "api"},
+		Env:     interfaces.ExecWorkspace{ShortName: "api"},
 		Pod:     env,
 		BaseSHA: "basesha",
 	}}

@@ -127,7 +127,7 @@ func (w *turnWriter) persistLLM(msg output.LLMMessage) error {
 	if err != nil {
 		return err
 	}
-	emitCommitted(w.emit, stored)
+	EmitCommitted(w.emit, stored)
 	// Mirror DB append so after_turn chaining can skip full PrepareHistory.
 	w.prepared.History = append(w.prepared.History, msg)
 	return nil

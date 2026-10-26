@@ -170,7 +170,7 @@ func (r Runtime) runTurn(ctx context.Context, in RunTurnInput, events chan<- ses
 		}
 	}
 	for _, row := range in.Prepared.InitialCommitted {
-		emitCommitted(emit, row)
+		sessionlib.EmitCommitted(emit, row)
 	}
 	if events != nil {
 		heartbeatStop := make(chan struct{})
@@ -251,7 +251,7 @@ func (r Runtime) runTurn(ctx context.Context, in RunTurnInput, events chan<- ses
 		if err != nil {
 			return err
 		}
-		emitCommitted(emit, stored)
+		sessionlib.EmitCommitted(emit, stored)
 		return nil
 	}
 	result, err := r.Agent.RunTurn(ctx, interfaces.AgenticAgentTurnRequest{
@@ -320,7 +320,7 @@ func (r Runtime) runTurn(ctx context.Context, in RunTurnInput, events chan<- ses
 		}
 		if text != "" {
 			if row, noticeErr := threadturn.Notice(context.WithoutCancel(ctx), r.Conversations, in.Prepared.OrgID, in.ThreadID, marker, text); noticeErr == nil {
-				emitCommitted(emit, row)
+				sessionlib.EmitCommitted(emit, row)
 			}
 		}
 		r.finishTurn(context.WithoutCancel(ctx), in.Prepared, marker, result.StopReason, false, emit)
@@ -333,7 +333,7 @@ func (r Runtime) runTurn(ctx context.Context, in RunTurnInput, events chan<- ses
 	}
 	if text != "" {
 		if row, noticeErr := threadturn.Notice(context.WithoutCancel(ctx), r.Conversations, in.Prepared.OrgID, in.ThreadID, marker, text); noticeErr == nil {
-			emitCommitted(emit, row)
+			sessionlib.EmitCommitted(emit, row)
 		}
 	}
 	r.finishTurn(context.WithoutCancel(ctx), in.Prepared, marker, "PROVIDER_ERROR", true, emit)
@@ -347,14 +347,6 @@ func (r Runtime) runTurn(ctx context.Context, in RunTurnInput, events chan<- ses
 		note.ID, note.CreatedAt = id, createdAt
 		r.Publish(ctx, in.Ticket.ID, note)
 	}
-}
-
-func emitCommitted(emit func(sessionlib.StreamEvent), row conversations.Message) {
-	position := int64(0)
-	if row.Position != nil {
-		position = *row.Position
-	}
-	emit(sessionlib.StreamEvent{Kind: sessionlib.EventMessageCommitted, MessageID: row.ID, Position: position})
 }
 
 func (r Runtime) finishTurn(
@@ -371,7 +363,7 @@ func (r Runtime) finishTurn(
 		emit(sessionlib.ErrorStreamEvent(err))
 		return
 	}
-	emitCommitted(emit, row)
+	sessionlib.EmitCommitted(emit, row)
 	emit(sessionlib.StreamEvent{Kind: sessionlib.EventTurnEnded, TurnEnded: sessionlib.TurnEndedPayload{
 		Status: string(status), StopReason: stopReason,
 	}})

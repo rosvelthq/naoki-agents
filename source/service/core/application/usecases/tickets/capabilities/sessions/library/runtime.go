@@ -465,7 +465,7 @@ func (r Runtime) RunSessionTurn(ctx context.Context, in TurnInput, leaseID strin
 		if chain == 0 {
 			emit(StreamEvent{Kind: EventKeepalive})
 			for _, row := range prepared.InitialCommitted {
-				emitCommitted(emit, row)
+				EmitCommitted(emit, row)
 			}
 			// Inbound stranded before this turn is drained in send/answer (PreclaimedInbound).
 			// Do not claim pending rows here — mid-turn after_turn must wait for DONE.
@@ -495,7 +495,7 @@ func (r Runtime) RunSessionTurn(ctx context.Context, in TurnInput, leaseID strin
 					r.Logger.Log(domainlog.NewError("session: persist failure notice failed", domainlog.Fields("turn_id", marker.ID, "err", noticeErr.Error())))
 				}
 			} else {
-				emitCommitted(emit, row)
+				EmitCommitted(emit, row)
 			}
 			r.finishTurn(context.WithoutCancel(ctx), prepared, marker, stopReason, head, true, emit)
 			return
@@ -663,7 +663,7 @@ func (r Runtime) runOneAgentTurn(ctx context.Context, in TurnInput, prepared *Pr
 		if noticeErr != nil {
 			return "PERSISTENCE_ERROR", head, noticeErr
 		}
-		emitCommitted(emit, row)
+		EmitCommitted(emit, row)
 	}
 	if err != nil {
 		if agentErr != nil {
@@ -697,7 +697,9 @@ func (r Runtime) runOneAgentTurn(ctx context.Context, in TurnInput, prepared *Pr
 	return result.StopReason, head, nil
 }
 
-func emitCommitted(emit func(StreamEvent), row conversations.Message) {
+// EmitCommitted tells the client that row is durable at its thread position.
+// The agentic runtime emits the same event through it.
+func EmitCommitted(emit func(StreamEvent), row conversations.Message) {
 	position := int64(0)
 	if row.Position != nil {
 		position = *row.Position
@@ -725,7 +727,7 @@ func (r Runtime) finishTurn(
 		emit(ErrorStreamEvent(err))
 		return
 	}
-	emitCommitted(emit, row)
+	EmitCommitted(emit, row)
 	emit(StreamEvent{
 		Kind: EventTurnEnded,
 		TurnEnded: TurnEndedPayload{

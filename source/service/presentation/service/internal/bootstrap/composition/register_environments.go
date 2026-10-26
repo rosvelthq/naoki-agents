@@ -3,7 +3,6 @@ package composition
 import (
 	"time"
 
-	ghblobreader "naokiagents/service/adapters/naokifileblobreader/github"
 	environmentrepo "naokiagents/service/adapters/repositories/environmentrepository/postgresql"
 	"naokiagents/service/core/application/interfaces"
 	agentloophatsu "naokiagents/service/core/application/services/agentloop/engines/hatsu"
@@ -53,13 +52,6 @@ func registerEnvironmentUseCases(app *App, deps RegisterDeps, org func(di.Resolv
 			return wsshellsteps.NewService(), nil
 		})
 	}
-	if deps.VCSRegistry != nil && !deps.JobsEnabled {
-		blobReader := ghblobreader.NewReader(deps.VCSRegistry)
-		AddScoped(app, func(di.Resolver) (resolverepofile.Service, error) {
-			return resolverepofile.NewService(deps.Platform.VCSRepository, blobReader, deps.Platform.Naokifile), nil
-		})
-	}
-
 	environmentCfg := createenvironment.Config{
 		EnvironmentDomain: deps.EnvironmentDomain,
 		PublicBaseURL:     deps.EnvironmentPublicBaseURL,

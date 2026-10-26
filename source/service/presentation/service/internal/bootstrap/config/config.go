@@ -1,6 +1,10 @@
 package config
 
-import "naokiagents/service/presentation/service/internal/bootstrap/env"
+import (
+	"fmt"
+
+	"naokiagents/service/presentation/service/internal/bootstrap/env"
+)
 
 type Config struct {
 	Application          ApplicationConfig
@@ -71,7 +75,7 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	return Config{
+	cfg := Config{
 		Application:          app,
 		Auth:                 loadAuth(),
 		GitHub:               gh,
@@ -90,5 +94,25 @@ func Load() (Config, error) {
 		SupabaseIntegrations: loadSupabaseIntegrations(),
 		Billing:              billing,
 		Appvars:              loadAppvars(),
-	}, nil
+	}
+	if err := cfg.Validate(); err != nil {
+		return Config{}, err
+	}
+	return cfg, nil
+}
+
+// Validate rejects enabled feature families whose required graph roots cannot
+// be registered. Keep these checks with configuration loading so deployment
+// fails before bootstrap reaches a deferred DI resolution.
+func (c Config) Validate() error {
+	if c.Chat.Enabled && !c.Sessions.Enabled {
+		return fmt.Errorf("INTERNAL:CHAT:ENABLED requires INTERNAL:SESSIONS:ENABLED")
+	}
+	if c.Agentic.Enabled && !c.Sessions.Enabled {
+		return fmt.Errorf("INTERNAL:AGENTIC:ENABLED requires INTERNAL:SESSIONS:ENABLED")
+	}
+	if c.Environments.ProviderMode != "" && (c.GitHub.App.AppID == 0 || len(c.GitHub.App.PrivateKey) == 0) {
+		return fmt.Errorf("INTERNAL:POD:DRIVER (or INTERNAL:ENVIRONMENT:PROVIDER) requires EXTERNALS:GITHUB:APP:ID and EXTERNALS:GITHUB:PRIVATE_KEY")
+	}
+	return nil
 }

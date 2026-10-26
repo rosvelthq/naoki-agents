@@ -1,7 +1,6 @@
 package composition
 
 import (
-	ghblobreader "naokiagents/service/adapters/naokifileblobreader/github"
 	outboundemail "naokiagents/service/adapters/outbound/email"
 	outboundslack "naokiagents/service/adapters/outbound/slack"
 	outboundticket "naokiagents/service/adapters/outbound/ticket"
@@ -64,7 +63,6 @@ type WorkerRegisterDeps struct {
 
 	WorkerActivity interfaces.WorkerActivityService
 	ImageSmoker    output.ImageSmoker
-	BlobReader     output.NaokifileBlobReader
 
 	Jobs config.JobsConfig
 
@@ -86,10 +84,6 @@ func RegisterWorkerUseCases(app *App, deps WorkerRegisterDeps) {
 		return
 	}
 
-	if deps.BlobReader == nil {
-		deps.BlobReader = ghblobreader.NewReader(deps.VCSRegistry)
-	}
-
 	AddScoped(app, func(r di.Resolver) (interfaces.JobReadinessService, error) {
 		return jobreadiness.New(
 			di.MustGet[output.TicketRepository](r),
@@ -97,10 +91,6 @@ func RegisterWorkerUseCases(app *App, deps WorkerRegisterDeps) {
 			di.MustGet[output.VCSRepositoryLinkRepository](r),
 			deps.Platform.RepoImageBuild,
 		), nil
-	})
-
-	AddScoped(app, func(r di.Resolver) (resolverepofile.Service, error) {
-		return resolverepofile.NewService(deps.Platform.VCSRepository, deps.BlobReader, deps.Platform.Naokifile), nil
 	})
 
 	registerWorkerWorkspaceUseCases(app, deps)

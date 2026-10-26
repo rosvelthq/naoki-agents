@@ -613,6 +613,7 @@ func RegisterAll(app *App, deps RegisterDeps) error {
 	registerCatalogUseCases(app, deps)
 	registerProjectUseCases(app, deps)
 	registerTicketUseCases(app, deps)
+	registerRepoFileService(app, deps)
 	registerEnvironmentUseCases(app, deps, org)
 	if deps.Chat.Enabled {
 		registerChatUseCases(app, deps)

@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	resolverepofile "naokiagents/service/core/application/services/workspace"
+	buildimage "naokiagents/service/core/application/usecases/workspace/capabilities/images/build"
 	"naokiagents/service/core/ports/output"
 	"naokiagents/service/infrastructure/di"
 	"naokiagents/service/presentation/service/internal/bootstrap/composition"
@@ -37,7 +37,7 @@ func (stubVCSRegistry) ForInstallation(context.Context, string) (output.VCSProvi
 }
 
 // RegisterWorkerUseCases returns early unless it sees both a VCS registry and an
-// Ecosystem, and everything it registers — workspace.Service among them — dies
+// Ecosystem, and everything it registers — the image-build use case among them — dies
 // with that return. The Ecosystem it reads must therefore be the one this literal
 // sets.
 //
@@ -71,7 +71,9 @@ func TestWireWorkers_EcosystemReachesWorkerRegistration(t *testing.T) {
 	deps.App.Build()
 	scope := deps.App.NewScope()
 	defer scope.Close()
-	if _, err := di.Get[resolverepofile.Service](scope); err != nil {
-		t.Fatalf("workspace.Service not registered by the worker path: %v", err)
+	// The image-build use case is registered past that guard, by this path only,
+	// and resolves without other DI dependencies.
+	if _, err := di.Get[*buildimage.UseCase](scope); err != nil {
+		t.Fatalf("build-image use case not registered by the worker path: %v", err)
 	}
 }

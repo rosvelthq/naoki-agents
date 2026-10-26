@@ -50,6 +50,54 @@ func TestLoad_DefaultsWithoutOverrides(t *testing.T) {
 	}
 }
 
+func TestLoad_FeatureDependencies(t *testing.T) {
+	tests := []struct {
+		name string
+		set  map[string]string
+		want string
+	}{
+		{
+			name: "chat requires sessions",
+			set:  map[string]string{"INTERNAL__CHAT__ENABLED": "true", "INTERNAL__SESSIONS__ENABLED": "false"},
+			want: "INTERNAL:CHAT:ENABLED requires INTERNAL:SESSIONS:ENABLED",
+		},
+		{
+			name: "agentic requires sessions",
+			set:  map[string]string{"INTERNAL__AGENTIC__ENABLED": "true", "INTERNAL__SESSIONS__ENABLED": "false"},
+			want: "INTERNAL:AGENTIC:ENABLED requires INTERNAL:SESSIONS:ENABLED",
+		},
+		{
+			name: "environments require GitHub App credentials",
+			set:  map[string]string{"INTERNAL__POD__DRIVER": "mock", "EXTERNALS__GITHUB__APP__ID": "", "EXTERNALS__GITHUB__PRIVATE_KEY": ""},
+			want: "INTERNAL:POD:DRIVER (or INTERNAL:ENVIRONMENT:PROVIDER) requires EXTERNALS:GITHUB:APP:ID and EXTERNALS:GITHUB:PRIVATE_KEY",
+		},
+		{
+			name: "valid dependencies",
+			set: map[string]string{
+				"INTERNAL__CHAT__ENABLED": "true", "INTERNAL__SESSIONS__ENABLED": "true", "INTERNAL__AGENTIC__ENABLED": "true",
+				"INTERNAL__POD__DRIVER": "mock", "EXTERNALS__GITHUB__APP__ID": "1", "EXTERNALS__GITHUB__PRIVATE_KEY": "test-key",
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			for key, value := range tt.set {
+				t.Setenv(key, value)
+			}
+			_, err := config.Load()
+			if tt.want == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("Load() error = %v, want %q", err, tt.want)
+			}
+		})
+	}
+}
+
 func TestLoad_JobsAgenticFromEnv(t *testing.T) {
 	const key = "INTERNAL__JOBS__AGENTIC__ENABLED"
 

@@ -294,7 +294,10 @@ func (u *UseCase) bootEnvironment(ctx context.Context, row *domainenvironment.En
 		}
 	}
 
-	spec := ecosystem.Spec{Name: environmentID, Units: units, TTL: remainingEnvironmentTTL(row.ExpiresAt, time.Now())}
+	spec := ecosystem.Spec{Name: environmentID, Units: units}
+	if decl.Supports(ecosystem.CapTTL) {
+		spec.TTL = remainingEnvironmentTTL(row.ExpiresAt, time.Now())
+	}
 	if decl.Supports(ecosystem.CapLabels) {
 		spec.Labels = envshared.EnvironmentLabels(environmentID)
 	}

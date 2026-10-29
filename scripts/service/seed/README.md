@@ -10,7 +10,7 @@ package — seeding is explicit and out-of-band.
 - `demo` — the UOne demo org (plan 01). One user (`user1@example.com`),
   one organization (`UOne`), one project (`UOne Project`), one internal
   tracker (`UOne Tracker`), the built-in `Naoki Fullstack` agent, and one
-  ticket in `TODO` assigned to that agent. Linking a real GitHub
+  ticket in `TO_DO` assigned to that agent. Linking a real GitHub
   repository is done from the workbench, not the seed.
 - `yasuilab` — Yasui SaaS demo. One user (`yasui@example.com`, password =
   email), organization `Yasui`, project `Yasui Platform`, and the five

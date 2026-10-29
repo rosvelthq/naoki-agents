@@ -9,7 +9,7 @@
  *
  * max_token_capacity is the vendor context window.
  * soft_capacity_limit_percentage is Naoki policy (usually 85%), not a vendor field.
- * supports_vision is per-row (authoritative); hosted DeepSeek V4 is text-only.
+ * supports_vision is per-row (authoritative); hosted deepseek-v4-* is text-only.
  *
  * capabilities JSONB (default {}):
  *   reasoning { levels, default } — dial; adapters map to vendor wire
@@ -43,11 +43,16 @@ INSERT INTO apv_llm_models (
         '{"sampling":{"temperature":{"min":0,"max":1,"default":1,"decimals":1}}}'::jsonb,
         to_timestamp('202601010000', 'YYYYMMDDHH24MI'), NULL),
 
-    -- deepseek (hosted api.deepseek.com V4: text-only)
+    -- deepseek native API. deepseek-flash is DeepSeek-V4.1-Flash-1017 (vision);
+    -- deepseek-v4-flash is retired (migration 20261027060000), kept for billed usage.
+    ('deepseek', 'FLASH', 'deepseek-flash', '1017',
+        1000000, 85, true,
+        '{"sampling":{"temperature":{"min":0,"max":2,"default":1,"decimals":1}}}'::jsonb,
+        TIMESTAMPTZ '2026-10-17 00:00:00+00', NULL),
     ('deepseek', 'V4_FLASH', 'deepseek-v4-flash', '0731',
         1000000, 85, false,
         '{"sampling":{"temperature":{"min":0,"max":2,"default":1,"decimals":1}}}'::jsonb,
-        to_timestamp('202607310000', 'YYYYMMDDHH24MI'), NULL),
+        to_timestamp('202607310000', 'YYYYMMDDHH24MI'), TIMESTAMPTZ '2026-10-27 06:00:00+00'),
     ('deepseek', 'V4_PRO', 'deepseek-v4-pro', '0813',
         1000000, 85, false,
         '{"sampling":{"temperature":{"min":0,"max":2,"default":1,"decimals":1}}}'::jsonb,

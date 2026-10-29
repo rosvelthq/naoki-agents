@@ -41,7 +41,7 @@ func buildEnvironmentLabImage(ctx context.Context, fingerprint, dockerfile strin
 		prefix = "naoki/dev"
 	}
 	localTag := "naoki-environmentlab:local"
-	remoteTag := registry + "/" + prefix + "/naoki-build:" + fingerprint
+	remoteTag := registry + "/" + prefix + "/naoki-build:" + strings.TrimPrefix(fingerprint, "sha256:")
 
 	if out, err := runCmd(ctx, dir, "docker", "build", "-t", localTag, "."); err != nil {
 		return "", fmt.Errorf("docker build: %w\n%s", err, out)

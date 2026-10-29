@@ -61,8 +61,24 @@ FROM (VALUES
         TIMESTAMPTZ '2026-10-23 00:00:00+00'),
 
     -- deepseek native
-    -- Official 2026-09-15: https://api-docs.deepseek.com/quick_start/pricing
-    -- deepseek-v4-flash id still used in Naoki; API serves V4.1-Flash at Flash rates.
+    -- Official 2026-10-27: https://api-docs.deepseek.com/quick_start/pricing
+    ('deepseek', 'deepseek-flash', '1017', 'OFF_PEAK',
+        3000::BIGINT, 150000::BIGINT, 600000::BIGINT,
+        /* utc_active */ NULL::TIME, NULL::TIME,
+        /* prompt_tokens */ 0, NULL::INTEGER,
+        TIMESTAMPTZ '2026-10-17 00:00:00+00'),
+    ('deepseek', 'deepseek-flash', '1017', 'PEAK',
+        6000::BIGINT, 300000::BIGINT, 1200000::BIGINT,
+        /* utc_active */ '01:00:00'::TIME, '04:00:00'::TIME,
+        /* prompt_tokens */ 0, NULL::INTEGER,
+        TIMESTAMPTZ '2026-10-17 00:00:00+00'),
+    ('deepseek', 'deepseek-flash', '1017', 'PEAK',
+        6000::BIGINT, 300000::BIGINT, 1200000::BIGINT,
+        /* utc_active */ '06:00:00'::TIME, '10:00:00'::TIME,
+        /* prompt_tokens */ 0, NULL::INTEGER,
+        TIMESTAMPTZ '2026-10-17 00:00:00+00'),
+    -- deepseek-v4-flash (retired): pricing kept for usage billed against it.
+    -- Official 2026-09-15 (same source).
     ('deepseek', 'deepseek-v4-flash', '0731', 'OFF_PEAK',
         3000::BIGINT, 150000::BIGINT, 600000::BIGINT,
         /* utc_active */ NULL::TIME, NULL::TIME,

@@ -9,7 +9,7 @@ import (
 	"naokiagents/scripts/service-seed/internal/wiring"
 )
 
-// seedTicket creates the demo todo-list ticket in TODO status, assigned to
+// seedTicket creates the demo todo-list ticket in TO_DO status, assigned to
 // the Naoki Fullstack agent. Ticket names are not UNIQUE in the schema; for
 // the demo set we treat (tracker_id, name) as the natural key.
 func seedTicket(ctx context.Context, deps *wiring.Deps, orgID, trackerID, accountID string) error {
@@ -21,8 +21,8 @@ func seedTicket(ctx context.Context, deps *wiring.Deps, orgID, trackerID, accoun
 	switch {
 	case err == nil:
 		_, err = deps.DB.ExecContext(ctx,
-			`UPDATE tkt_tickets SET status = 'TODO', updated_at = now()
-			 WHERE id = $1 AND status <> 'TODO'`,
+			`UPDATE tkt_tickets SET status = 'TO_DO', updated_at = now()
+			 WHERE id = $1 AND status <> 'TO_DO'`,
 			id,
 		)
 		if err != nil {
@@ -38,7 +38,7 @@ func seedTicket(ctx context.Context, deps *wiring.Deps, orgID, trackerID, accoun
 		`INSERT INTO tkt_tickets (
 		    organization_id, ticket_tracker_id, status, substatus, name, description, priority,
 		    creator_account_id, created_at, updated_at
-		 ) VALUES ($1, $2, 'TODO', '', $3, $4, 1, $5, now(), now())
+		 ) VALUES ($1, $2, 'TO_DO', '', $3, $4, 1, $5, now(), now())
 		 RETURNING id`,
 		orgID, trackerID, TicketName, TicketDescription, accountID,
 	).Scan(&id)

@@ -35,7 +35,7 @@ func TestExecute_RecordsBootPhaseSequenceOnSuccess(t *testing.T) {
 	}
 	uc := newPhaseBootUseCase(envRepo, &testutil.MockEcosystem{
 		Decl: ecosystem.Declaration{Driver: "test", Capabilities: []ecosystem.Capability{
-			ecosystem.CapBridgeNet, ecosystem.CapBootCommand, ecosystem.CapPublishedPorts,
+			ecosystem.CapBridgeNet, ecosystem.CapBootCommand, ecosystem.CapPublishedPorts, ecosystem.CapTTL,
 		}},
 		ProvisionFunc: func(_ context.Context, spec ecosystem.Spec) (ecosystem.Provisioned, error) {
 			if spec.TTL != 60*time.Minute {

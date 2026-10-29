@@ -2,7 +2,9 @@ package environmentlab
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -22,11 +24,21 @@ const (
 	backendRepoRID  = int64(1287638916)
 	workerRepoRID   = int64(1287679280)
 	frontendRepoRID = int64(1287638955)
-
-	backendImageFingerprint  = "nsb-environment-backend-v1"
-	workerImageFingerprint   = "nsb-environment-worker-v1"
-	frontendImageFingerprint = "nsb-environment-frontend-v1"
 )
+
+// The image resolver only accepts sha256:<64 hex> fingerprints and looks the
+// image up by that hex as its registry tag, so each lab image gets a stable
+// fingerprint derived from its name.
+var (
+	backendImageFingerprint  = labFingerprint("nsb-environment-backend-v1")
+	workerImageFingerprint   = labFingerprint("nsb-environment-worker-v1")
+	frontendImageFingerprint = labFingerprint("nsb-environment-frontend-v1")
+)
+
+func labFingerprint(name string) string {
+	sum := sha256.Sum256([]byte(name))
+	return "sha256:" + hex.EncodeToString(sum[:])
+}
 
 func environmentFixture() workbench.OrgFixture {
 	return workbench.OrgFixture{

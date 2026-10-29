@@ -211,8 +211,8 @@ stream StreamEnd id="" pos=0
 		},
 		{
 			name: "tool round",
-			// CHARACTERIZATION: starts after an assistant append use the next
-			// response ID, which differs from the buffered assistant row ID.
+			// Chips start after the assistant row is appended; they carry that
+			// row's ID (contract §13.1), not the next response's.
 			steps: []turnTraceStep{
 				{kind: "append", msg: assistant("Looking", "a", "b")},
 				{kind: "start", text: "a"}, {kind: "append", msg: tool("a", "result a")}, {kind: "finish", text: "a"},
@@ -233,21 +233,21 @@ stream ToolCallFinished id="id#2" pos=0 call=a
 call start "b"
 stream ToolCallStarted id="id#1" pos=0 call=b
 call append ""
-create assistant/AGENT id=id#3 content="Looking" calls=[a b]
-broadcast MESSAGE_UPSERT id=id#3
-stream MessageCommitted id="id#3" pos=2
+create assistant/AGENT id=id#1 content="Looking" calls=[a b]
+broadcast MESSAGE_UPSERT id=id#1
+stream MessageCommitted id="id#1" pos=2
 create tool_result/SYSTEM id=id#2 content="ok" calls=[] call=a llm="result a"
 broadcast MESSAGE_UPSERT id=id#2
 stream MessageCommitted id="id#2" pos=3
-create tool_result/SYSTEM id=id#4 content="ok" calls=[] call=b llm="result b"
-broadcast MESSAGE_UPSERT id=id#4
-stream MessageCommitted id="id#4" pos=4
+create tool_result/SYSTEM id=id#3 content="ok" calls=[] call=b llm="result b"
+broadcast MESSAGE_UPSERT id=id#3
+stream MessageCommitted id="id#3" pos=4
 call finish "b"
-stream ToolCallFinished id="id#4" pos=0 call=b
+stream ToolCallFinished id="id#3" pos=0 call=b
 increment ticket
 stream Done id="" pos=0 stop=DONE message="Found" count=1
 view turn_ended status="completed" stop="DONE" text=false
-stream MessageCommitted id="id#5" pos=5
+stream MessageCommitted id="id#4" pos=5
 stream TurnEnded id="" pos=0 status=completed stop=DONE
 stream StreamEnd id="" pos=0
 `,
@@ -271,30 +271,30 @@ call append ""
 call start "a"
 stream ToolCallStarted id="id#1" pos=0 call=a
 call append ""
-create assistant/AGENT id=id#2 content="First" calls=[a]
+create assistant/AGENT id=id#1 content="First" calls=[a]
+broadcast MESSAGE_UPSERT id=id#1
+stream MessageCommitted id="id#1" pos=2
+create tool_result/SYSTEM id=id#2 content="ok" calls=[] call=a llm="first result"
 broadcast MESSAGE_UPSERT id=id#2
-stream MessageCommitted id="id#2" pos=2
-create tool_result/SYSTEM id=id#3 content="ok" calls=[] call=a llm="first result"
-broadcast MESSAGE_UPSERT id=id#3
-stream MessageCommitted id="id#3" pos=3
+stream MessageCommitted id="id#2" pos=3
 call append ""
 call start "a"
-stream ToolCallStarted id="id#4" pos=0 call=a
+stream ToolCallStarted id="id#3" pos=0 call=a
 call append ""
-create assistant/AGENT id=id#1 content="Second" calls=[a]
-broadcast MESSAGE_UPSERT id=id#1
-stream MessageCommitted id="id#1" pos=4
-create tool_result/SYSTEM id=id#5 content="ok" calls=[] call=a llm="second result"
-broadcast MESSAGE_UPSERT id=id#5
-stream MessageCommitted id="id#5" pos=5
+create assistant/AGENT id=id#3 content="Second" calls=[a]
+broadcast MESSAGE_UPSERT id=id#3
+stream MessageCommitted id="id#3" pos=4
+create tool_result/SYSTEM id=id#4 content="ok" calls=[] call=a llm="second result"
+broadcast MESSAGE_UPSERT id=id#4
+stream MessageCommitted id="id#4" pos=5
 call finish "a"
-stream ToolCallFinished id="id#3" pos=0 call=a
+stream ToolCallFinished id="id#2" pos=0 call=a
 call finish "a"
-stream ToolCallFinished id="id#5" pos=0 call=a
+stream ToolCallFinished id="id#4" pos=0 call=a
 increment ticket
 stream Done id="" pos=0 stop=DONE message="Found twice" count=1
 view turn_ended status="completed" stop="DONE" text=false
-stream MessageCommitted id="id#6" pos=6
+stream MessageCommitted id="id#5" pos=6
 stream TurnEnded id="" pos=0 status=completed stop=DONE
 stream StreamEnd id="" pos=0
 `,
@@ -311,22 +311,23 @@ history system="system" user="question"
 call append ""
 call start "a"
 stream ToolCallStarted id="id#1" pos=0 call=a
-create assistant/AGENT id=id#2 content="Please approve" calls=[a]
-broadcast MESSAGE_UPSERT id=id#2
-stream MessageCommitted id="id#2" pos=2
+create assistant/AGENT id=id#1 content="Please approve" calls=[a]
+broadcast MESSAGE_UPSERT id=id#1
+stream MessageCommitted id="id#1" pos=2
 increment ticket
 stream Done id="" pos=0 stop=AWAITING_USER message="" count=1
 view turn_ended status="completed" stop="AWAITING_USER" text=false
-stream MessageCommitted id="id#3" pos=3
+stream MessageCommitted id="id#2" pos=3
 stream TurnEnded id="" pos=0 status=completed stop=AWAITING_USER
 stream StreamEnd id="" pos=0
 `,
 		},
 		{
 			name: "second append fails", failCreate: 2,
-			// CHARACTERIZATION: a complete tool round is persisted row by row;
-			// failure leaves the assistant without its tool result, and the
-			// propagated append error is classified as PROVIDER_ERROR.
+			// A tool round is persisted row by row: a failure leaves the
+			// assistant without its tool result (the next load repairs the
+			// history), and the turn ends as PERSISTENCE_ERROR, not a provider
+			// failure.
 			steps:      []turnTraceStep{{kind: "append", msg: assistant("Looking", "a")}, {kind: "append", msg: tool("a", "result a")}},
 			result:     interfaces.SessionAgentTurnResult{StopReason: "DONE"},
 			wantErrors: "append: <nil>\nappend: create failed",
@@ -344,17 +345,17 @@ stream Error id="" pos=0 error="create failed"
 view notice status="" stop="" text=true
 notice "The turn failed before it could finish. Please try again."
 stream MessageCommitted id="id#3" pos=3
-view turn_ended status="failed" stop="PROVIDER_ERROR" text=false
+view turn_ended status="failed" stop="PERSISTENCE_ERROR" text=false
 stream MessageCommitted id="id#4" pos=4
-stream TurnEnded id="" pos=0 status=failed stop=PROVIDER_ERROR
+stream TurnEnded id="" pos=0 status=failed stop=PERSISTENCE_ERROR
 stream StreamEnd id="" pos=0
 `,
 		},
 		{
 			name: "read-back fails after persist", failRead: true,
-			// CHARACTERIZATION: broadcast precedes read-back; a stored and
-			// broadcast row has no MessageCommitted if read-back fails. The
-			// propagated callback failure is classified as PROVIDER_ERROR.
+			// Broadcast precedes read-back: a stored and broadcast row has no
+			// MessageCommitted if read-back fails (clients dedupe by ID), and
+			// the turn ends as PERSISTENCE_ERROR.
 			steps:      []turnTraceStep{{kind: "append", msg: assistant("Stored")}},
 			result:     interfaces.SessionAgentTurnResult{StopReason: "DONE"},
 			wantErrors: "append: read-back failed",
@@ -369,9 +370,9 @@ stream Error id="" pos=0 error="read-back failed"
 view notice status="" stop="" text=true
 notice "The turn failed before it could finish. Please try again."
 stream MessageCommitted id="id#2" pos=3
-view turn_ended status="failed" stop="PROVIDER_ERROR" text=false
+view turn_ended status="failed" stop="PERSISTENCE_ERROR" text=false
 stream MessageCommitted id="id#3" pos=4
-stream TurnEnded id="" pos=0 status=failed stop=PROVIDER_ERROR
+stream TurnEnded id="" pos=0 status=failed stop=PERSISTENCE_ERROR
 stream StreamEnd id="" pos=0
 `,
 		},
@@ -447,8 +448,8 @@ stream StreamEnd id="" pos=0
 		},
 		{
 			name: "stream reset between buffered rounds",
-			// CHARACTERIZATION: starting a second assistant round seals the
-			// first with a synthetic tool failure. Streamed text belongs only
+			// Starting a second assistant round seals the first with a
+			// synthetic tool failure, so no stored round is left incomplete. Streamed text belongs only
 			// to its own assistant even while both rows await persistence.
 			steps: []turnTraceStep{
 				{kind: "delta", text: "First"}, {kind: "append", msg: assistant("", "a")},

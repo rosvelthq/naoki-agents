@@ -666,7 +666,7 @@ func (r Runtime) runOneAgentTurn(ctx context.Context, in TurnInput, prepared *Pr
 		EmitCommitted(emit, row)
 	}
 	if err != nil {
-		if agentErr != nil {
+		if agentErr != nil && writer.persistErr == nil {
 			return "PROVIDER_ERROR", head, err
 		}
 		return "PERSISTENCE_ERROR", head, err

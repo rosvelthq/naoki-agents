@@ -28,6 +28,13 @@ type turnWriter struct {
 	assistantIDs     []string
 	toolPersistIDs   map[string][]string
 	toolFinishedIDs  map[string][]string
+	// callOwners maps a call to the assistant row that made it. Chips are
+	// announced when the tool starts executing, after that row was appended,
+	// so the active response ID already belongs to the next response.
+	callOwners map[string]string
+	// persistErr is the first append failure. The agent loop returns it as its
+	// own error, so the turn must not blame the provider for it.
+	persistErr error
 }
 
 func newTurnWriter(tickets output.TicketRepository, conversations ConversationHistory, publish func(context.Context, string, ticket.Message), emit func(StreamEvent), prepared *PreparedRun) *turnWriter {
@@ -40,6 +47,7 @@ func newTurnWriter(tickets output.TicketRepository, conversations ConversationHi
 		journal:         &ToolRoundJournal{},
 		toolPersistIDs:  make(map[string][]string),
 		toolFinishedIDs: make(map[string][]string),
+		callOwners:      make(map[string]string),
 	}
 }
 
@@ -148,7 +156,11 @@ func (w *turnWriter) append(_ context.Context, msg output.LLMMessage, meta inter
 		msg.Content = w.streamedContent.String()
 	}
 	if msg.Role == output.LLMRoleAssistant {
-		w.assistantIDs = append(w.assistantIDs, w.ensureResponseID())
+		id := w.ensureResponseID()
+		w.assistantIDs = append(w.assistantIDs, id)
+		for _, call := range msg.ToolCalls {
+			w.callOwners[call.ID] = id
+		}
 		w.activeResponseID = ""
 		w.streamedContent.Reset()
 	} else if strings.HasPrefix(string(msg.Role), "tool:") {
@@ -157,10 +169,14 @@ func (w *turnWriter) append(_ context.Context, msg output.LLMMessage, meta inter
 		w.toolPersistIDs[callID] = append(w.toolPersistIDs[callID], id)
 		w.toolFinishedIDs[callID] = append(w.toolFinishedIDs[callID], id)
 	}
-	if w.messageIDErr != nil {
-		return w.messageIDErr
+	err := w.messageIDErr
+	if err == nil {
+		err = w.flushJournal(w.journal.Push(msg))
 	}
-	return w.flushJournal(w.journal.Push(msg))
+	if err != nil && w.persistErr == nil {
+		w.persistErr = err
+	}
+	return err
 }
 
 func (w *turnWriter) delta(_ context.Context, delta string) {
@@ -172,9 +188,13 @@ func (w *turnWriter) delta(_ context.Context, delta string) {
 }
 
 func (w *turnWriter) toolStarted(_ context.Context, callID, name string, args []byte, preview string) {
+	owner, ok := w.callOwners[callID]
+	if !ok {
+		owner = w.ensureResponseID()
+	}
 	w.emit(StreamEvent{
 		Kind:      EventToolCallStarted,
-		MessageID: w.ensureResponseID(),
+		MessageID: owner,
 		ToolCallStarted: ToolCallStartedPayload{
 			CallID:  callID,
 			Name:    name,
@@ -185,6 +205,8 @@ func (w *turnWriter) toolStarted(_ context.Context, callID, name string, args []
 }
 
 func (w *turnWriter) toolFinished(_ context.Context, callID, status, preview string) {
+	// Call IDs are unique within one response, not within a thread.
+	delete(w.callOwners, callID)
 	w.emit(StreamEvent{
 		Kind:      EventToolCallFinished,
 		MessageID: w.popID(w.toolFinishedIDs, callID),

@@ -4,6 +4,10 @@
 # Host port defaults to 11032 (macOS AirPlay often binds :5000).
 # Override: REGISTRY_HOST_PORT=5500 docker compose up -d compose-registry
 # Probe:       curl -sS http://127.0.0.1:11032/v2/
+# Reaper (docker/registry/naoki-registry.sh): removes tags unused for 72h and garbage-collects their blobs;
+#   dry-run with REAPER_DRY_RUN=1 docker compose up -d compose-registry.
+#   registry:3 on purpose: registry:2 garbage-collect --delete-untagged deletes the
+#   child manifests of kept multi-platform (OCI index) images.
 #
 # Pair with INTERNAL__OCI__REGISTRY / .env.example in presentation/service.
 
@@ -24,13 +28,24 @@ services:
       - supabase
 
   compose-registry:
-    image: registry:2
+    image: registry:3
+    entrypoint: ["/bin/sh", "/usr/local/bin/naoki-registry.sh"]
+    command: ["/etc/distribution/config.yml"]
+    restart: unless-stopped
+    environment:
+      REGISTRY_LOG_LEVEL: info
+      REAPER_FIRST_DELAY: "${REAPER_FIRST_DELAY:-600}"
+      REAPER_INTERVAL: "${REAPER_INTERVAL:-21600}"
+      REAPER_QUIET_MINUTES: "${REAPER_QUIET_MINUTES:-10}"
+      REAPER_MAX_AGE_HOURS: "${REAPER_MAX_AGE_HOURS:-72}"
+      REAPER_DRY_RUN: "${REAPER_DRY_RUN:-0}"
     # Bind all interfaces so Lima/containerd VMs can reach the host port.
     # Host-only binding example: "127.0.0.1:11032:5000".
     ports:
       - "${REGISTRY_HOST_PORT:-11032}:5000"
     volumes:
       - registry-data:/var/lib/registry
+      - ./docker/registry/naoki-registry.sh:/usr/local/bin/naoki-registry.sh:ro
 
 networks:
   supabase:

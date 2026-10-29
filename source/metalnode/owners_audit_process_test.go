@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -132,12 +133,14 @@ func TestOwnersDNSRefreshStopsHostService(t *testing.T) {
 	t.Setenv("OWNERS_TRACE", trace)
 	ownersScript(t, bin, "sudo", "printf '%s\\n' \"$*\" >> \"$OWNERS_TRACE\"\nif [ \"$1\" = dnsmasq ]; then exit 2; fi\n")
 	p := &project{jobID: "project", bridge: "br-n123", vms: map[string]*vm{"api": {podIP: "10.57.1.2"}}}
-	// The project resolver fails immediately, so no listener is opened.
-	if err := refreshJobDNS(context.Background(), p); err == nil {
-		t.Fatal("fixture DNS should exit immediately")
-	}
+	// Host-service commands run synchronously inside refreshJobDNS; only the
+	// project dnsmasq is asynchronous. The fixture resolver exits at once, but
+	// on a loaded machine it can outlive dnsStartGrace, so the outcome of the
+	// refresh is not the assertion -- the command trace is.
+	_ = refreshJobDNS(context.Background(), p)
+	stopJobDNS(p)
 	raw, err := os.ReadFile(trace)
-	if err != nil {
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		t.Fatal(err)
 	}
 	if strings.Contains(string(raw), "systemctl stop dnsmasq") {

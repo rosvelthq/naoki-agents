@@ -21,6 +21,6 @@ type UserIdentity struct {
 	// Empty when the provider issues non-expiring tokens.
 	RefreshToken          string
 	RefreshTokenExpiresAt *time.Time
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
+	CreatedAt             time.Time
+	UpdatedAt             time.Time
 }

@@ -51,7 +51,7 @@ File: `handlers/integrations/link_repository.go`
 
 ## Effects
 
-- **DB:** `vcs_repositories`, `vcs_repository_links` (names per schema).
+- **DB:** `vcs_repositories`, `vcs_links` (names per schema).
 - **Job:** [NAOKIFILE evaluation](../../jobs/run-naokifile-evaluation.md) — enqueued in same tx as link insert (`idempotencySuffix` empty).
 
 ## Response
@@ -66,4 +66,4 @@ File: `handlers/integrations/link_repository.go`
 
 - Route: `routes.go`
 - Handler: `link_repository.go`
-- Use case: `usecases/vcs/repositories/link/use_case.go`
+- Use case: `usecases/vcs/resources/links/create/create_link_usecase.go`

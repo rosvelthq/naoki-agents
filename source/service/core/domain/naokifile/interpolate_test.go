@@ -110,4 +110,3 @@ func TestInterpolate_LeavesNkiReferencesForBoot(t *testing.T) {
 		t.Fatalf("mixed = %q", got)
 	}
 }
-

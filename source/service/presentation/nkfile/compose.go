@@ -21,15 +21,15 @@ type composeDocument struct {
 }
 
 type composeService struct {
-	Image       string                               `yaml:"image"`
-	Entrypoint  []string                             `yaml:"entrypoint"`
-	Command     []string                             `yaml:"command"`
-	WorkingDir  string                               `yaml:"working_dir,omitempty"`
-	Environment map[string]string                    `yaml:"environment,omitempty"`
-	Volumes     []string                             `yaml:"volumes,omitempty"`
-	Ports       []string                             `yaml:"ports,omitempty"`
-	Labels      map[string]string                    `yaml:"labels,omitempty"`
-	Networks    map[string]composeNetworkAttachment  `yaml:"networks,omitempty"`
+	Image       string                              `yaml:"image"`
+	Entrypoint  []string                            `yaml:"entrypoint"`
+	Command     []string                            `yaml:"command"`
+	WorkingDir  string                              `yaml:"working_dir,omitempty"`
+	Environment map[string]string                   `yaml:"environment,omitempty"`
+	Volumes     []string                            `yaml:"volumes,omitempty"`
+	Ports       []string                            `yaml:"ports,omitempty"`
+	Labels      map[string]string                   `yaml:"labels,omitempty"`
+	Networks    map[string]composeNetworkAttachment `yaml:"networks,omitempty"`
 }
 
 // composeNetworkAttachment is Compose v3 per-service network config (aliases).

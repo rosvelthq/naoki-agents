@@ -9,10 +9,10 @@ import (
 func TestNormalizeVerdict(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
-		name     string
-		verdict  ticket.EvaluationVerdict
-		conf     int
-		want     ticket.EvaluationVerdict
+		name    string
+		verdict ticket.EvaluationVerdict
+		conf    int
+		want    ticket.EvaluationVerdict
 	}{
 		{"E-192-01 heavy execute high conf", ticket.VerdictExecute, 90, ticket.VerdictExecute},
 		{"decompose high conf", ticket.VerdictDecompose, 90, ticket.VerdictDecompose},

@@ -4,8 +4,6 @@ package naokifile
 // alongside [ParseResult] through the evaluation flow so adapters can log
 // which source was used and the orchestrator can decide whether to propose
 // a commit or surface a "supersede" prompt.
-//
-// Spec: .context/plan/IP-184/07-virtual-naokifile-and-per-repo-eval.md
 type Origin string
 
 const (

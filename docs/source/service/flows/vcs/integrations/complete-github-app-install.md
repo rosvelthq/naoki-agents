@@ -65,4 +65,4 @@ Package: `core/application/usecases/vcs/installations/complete`
 
 - Route: `routes.go` (auth-only `protected` mux)
 - Handler: `handlers/integrations/install_callback.go`
-- Use case: `usecases/vcs/installations/complete/use_case.go`
+- Use case: `usecases/vcs/capabilities/installations/complete/complete_installation_usecase.go`

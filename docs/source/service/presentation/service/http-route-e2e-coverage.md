@@ -1,10 +1,10 @@
 # HTTP API route coverage (integration E2E)
 
-Maps each route in [`source/service/adapters/httpapi/platform/routes.go`](../../../../../source/service/adapters/httpapi/platform/routes.go) to tests under [`source/service/presentation/service/e2e/httpapi/`](../../../../../source/service/presentation/service/e2e/httpapi/).
+This partial map links routes in [`source/service/adapters/httpapi/platform/routes.go`](../../../../../source/service/adapters/httpapi/platform/routes.go) to tests under [`source/service/presentation/service/e2e/httpapi/`](../../../../../source/service/presentation/service/e2e/httpapi/).
 
 **L1** — at least one happy-path (2xx) hit. **L2–L5** — **L2** transport/auth (e.g. `401`); **L3** org scope / isolation (e.g. `400`/`403`); **L4** validation/domain (e.g. `400`/`404`); **L5** boundary (pagination, empty lists). See [`e2e-integration-tests.md`](e2e-integration-tests.md) for layout and how to run.
 
-**OpenAPI:** [`source/service/adapters/httpapi/platform/docs/openapi.yaml`](../../../../../source/service/adapters/httpapi/platform/docs/openapi.yaml) (prefer over `legacy/src/presentation/api/docs/openapi.yaml` for the current service).
+**OpenAPI:** [`source/service/adapters/httpapi/platform/docs/openapi.yaml`](../../../../../source/service/adapters/httpapi/platform/docs/openapi.yaml).
 
 | ID | Method | Path | L1 (happy path) | Notes / L2–L5 |
 |----|--------|------|-----------------|---------------|
@@ -16,16 +16,13 @@ Maps each route in [`source/service/adapters/httpapi/platform/routes.go`](../../
 | 4 | `POST` | `/v1/auth/refresh` | `auth/auth_test.go` `TestHTTPAPI_Auth_L4_Refresh*` (no signup) | L4 invalid/missing token |
 | 5 | `POST` | `/v1/auth/logout` | — | L2 missing/malformed `Authorization` (no signup-dependent L1) |
 | 5b | `GET` | `/v1/me/organizations` | — | Skipped (depended on signup) |
-| 6 | `POST` | `/v1/projects` | `projects/projects_repos_directives_test.go` `TestHTTPAPI_Projects_L1_CreateListGetDelete`; helpers elsewhere | L4 `TestHTTPAPI_Projects_L4_CreateMissingName` |
-| 7 | `GET` | `/v1/projects` | List in L1; `TestHTTPAPI_Projects_L5_ListPagination`; `security/middleware_test.go`; `security/pagination_test.go` | L3 org; L5 pagination |
-| 8 | `GET` | `/v1/projects/{projectId}` | `TestHTTPAPI_Projects_L1_CreateListGetDelete` | L4 `TestHTTPAPI_Projects_L4_GetUnknownProjectID` |
-| 9 | `DELETE` | `/v1/projects/{projectId}` | `TestHTTPAPI_Projects_L1_CreateListGetDelete` | — |
-| 10 | `POST` | `/v1/projects/{projectId}/repositories` | `TestHTTPAPI_Projects_L1_Repositories` | — |
-| 11 | `GET` | `/v1/projects/{projectId}/repositories` | `TestHTTPAPI_Projects_L1_Repositories`; `TestHTTPAPI_Projects_L5_RepositoriesListPagination` | L5 |
-| 12 | `DELETE` | `/v1/projects/{projectId}/repositories` | `TestHTTPAPI_Projects_L1_Repositories` | — |
-| 13 | `POST` | `/v1/projects/{projectId}/directives` | `TestHTTPAPI_Projects_L1_Directives`; `directives_negative_test.go` | L4 in `directives_negative_test.go` |
-| 14 | `GET` | `/v1/projects/{projectId}/directives` | `TestHTTPAPI_Projects_L1_Directives`; `TestHTTPAPI_Projects_L5_DirectivesListPagination` | L4/L5 |
-| 15 | `DELETE` | `/v1/projects/{projectId}/directives/{directiveId}` | `TestHTTPAPI_Projects_L1_Directives` | L4 `TestHTTPAPI_Projects_L4_RemoveDirectiveUnknownID` |
+| 6 | `POST` | `/v1/projects` | `security/cross_org_test.go`; `security/pagination_test.go` | Used to set up security tests |
+| 7 | `GET` | `/v1/projects` | `security/cross_org_test.go` | L2/L3 in `security/middleware_test.go`; L5 in `security/pagination_test.go` |
+| 8 | `GET` | `/v1/projects/{projectId}` | — | — |
+| 9 | `DELETE` | `/v1/projects/{projectId}` | — | — |
+| 10 | `POST` | `/v1/projects/{projectId}/repository-links` | — | — |
+| 11 | `GET` | `/v1/projects/{projectId}/repository-links` | — | — |
+| 12 | `DELETE` | `/v1/projects/{projectId}/repository-links/{linkId}` | — | — |
 | 16 | `GET` | `/v1/projects/{projectId}/ticket-trackers` | `trackers/trackers_test.go`; helpers in `tickets`, `security/pagination_test.go` | L5 `TestHTTPAPI_Trackers_L5_ListPagination` |
 | 17 | `GET` | `/v1/ticket-trackers/{ticketTrackerId}` | `trackers/trackers_test.go` `TestHTTPAPI_Trackers_L1_ListAndGet` | L4 `TestHTTPAPI_Trackers_L4_GetUnknownID` |
 | 18 | `DELETE` | `/v1/ticket-trackers/{ticketTrackerId}` | `trackers/trackers_test.go` `TestHTTPAPI_Trackers_L1_DeleteTracker_Isolated` | L4 `TestHTTPAPI_Trackers_L4_DeleteUnknownID` |

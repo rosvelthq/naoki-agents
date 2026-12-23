@@ -7,8 +7,6 @@
 // and be exercised end-to-end. The Build/Verify/Publish methods record
 // state in a process-local cache; Exists consults that cache. Replacing
 // the cache with a real registry/CodeBuild client is a focused diff.
-//
-// Spec: .context/plan/IP-184/09-agentic-repo-evaluation-worker.md.
 package ecs
 
 import (

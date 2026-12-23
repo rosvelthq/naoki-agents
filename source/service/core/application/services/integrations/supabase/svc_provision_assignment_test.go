@@ -15,8 +15,8 @@ type statusErr struct {
 	msg  string
 }
 
-func (e statusErr) Error() string          { return e.msg }
-func (e statusErr) HTTPStatusCode() int    { return e.code }
+func (e statusErr) Error() string       { return e.msg }
+func (e statusErr) HTTPStatusCode() int { return e.code }
 
 type provisionRepo struct {
 	output.SupabaseIntegrationRepository

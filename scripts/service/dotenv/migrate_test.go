@@ -4,7 +4,7 @@ import "testing"
 
 func TestMigrateEnvMap_uppercasesKeys(t *testing.T) {
 	got := migrateEnvMap(map[string]string{
-		"presentation_api__port": "9090",
+		"presentation_api__port":    "9090",
 		" INTERNAL__CHAT__ENABLED ": "true",
 	})
 	if got["PRESENTATION_API__PORT"] != "9090" {

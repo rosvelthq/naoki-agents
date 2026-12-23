@@ -5,7 +5,7 @@ const (
 	MaxAttachmentsPerMessage = 4
 
 	AttachmentPurposeContext = "context"
-	AttachmentPurposeAsset     = "asset"
+	AttachmentPurposeAsset   = "asset"
 )
 
 // MessageAttachment is a persisted link between a message and a stored image.

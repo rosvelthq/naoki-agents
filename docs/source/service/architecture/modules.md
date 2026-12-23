@@ -134,7 +134,7 @@ The 5 service extractions from the modularization were driven by this checklist:
 3. Add use case packages under the module directory
 4. If multiple modules will call the same logic, add a service under `core/application/services/<name>/`
 5. Add repository ports in `core/ports/output/` and implementations in `adapters/repositories/`
-6. Wire adapters in `presentation/service/internal/bootstrap/bootstrap.go`
+6. Wire adapters in `presentation/service/internal/bootstrap/wire/` or `composition/`
 
 ## Adding to an existing module
 

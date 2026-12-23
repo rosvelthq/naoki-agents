@@ -10,7 +10,7 @@ import (
 
 type repo struct{ settings runtimesettings.Settings }
 
-func (r *repo) Get(context.Context, string) (runtimesettings.Settings, error) { return r.settings, nil }
+func (r *repo) Get(context.Context, string) (runtimesettings.Settings, error)  { return r.settings, nil }
 func (r *repo) Upsert(context.Context, string, runtimesettings.Settings) error { return nil }
 
 func TestExecuteReturnsSettings(t *testing.T) {

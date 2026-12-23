@@ -21,7 +21,7 @@ port = 11029
 [studio]
 port = 11023
 
-[inbucket]
+[local_smtp]
 port = 11024
 pop3_port = 11026
 

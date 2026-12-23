@@ -7,13 +7,13 @@ import (
 )
 
 type UseCase struct {
-	org          input.CurrentOrganization
-	orgs         output.OrganizationRepository
-	plans        output.BillingPlanRepository
-	subs         output.BillingSubscriptionRepository
-	provider     output.BillingProvider
-	successURL   string
-	cancelURL    string
+	org        input.CurrentOrganization
+	orgs       output.OrganizationRepository
+	plans      output.BillingPlanRepository
+	subs       output.BillingSubscriptionRepository
+	provider   output.BillingProvider
+	successURL string
+	cancelURL  string
 }
 
 func NewUseCase(

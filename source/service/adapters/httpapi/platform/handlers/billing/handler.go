@@ -7,10 +7,10 @@ import (
 )
 
 type Handler struct {
-	listPlans             *listplans.UseCase
-	checkoutWebhook       *checkoutwebhook.UseCase
-	subscriptionWebhook   *subscriptionwebhook.UseCase
-	stripeWebhookSecret   string
+	listPlans           *listplans.UseCase
+	checkoutWebhook     *checkoutwebhook.UseCase
+	subscriptionWebhook *subscriptionwebhook.UseCase
+	stripeWebhookSecret string
 }
 
 func NewHandler(

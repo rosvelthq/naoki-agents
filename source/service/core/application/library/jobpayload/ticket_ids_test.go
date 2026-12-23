@@ -3,11 +3,11 @@ package jobpayload_test
 import (
 	"testing"
 
+	"naokiagents/service/core/application/library/jobenqueue"
 	codereviewenqueue "naokiagents/service/core/application/library/jobenqueue/codereview"
+	sendemailenqueue "naokiagents/service/core/application/library/jobenqueue/sendemail"
 	evalenqueue "naokiagents/service/core/application/library/jobenqueue/ticketsevaluation"
 	execenqueue "naokiagents/service/core/application/library/jobenqueue/ticketsexecution"
-	"naokiagents/service/core/application/library/jobenqueue"
-	sendemailenqueue "naokiagents/service/core/application/library/jobenqueue/sendemail"
 	"naokiagents/service/core/application/library/jobpayload"
 )
 

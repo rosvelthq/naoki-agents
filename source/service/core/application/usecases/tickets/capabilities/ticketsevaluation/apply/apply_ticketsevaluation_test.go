@@ -195,10 +195,10 @@ func (*fakeQueue) ClaimCapped(context.Context, string, job.Kind, job.Caps) (job.
 func (*fakeQueue) Complete(context.Context, job.Lease, job.LogStatus, string, json.RawMessage) error {
 	panic("unused")
 }
-func (*fakeQueue) Fail(context.Context, job.Lease, string, time.Time) error  { panic("unused") }
-func (*fakeQueue) Cancel(context.Context, string) error                      { panic("unused") }
+func (*fakeQueue) Fail(context.Context, job.Lease, string, time.Time) error      { panic("unused") }
+func (*fakeQueue) Cancel(context.Context, string) error                          { panic("unused") }
 func (*fakeQueue) ListByKeys(context.Context, []string, bool) ([]job.Job, error) { return nil, nil }
-func (*fakeQueue) GetByID(context.Context, string) (*job.Job, error) { panic("unused") }
+func (*fakeQueue) GetByID(context.Context, string) (*job.Job, error)             { panic("unused") }
 func (*fakeQueue) GetByIDs(context.Context, []string) (map[string]*job.Job, error) {
 	return map[string]*job.Job{}, nil
 }

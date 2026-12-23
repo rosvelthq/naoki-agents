@@ -14,10 +14,10 @@ import (
 type Kind string
 
 const (
-	KindEvaluated     Kind = "EVALUATED"
-	KindExecuted      Kind = "EXECUTED"
-	KindDecomposed    Kind = "DECOMPOSED"
-	KindReviewed      Kind = "REVIEWED"
+	KindEvaluated  Kind = "EVALUATED"
+	KindExecuted   Kind = "EXECUTED"
+	KindDecomposed Kind = "DECOMPOSED"
+	KindReviewed   Kind = "REVIEWED"
 
 	// KindMoved replaces KindStatusUpdated. Emitted on every (status,
 	// substatus, agentic) move. Payload carries from/to/actor/reason.
@@ -44,9 +44,9 @@ type Event struct {
 	ID             string
 	OrganizationID string
 	TicketID       string
-	JobID     string
-	Kind      Kind
-	Status    Status
-	Payload   json.RawMessage
-	CreatedAt time.Time
+	JobID          string
+	Kind           Kind
+	Status         Status
+	Payload        json.RawMessage
+	CreatedAt      time.Time
 }

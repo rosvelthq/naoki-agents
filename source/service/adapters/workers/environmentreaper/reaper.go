@@ -24,6 +24,7 @@ type ListEnvironmentsFn func(ctx context.Context) ([]EnvironmentCandidate, error
 type DestroyFn func(ctx context.Context, orgID, environmentID string) error
 type ExistsFn func(ctx context.Context, environmentID string) (bool, error)
 type MarkGoneFn func(ctx context.Context, orgID, environmentID string) error
+
 // SweepFn runs extra per-tick work (preview limits); nil skips it.
 type SweepFn func(ctx context.Context) error
 

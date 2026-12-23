@@ -14,11 +14,11 @@ type Binding struct {
 
 // CatalogEntry is a platform-owned Action definition (not user-authored YAML).
 type CatalogEntry struct {
-	Kind            ActionKind
-	Title           string
-	Description     string
-	Trigger         string
-	DefaultEnabled  bool
+	Kind           ActionKind
+	Title          string
+	Description    string
+	Trigger        string
+	DefaultEnabled bool
 }
 
 // Catalog is the Actions users can enable on a project.

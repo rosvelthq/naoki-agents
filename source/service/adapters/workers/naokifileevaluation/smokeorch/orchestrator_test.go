@@ -34,7 +34,9 @@ func (f *fakeVars) GetByName(context.Context, string, string, string, variable.V
 func (f *fakeVars) Upsert(context.Context, variable.Variable, []variable.ValueTarget) error {
 	return nil
 }
-func (f *fakeVars) Delete(context.Context, string, string, string, variable.ValueTarget) error { return nil }
+func (f *fakeVars) Delete(context.Context, string, string, string, variable.ValueTarget) error {
+	return nil
+}
 func (f *fakeVars) ResolveInjectMap(context.Context, string, string, variable.ValueTarget, string) (map[string]string, error) {
 	if f.inject == nil {
 		return map[string]string{}, nil

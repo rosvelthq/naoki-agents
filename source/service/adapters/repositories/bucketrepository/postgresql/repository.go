@@ -27,10 +27,10 @@ func scanBucket(row interface {
 	Scan(dest ...any) error
 }) (storageobject.Bucket, error) {
 	var (
-		b      storageobject.Bucket
-		orgID  sql.NullString
-		slug   sql.NullString
-		scope  string
+		b     storageobject.Bucket
+		orgID sql.NullString
+		slug  sql.NullString
+		scope string
 	)
 	if err := row.Scan(&b.ID, &scope, &orgID, &slug, &b.StorageName, &b.CreatedAt); err != nil {
 		return storageobject.Bucket{}, err

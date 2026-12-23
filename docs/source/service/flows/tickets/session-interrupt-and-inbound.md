@@ -60,10 +60,6 @@ Pressure does not affect future enqueues; each enqueue still uses `after_turn` u
 - Interrupt leaves pending inbound rows untouched for edit / pressure / retract until the user starts another turn.
 - Thread order uses `thr_messages.published_at` (agent reading order). `created_at` stays enqueue/create time. Queued inbound inserts with `published_at = NULL`; claim sets `published_at = now()`. List: `ORDER BY published_at ASC NULLS LAST, id`.
 
-## Related issues
-
-`.context/issues/session-interrupt-and-inbound-pr.md`, `session-agent-interrupt-missing.md`, `session-inbound-message-queue-modes.md`.
-
 ## Workbench (dev UI)
 
 Session page (`AppSessionPage`):

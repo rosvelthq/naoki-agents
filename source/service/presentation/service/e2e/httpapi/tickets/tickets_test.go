@@ -17,11 +17,11 @@ import (
 // Step 27 / routes 19–24: tickets CRUD, list, transition.
 
 type ticketSummaryDTO struct {
-	ID          string  `json:"id"`
-	Name        string  `json:"name"`
-	Status      string  `json:"status"`
-	Priority    int     `json:"priority"`
-	Confidence  *int    `json:"confidence,omitempty"`
+	ID         string  `json:"id"`
+	Name       string  `json:"name"`
+	Status     string  `json:"status"`
+	Priority   int     `json:"priority"`
+	Confidence *int    `json:"confidence,omitempty"`
 	Effort     *string `json:"effort,omitempty"`
 }
 
@@ -32,7 +32,7 @@ type ticketDTO struct {
 	Status      string  `json:"status"`
 	Priority    int     `json:"priority"`
 	Confidence  *int    `json:"confidence,omitempty"`
-	Effort     *string `json:"effort,omitempty"`
+	Effort      *string `json:"effort,omitempty"`
 }
 
 func createProjectAndTrackerID(t *testing.T, baseURL, token, orgID string) (projectID, trackerID string) {

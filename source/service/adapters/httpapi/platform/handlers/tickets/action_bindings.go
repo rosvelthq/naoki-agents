@@ -19,7 +19,7 @@ type ActionBindingDTO struct {
 	Trigger        string `json:"trigger"`
 	Enabled        bool   `json:"enabled"`
 	DefaultEnabled bool   `json:"defaultEnabled"`
-	Bound           bool   `json:"bound"`
+	Bound          bool   `json:"bound"`
 }
 
 func (h *Handler) ListActionBindings(w http.ResponseWriter, r *http.Request) {
@@ -46,7 +46,7 @@ func (h *Handler) ListActionBindings(w http.ResponseWriter, r *http.Request) {
 			Trigger:        it.Trigger,
 			Enabled:        it.Enabled,
 			DefaultEnabled: it.DefaultEnabled,
-			Bound:           it.Bound,
+			Bound:          it.Bound,
 		}
 	}
 	httputil.WriteJSON(w, http.StatusOK, map[string]any{"items": items})

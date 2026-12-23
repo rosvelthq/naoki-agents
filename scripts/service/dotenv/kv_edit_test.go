@@ -125,7 +125,7 @@ func TestSet_dotenvPreservesComments(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := applyUpdates(path, map[string]string{
-		"FOO":                      "new",
+		"FOO":                       "new",
 		"INTERNAL:SESSIONS:ENABLED": "true",
 	}); err != nil {
 		t.Fatal(err)

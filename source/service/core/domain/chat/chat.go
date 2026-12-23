@@ -134,13 +134,13 @@ type AnsweredTopic struct {
 
 // TopicKey constants for known question topics.
 const (
-	TopicProductSurface    = "product_surface"
-	TopicTargetUser        = "target_user"
-	TopicCoreJob           = "core_job"
-	TopicDesignStyle       = "design_style"
-	TopicRuntimeFramework  = "runtime_framework"
-	TopicMustHaveV1        = "must_have_v1"
-	TopicPrimaryWorkflow   = "primary_workflow"
-	TopicAuthMethod        = "auth_method"
-	TopicDataModel         = "data_model"
+	TopicProductSurface   = "product_surface"
+	TopicTargetUser       = "target_user"
+	TopicCoreJob          = "core_job"
+	TopicDesignStyle      = "design_style"
+	TopicRuntimeFramework = "runtime_framework"
+	TopicMustHaveV1       = "must_have_v1"
+	TopicPrimaryWorkflow  = "primary_workflow"
+	TopicAuthMethod       = "auth_method"
+	TopicDataModel        = "data_model"
 )

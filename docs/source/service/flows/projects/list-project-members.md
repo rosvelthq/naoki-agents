@@ -61,4 +61,4 @@ Read-only on project membership table.
 | Handler | `handlers/projectmembers/list.go` |
 | DTO | `handlers/projectmembers/dto.go` |
 | Use case | `usecases/projects/resources/members/list/list_members_usecase.go` |
-| Wire | `platform.NewProjectMembersHandler` in `main.go` |
+| Wire | `platform.NewProjectMembersHandler` in `source/service/presentation/service/internal/bootstrap/mux.go` |

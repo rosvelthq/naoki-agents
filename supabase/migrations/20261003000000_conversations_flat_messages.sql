@@ -4,7 +4,7 @@
 -- One row per message (user · assistant · tool_result · event): an LLM response
 -- is ONE assistant row with its reasoning and tool calls inside the payload.
 -- One order (position, assigned under the thread's row lock), one payload
--- {v, view, llm}. Nothing stored that can be derived. Contract: .context/.tasks/thread-history-model/CONTRACT.md.
+-- {v, view, llm}. Nothing stored that can be derived.
 --
 -- Big bang, but reversible for 7 days: the old tables are renamed to *_legacy,
 -- not dropped. A later migration drops them.

@@ -204,7 +204,7 @@ func (c *UserOAuthClient) ListUserInstallations(ctx context.Context, accessToken
 }
 
 const (
-	installationReposPerPage  = 100
+	installationReposPerPage = 100
 	maxInstallationRepoPages = 100 // hard cap — 10k repos; avoids unbounded loops
 )
 

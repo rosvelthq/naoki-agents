@@ -87,7 +87,7 @@ The composition root. Reads environment/config, instantiates all adapters, wires
 4. **Use case**: add a new package in `core/application/usecases/{module}/{resources|capabilities}/{subject}/{usecase}/` with the five `{prefix}_*` files from [RUC-02](../rules/usecases/ruc-02-package-scaffold.md). `Execute` must return `(Response, error)` — embed `UseCaseBaseResponse` even when there is no payload. If the logic is needed by multiple modules, extract it into a service under `core/application/services/{group}/{service}/` instead.
 5. **Adapter**: implement the port in `adapters/`. Add the repository method, external API call, etc.
 6. **HTTP handler**: add a handler in `adapters/httpapi/platform/handlers/`, register the route in `routes.go`.
-7. **Wire**: inject the new adapter in `presentation/service/internal/bootstrap/bootstrap.go`.
+7. **Wire**: inject the new adapter in `presentation/service/internal/bootstrap/wire/` or register it in `composition/`.
 
 Keep each step minimal — do not let HTTP details leak into use cases, or business logic leak into handlers.
 
@@ -95,4 +95,4 @@ Keep each step minimal — do not let HTTP details leak into use cases, or busin
 
 `source/service/` is intentionally split into multiple `go.mod` files (one per adapter and one for each core layer). This enforces compile-time import boundaries — a domain package literally cannot import an adapter package because they're in different modules with no declared dependency.
 
-The test runner (`scripts/service/test`) discovers all modules under `source/service/` and runs them in sequence.
+The test runner (`scripts/service/test`) discovers Go modules across the configured source roots and runs their tests in parallel.

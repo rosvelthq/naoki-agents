@@ -58,6 +58,6 @@ Read-only query against projects table (and repository count aggregation inside 
 |-------|------|
 | Route | `source/service/adapters/httpapi/platform/routes.go` |
 | Handler | `handlers/projects/list_projects.go` |
-| Pagination | `handlers/projects/../internal/httputil/chunk.go` |
+| Pagination | `internal/httputil/chunk.go` |
 | Use case | `usecases/projects/resources/projects/list/list_projects_usecase.go` |
 | Repo | `adapters/repositories/projectrepository/postgresql/` |

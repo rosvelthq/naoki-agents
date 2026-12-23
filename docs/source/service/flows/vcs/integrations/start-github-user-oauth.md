@@ -63,4 +63,4 @@ No DB writes until OAuth completes (`complete-github-user-oauth.md`).
 
 - Route: `routes.go` (`orgProtected` + prefix mount)
 - Handler: `handlers/integrations/start_user_oauth.go`
-- Use case: `usecases/vcs/oauth/start/use_case.go`
+- Use case: `usecases/vcs/capabilities/oauth/start/start_oauth_usecase.go`

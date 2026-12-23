@@ -23,7 +23,7 @@ Inside `if projectRuntimeH != nil` with `requirePrjPerm("project", "read")`.
 
 ## Service (`AggregateDeclared`)
 
-`core/application/services/projects/service.go`:
+`source/service/core/application/services/projects/projects_service.go`:
 
 1. Load project; missing → `project.ErrNotFound` → **404**
 2. `links.ListByProjectWithRepo`
@@ -38,5 +38,5 @@ Read-only; no enqueue.
 ## Code index
 
 | Handler | `handlers/projectruntime/` (declared requirements) |
-| Service | `core/application/services/projects/service.go` |
+| Service | `source/service/core/application/services/projects/projects_service.go` |
 | Store | `adapters/repositories/projectvariables/postgresql` → `wsp_variables` |

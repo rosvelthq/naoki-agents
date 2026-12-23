@@ -26,7 +26,6 @@ source/service/
 │   ├── vcsprovider/github/  outbound GitHub client
 │   ├── llmclient/           outbound LLM clients (anthropic, openai, gemini, deepseek, openaicompat, mock)
 │   ├── authprovider/        outbound auth (supabase, mock)
-│   ├── environments/        outbound environment runtime (docker, mock)
 │   ├── previewproxy/        environment/workbench HTTP proxy
 │   ├── txmanager/postgresql/outbound transaction manager
 │   ├── installstatesigner/  outbound HMAC signer for OAuth state
@@ -67,7 +66,7 @@ Key packages:
 
 Go interfaces. Two subfolders:
 - `input/` — ambient request-scope contracts (`CurrentOrganization`, `ScopeContext`), seeded per request/job and consumed mostly by org-scoped repositories. These are **not** use-case entry points: the entry contract of the application is `interfaces.UseCase[C, R]` (HTTP handlers) and `interfaces.WorkerHandler` (workers), both in `core/application/interfaces/`.
-- `output/` — external dependencies the core calls out to: `JobQueue`, `TicketRepository`, `VCSProvider`, `VCSProviderRegistry`, `LLMClient`, `AuthProvider`, `TxManager`, `EnvironmentsProvider`, `BroadcastPublisher`, and one repository port per aggregate.
+- `output/` — external dependencies the core calls out to: `JobQueue`, `TicketRepository`, `VCSProvider`, `VCSProviderRegistry`, `LLMClient`, `AuthProvider`, `TxManager`, `BroadcastPublisher`, and one repository port per aggregate.
 
 Adding a new external dependency **always** means adding an outbound port here first.
 
@@ -128,10 +127,11 @@ One folder per repository port. All PostgreSQL-backed. Repositories accept and r
 
 The `JobQueue` adapter: the port over the `services/jobmachine` queue service (Postgres or memory driver). Queue contract: [../reference/job-queue.md](../reference/job-queue.md).
 
-### `adapters/environments/`
+### Environment runtime
 
-- `docker/` — [output.EnvironmentsProvider] backed by the Docker daemon (Docker Desktop / colima on macOS, Docker on Linux). ECS is the planned production sibling on the same port.
-- `mock/` — in-memory provider for local dev / CI without a real daemon.
+Ecosystem drivers live in `source/services/ecosystem/`. The service wires `docker`, `mock`, or a remote `microvm` driver.
+
+Image builders support `localregistry` / `docker`, `microvm`, and `codebuild`. The default is the ECS stub.
 
 ### `adapters/vcsprovider/github/`
 
@@ -147,7 +147,7 @@ Validates Supabase JWTs via JWKS, extracts claims, loads or creates the matching
 
 ### `adapters/txmanager/postgresql/`
 
-Single interface: `WithTx(ctx, fn)`. Used when a use case needs two writes to land atomically — most importantly the ticket transition + enqueue pair.
+`Begin(ctx)` returns a transaction and a transaction context. The transaction exposes `Commit` and `Rollback`. Use it for atomic writes such as ticket transition and enqueue.
 
 ### `adapters/installstatesigner/hmac/`
 
@@ -159,20 +159,20 @@ Domain event bus backed by Supabase Realtime. Plumbing is in place; event dispat
 
 ### `infrastructure/postgresql/`
 
-The shared Postgres client. Exposes a `Conn(ctx)` that returns either the underlying `*sql.DB` or a transaction-bound connection, so repositories can be written once and work both inside and outside a `WithTx` block.
+The shared Postgres client. Exposes a `Conn(ctx)` that returns either the underlying `*sql.DB` or a transaction-bound connection, so repositories can be written once and work both inside and outside a transaction.
 
 ### `presentation/service/`
 
 The composition root. This is the **only** place that knows the concrete type of everything. Reads config from env, instantiates adapters, wires use cases, registers routes, starts the HTTP server and the worker pool. No business logic — if you are tempted to put an `if` here that affects behavior, it belongs in a use case.
 
 - `main.go` — entry point.
-- `internal/bootstrap/bootstrap.go` — DI wiring.
+- `internal/bootstrap/wire/` and `internal/bootstrap/composition/` — DI wiring.
 - `internal/bootstrap/config.go` — env loading.
 - `e2e/` — integration tests (its own module).
 
 ## Multi-module layout
 
-Each leaf package has its own `go.mod`. That is deliberate: `core/domain` literally cannot import from `adapters/` because they are in separate modules with no dependency declared. Those hard boundaries live in each `go.mod`'s `require` + `replace` block (every inter-module edge is a local-path `replace`), and CI enforces them per module — lint, rulecheck, tests and modtidy all run one module at a time, so a module that builds locally but is missing a `require` still fails CI. The test runner (`scripts/service/test`) discovers every module and runs them in sequence.
+Each leaf package has its own `go.mod`. That is deliberate: `core/domain` literally cannot import from `adapters/` because they are in separate modules with no dependency declared. Those hard boundaries live in each `go.mod`'s `require` + `replace` block (every inter-module edge is a local-path `replace`), and CI enforces them per module — lint, rulecheck, tests and modtidy all run one module at a time, so a module that builds locally but is missing a `require` still fails CI. The test runner (`scripts/service/test`) discovers Go modules across the configured source roots and runs their tests in parallel.
 
 A `go.work` at the repo root is **optional dev-local convenience** — it is gitignored, never committed, because nothing in the pipeline depends on it. Generate one when you want repo-wide commands or gopls workspace mode in an editor:
 

@@ -24,9 +24,9 @@ func (t *linkRepoToProjectTool) Schema() output.ToolSchema {
 		Parameters: definition.ToolSchema{
 			Type: definition.SchemaObject,
 			Properties: map[string]*definition.ToolSchema{
-				"project_id":       {Type: definition.SchemaString, Description: "ID of the project to link the repo to."},
-				"installation_id":  {Type: definition.SchemaString, Description: "External GitHub installation ID (from naoki_list_github_installations)."},
-				"repo_id":          {Type: definition.SchemaInteger, Description: "GitHub repository numeric ID (from naoki_list_github_repositories)."},
+				"project_id":      {Type: definition.SchemaString, Description: "ID of the project to link the repo to."},
+				"installation_id": {Type: definition.SchemaString, Description: "External GitHub installation ID (from naoki_list_github_installations)."},
+				"repo_id":         {Type: definition.SchemaInteger, Description: "GitHub repository numeric ID (from naoki_list_github_repositories)."},
 			},
 			Required:             []string{"project_id", "installation_id", "repo_id"},
 			AdditionalProperties: definition.Ptr(false),

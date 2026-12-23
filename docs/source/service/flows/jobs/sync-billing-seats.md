@@ -31,7 +31,7 @@ Adapter: `adapters/workers/billingseatsync.Handler`.
 
 `wire/workers.go`: register only when billing is enabled.
 
-Independent of `NAOKI_JOBS_ENABLED`.
+Independent of `INTERNAL__JOBS__ENABLED`.
 
 ## Effects
 

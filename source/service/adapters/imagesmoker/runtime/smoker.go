@@ -3,8 +3,6 @@
 // create, copy, exec, stop, remove — already lives on the runtime
 // port, so the same adapter runs against docker locally, mock in
 // tests, and ECS in production once that adapter lands.
-//
-// Spec: .context/plan/IP-184/20.5-imagesmoker-runtime-adapter.md
 package runtime
 
 import (

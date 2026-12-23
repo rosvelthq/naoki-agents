@@ -13,4 +13,3 @@ var _ interfaces.UseCase[Command, Response] = (*UseCase)(nil)
 func NewUseCase() *UseCase {
 	return &UseCase{}
 }
-

@@ -195,16 +195,16 @@ func nullTime(t time.Time) any {
 
 func scanSubscription(row interface{ Scan(dest ...any) error }) (billing.Subscription, error) {
 	var (
-		s          billing.Subscription
-		customer   sql.NullString
-		subRID     sql.NullString
+		s           billing.Subscription
+		customer    sql.NullString
+		subRID      sql.NullString
 		periodStart sql.NullTime
 		periodEnd   sql.NullTime
 		providerAt  sql.NullTime
 		syncedAt    sql.NullTime
-		productRID sql.NullString
-		priceRID   sql.NullString
-		limitsRaw  []byte
+		productRID  sql.NullString
+		priceRID    sql.NullString
+		limitsRaw   []byte
 	)
 	if err := row.Scan(
 		&s.OrganizationID, &customer, &subRID, &s.Status, &s.Seats,

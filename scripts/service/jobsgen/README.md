@@ -9,18 +9,19 @@ missing the jobs the workers should be picking up.
 
 | Kind | Detection rule | Idempotency / lock keys |
 | --- | --- | --- |
-| `NAOKIFILE_EVALUATION` | every `vcs_repository_links.repository_id` that has no `succeeded` `repo_image_builds` row and no `QUEUED`/`RUNNING` job already in flight | `idempotency_key = repo:<repo>:naokifile-evaluation`, `lock_key = repo:<repo>` |
-| `EVALUATION` | every `tickets` row with `status='TO_DO'`, an ACTIVE org agent assignment (`tkt_ticket_agents`), whose tracker→project has ≥ 1 link, and no `QUEUED`/`RUNNING` evaluation job already in flight | `idempotency_key = ticket:<id>:tickets_evaluation`, `lock_key = project:<id>` |
+| `NAOKIFILE_EVALUATION` | every `vcs_links.repository_id` that has no `succeeded` `wsp_image_builds` row and no `QUEUED`/`RUNNING` job already in flight | `idempotency = org:<org>:repo:<repo>:naokifile-evaluation`, `lock_key = org:<org>:repo:<repo>` |
+| `TICKETS_EVALUATION` | every `tkt_tickets` row with `status='TO_DO'`, an ACTIVE org agent assignment (`tkt_ticket_agents`), whose tracker→project has ≥ 1 link, and no `QUEUED`/`RUNNING` evaluation job already in flight | `idempotency = org:<org>:ticket:<id>:tickets_evaluation`, `lock_key = org:<org>:project:<id>` |
+| `DECOMPOSITION` | tickets whose latest evaluation carries the older `COMPLEX` verdict (it does not look for `DECOMPOSE`), below the depth cap, with no `QUEUED`/`RUNNING` decomposition job | `idempotency = org:<org>:ticket:<id>:decomposition`, `lock_key = org:<org>:project:<id>` |
 
-Both shapes match the live use cases byte-for-byte:
+The first two shapes match the live use cases byte-for-byte:
 
-- `source/service/core/application/usecases/repos/enqueue_evaluation`
+- `source/service/core/application/library/jobenqueue/naokifileevaluation (link enqueue; the webhook adds the head SHA)`
 - `source/service/core/application/services/ticketmove/enqueue_eval.go`
 
 ## Usage
 
 ```bash
-# Detect + enqueue both kinds
+# Detect + enqueue every kind
 go run -C scripts/service/jobsgen .
 
 # Just preview the plan
@@ -42,12 +43,12 @@ go run -C scripts/service/jobsgen . -only naokifile -include-built
 Re-running is safe. Every insert uses
 
 ```sql
-ON CONFLICT (idempotency_key)
-  WHERE idempotency_key IS NOT NULL AND status IN ('QUEUED','RUNNING')
+ON CONFLICT (idempotency)
+  WHERE idempotency IS NOT NULL AND status IN ('QUEUED','RUNNING')
   DO NOTHING
 ```
 
-which pairs with the partial unique index `idx_jobs_idempotency_active` from
-`supabase/migrations/20260418093344_create_jobs_table.sql`. The detection
+which pairs with the partial unique index `jobs_one_open_per_idempotency_idx` from
+`supabase/migrations/20260509055816_create_orchestrator_tables.sql`. The detection
 queries pre-filter on the same predicate so the printed plan matches what is
 actually inserted.

@@ -4,10 +4,10 @@ import "testing"
 
 func TestOwnerRepoFromRemoteURL(t *testing.T) {
 	cases := []struct {
-		in          string
-		wantOwner   string
-		wantRepo    string
-		wantErr     bool
+		in        string
+		wantOwner string
+		wantRepo  string
+		wantErr   bool
 	}{
 		{
 			in:        "https://x-access-token:ghs_abc@github.com/naoki-private-repos/nsb-environment-frontend.git",

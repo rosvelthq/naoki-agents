@@ -14,7 +14,9 @@ import (
 	"naokiagents/service/core/domain/tickettracker"
 )
 
-type recordedEvents struct{ got []interfaces.TicketEventAppendRequest }
+type recordedEvents struct {
+	got []interfaces.TicketEventAppendRequest
+}
 
 func (r *recordedEvents) Append(_ context.Context, reqs ...interfaces.TicketEventAppendRequest) ([]string, error) {
 	r.got = append(r.got, reqs...)

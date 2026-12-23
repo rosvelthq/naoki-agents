@@ -6,13 +6,13 @@ import (
 )
 
 var (
-	ErrPlanNotFound           = errors.New("billing plan not found")
-	ErrInvalidEntitlement     = errors.New("invalid entitlement")
-	ErrSubscriptionMissing    = errors.New("billing subscription not found")
-	ErrInvalidSyncState       = errors.New("invalid billing sync state")
-	ErrUnknownProviderStatus  = errors.New("unknown billing provider status")
-	ErrCustomerConflict       = errors.New("billing customer does not match")
-	ErrSubscriptionConflict   = errors.New("billing subscription does not match")
+	ErrPlanNotFound          = errors.New("billing plan not found")
+	ErrInvalidEntitlement    = errors.New("invalid entitlement")
+	ErrSubscriptionMissing   = errors.New("billing subscription not found")
+	ErrInvalidSyncState      = errors.New("invalid billing sync state")
+	ErrUnknownProviderStatus = errors.New("unknown billing provider status")
+	ErrCustomerConflict      = errors.New("billing customer does not match")
+	ErrSubscriptionConflict  = errors.New("billing subscription does not match")
 )
 
 // ErrLimitReached is returned when current+requested exceeds a finite cap.

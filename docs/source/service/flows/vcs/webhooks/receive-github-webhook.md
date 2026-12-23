@@ -44,7 +44,7 @@ Nil use-case pointers: handler still returns `200` (forward-compatible wiring).
 
 ### `push` branch (`pushevent.Execute`)
 
-Two independent paths (`usecases/vcs/webhooks/push/use_case.go`):
+Two independent paths (`usecases/vcs/capabilities/webhooks/push/push_webhook_usecase.go`):
 
 1. **NAOKIFILE re-evaluation** (when `enqueue`, `installations`, `repos` wired): if push ref is default branch of a known linked repo → `EnqueueEvaluation(repoID, headSHA)`. Details: [run-naokifile-evaluation.md](../../jobs/run-naokifile-evaluation.md).
 2. **Async dispatch** (when `GitHubPushQueue` wired): non-blocking enqueue to in-memory channel; worker: [process-github-push-queue.md](../../jobs/process-github-push-queue.md). If queue full → `ErrPushQueueFull` → webhook `500`.
@@ -83,7 +83,7 @@ Idempotency: installation upsert convergent on `(provider, installation_rid)`; d
 
 - Route: `routes.go`
 - Handler: `handlers/webhooks/github.go`, `handler.go`
-- Push use case: `usecases/vcs/webhooks/push/use_case.go`
-- Installation: `usecases/vcs/webhooks/installation/use_case.go`
+- Push use case: `usecases/vcs/capabilities/webhooks/push/push_webhook_usecase.go`
+- Installation: `usecases/vcs/capabilities/webhooks/installation/installation_webhook_usecase.go`
 - Queue: `core/application/library/pushdispatch/pushdispatch.go`
 - Bootstrap: `internal/bootstrap/bootstrap.go` (wires `NewWebhooksHandler`, `pushevent.NewUseCase(pushQ, …)`)

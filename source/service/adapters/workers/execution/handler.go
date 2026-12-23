@@ -7,6 +7,7 @@ package execution
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"naokiagents/service/adapters/workers"
@@ -175,6 +176,9 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (interfaces.WorkerHandl
 		}
 		note += fmt.Sprintf("record event: %v", recordErr)
 	}
+	if pubErr != nil {
+		note = appendPublishedPullRequests(note, pubResp.PRs)
+	}
 	if pubResp.PostPublishBlocked && pubErr == nil {
 		status = job.LogStatusUnworkable
 		note = fmt.Sprintf("PR published; ticket blocked by dependency: %s", pubResp.PostPublishNote)
@@ -184,4 +188,21 @@ func (h *Handler) Handle(ctx context.Context, j job.Job) (interfaces.WorkerHandl
 		Note:   note,
 		Result: jobresult.WithEventID(recordResp.EventID),
 	}, nil
+}
+
+// appendPublishedPullRequests names the pull requests a failed publish had
+// already created or tried to update, so that whoever reads the failed job can
+// check them. Their current state on the provider is not known here.
+func appendPublishedPullRequests(note string, prs []publishexecution.PublishedPR) string {
+	if len(prs) == 0 {
+		return note
+	}
+	urls := make([]string, len(prs))
+	for i, pr := range prs {
+		urls[i] = pr.URL
+	}
+	if note != "" {
+		note += "; "
+	}
+	return note + "pull requests to check: " + strings.Join(urls, ", ")
 }

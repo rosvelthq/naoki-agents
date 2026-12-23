@@ -20,4 +20,4 @@ HTTP API for authentication, projects, trackers, tickets, and related resources.
 
 ## Full specification
 
-See [`openapi.yaml`](./openapi.yaml). A historical copy also exists at `legacy/src/presentation/api/docs/openapi.yaml`; prefer this tree’s `openapi.yaml` when working on `source/service`.
+See [`openapi.yaml`](./openapi.yaml).

@@ -13,8 +13,8 @@ import (
 )
 
 type stubHandler struct {
-	kind      job.Kind
-	handle    func(context.Context, job.Job) (interfaces.WorkerHandlerResult, error)
+	kind       job.Kind
+	handle     func(context.Context, job.Job) (interfaces.WorkerHandlerResult, error)
 	handleable func(context.Context, job.Job) (interfaces.WorkerReadyResult, error)
 }
 

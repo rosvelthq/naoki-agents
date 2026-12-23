@@ -30,7 +30,7 @@ func TestExecute_HappyPath(t *testing.T) {
 			created = tk
 			return "session-1", nil
 		},
-	CreateThreadFn: func(_ context.Context, th ticket.Thread) (string, error) {
+		CreateThreadFn: func(_ context.Context, th ticket.Thread) (string, error) {
 			switch th.Type {
 			case ticket.ThreadChat:
 				return "chat-thread-1", nil

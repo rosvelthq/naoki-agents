@@ -62,6 +62,6 @@ type OAuthTokenResult struct {
 	TokenExpiresAt        *time.Time
 	RefreshToken          string
 	RefreshTokenExpiresAt *time.Time
-	ProviderUserID int64
-	Login          string
+	ProviderUserID        int64
+	Login                 string
 }

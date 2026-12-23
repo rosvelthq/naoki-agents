@@ -6,7 +6,7 @@ LLM-backed review of an opened PR, persists verdict on the card, optionally auto
 
 ## Entry
 
-`orc_jobs.kind = 'CODE_REVIEW'`. Claimed by dedicated pool goroutines (`NAOKI_CODE_REVIEW_WORKERS`, default 2).
+`orc_jobs.kind = 'CODE_REVIEW'`. Claimed by dedicated pool goroutines (`PRESENTATION__WORKERS__CODE_REVIEW__WORKERS`, default 2).
 
 **Who enqueues**
 
@@ -51,7 +51,7 @@ Persists review event; moves ticket to `IN_REVIEW`/`APPROVED` or `REJECTED`. Doe
 
 ### 3. Publish — `tickets/capabilities/codereview/publish`
 
-Posts GitHub PR review comment (always COMMENT state), SYSTEM-thread tracker comment, and optionally squash-merges when `WORKERS__CODE_REVIEW__AUTO_MERGE=true`.
+Posts GitHub PR review comment (always COMMENT state), SYSTEM-thread tracker comment, and optionally squash-merges when `PRESENTATION__WORKERS__CODE_REVIEW__AUTO_MERGE=true`.
 
 ### 4. Finalize — `tickets/capabilities/codereview/finalize`
 
@@ -70,15 +70,11 @@ After successful publish: when auto-merge attempted and succeeded → `DONE`/`AU
 
 Auto-merge flag: `PRESENTATION__WORKERS__CODE_REVIEW__AUTO_MERGE` (default `false`). See [continuous-delivery.md](../../domain/continuous-delivery.md).
 
-## Multi-repo aggregate
+## Several PRs
 
-When execution opens several PRs, each gets its own CODE_REVIEW job (same `attempt_id`). Per-job apply records the PR verdict; **finalize** (or equivalent aggregate step) sets card agentic from the combined set:
+When execution opens several PRs, each gets its own CODE_REVIEW job with the same `attempt_id`. Each job applies its verdict to the card and works on its own PR. Nothing waits for the other PRs: with auto-merge enabled, the first successful merge can move the ticket to `DONE` while others are still open.
 
-- Any PR still awaiting verdict → `INDETERMINATED`
-- All PRs approved → `APPROVED` → merge batch when auto-merge enabled
-- Any PR rejected → `REJECTED` (reject wins; no merge of siblings)
-
-Details: [continuous-delivery.md](../../domain/continuous-delivery.md#multiple-prs-multi-repo-execution).
+Details: [continuous-delivery.md](../../domain/continuous-delivery.md).
 
 ## Effects
 

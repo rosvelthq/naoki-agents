@@ -68,7 +68,7 @@ func WireVCS(cfg config.Config, d *dependencies.Dependencies, s *state) error {
 	oauthStateSecret := strings.TrimSpace(cfg.GitHub.OAuth.StateSecret)
 	if oauthClientID != "" || oauthClientSecret != "" || oauthRedirect != "" || oauthStateSecret != "" {
 		if oauthClientID == "" || oauthClientSecret == "" || oauthRedirect == "" || oauthStateSecret == "" {
-			return fmt.Errorf("GitHub user OAuth requires GITHUB_OAUTH_CLIENT_ID, GITHUB_OAUTH_CLIENT_SECRET, GITHUB_OAUTH_REDIRECT_URL, and GITHUB_OAUTH_STATE_SECRET")
+			return fmt.Errorf("GitHub user OAuth requires EXTERNALS__GITHUB__OAUTH__CLIENT_ID, CLIENT_SECRET, REDIRECT_URL, and STATE_SECRET (set all four or none)")
 		}
 		oauthSigner, err := statesigner.NewOAuth([]byte(oauthStateSecret))
 		if err != nil {

@@ -239,7 +239,7 @@ func TestValidateInstanceConfig(t *testing.T) {
 	settings := []struct{ key, stock, distinct string }{
 		{"NAOKI_METALNODE_DATA_DIR", "/var/lib/naoki", "/var/lib/naoki-g"},
 		{"NAOKI_METALNODE_STATE", "/var/lib/naoki/state.json", "/var/lib/naoki-g/state.json"},
-		{"NAOKI_METALNODE_ADDR", ":8090", ":8091"},
+		{"NAOKI_METALNODE_ADDR", ":8090", "127.0.0.1:8090"},
 		{"NAOKI_METALNODE_SUBNET_PREFIX", "10.57.", "10.58."},
 		{"NAOKI_JAILER_CHROOT_BASE", "/var/lib/naoki/jailer", "/var/lib/naoki-g/jailer"},
 		{"NAOKI_JAILER_UID_MIN", "200000", "210000"},

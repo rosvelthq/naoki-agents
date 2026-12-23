@@ -6,18 +6,18 @@ import (
 
 	"naokiagents/service/core/application/interfaces"
 	broadcastutil "naokiagents/service/core/application/library/broadcast"
-	evalpayload "naokiagents/service/core/application/usecases/workspace/capabilities/naokifile/evaluation/library/payload"
 	naokifileeval "naokiagents/service/core/application/usecases/workspace/capabilities/naokifile/evaluation"
+	evalpayload "naokiagents/service/core/application/usecases/workspace/capabilities/naokifile/evaluation/library/payload"
 	"naokiagents/service/core/domain/job"
 	"naokiagents/service/core/domain/naokifile"
 	"naokiagents/service/core/ports/output"
 )
 
 type Handler struct {
-	eval        *naokifileeval.UseCase
-	naokifiles  output.NaokifileRepository
-	links       output.VCSRepositoryLinkRepository
-	broadcast   interfaces.BroadcastService
+	eval       *naokifileeval.UseCase
+	naokifiles output.NaokifileRepository
+	links      output.VCSRepositoryLinkRepository
+	broadcast  interfaces.BroadcastService
 }
 
 func New(

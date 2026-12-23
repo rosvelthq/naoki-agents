@@ -41,8 +41,6 @@ Never run a bare `nknode` expecting a safe CLI — use an explicit subcommand.
 `systemctl restart nknode` leaves Firecracker children alive (`KillMode=process`)
 and re-attaches from live discovery + gate overlay.
 
-Lab: `.context/.development/scripts/`.
-
 ## Limits
 
 Admission is shared by all control planes using this node. Provision, image
@@ -96,7 +94,7 @@ New VMs always have a vsock device (CID 3, guest port 9090). Host HTTP and PTY
 connections use `<vmDir>/vsock.sock` and the Firecracker `CONNECT 9090` handshake.
 The guest agent defaults to AF_VSOCK only. For local development, explicitly run
 `nkpod -tcp-listen 127.0.0.1:9090`; the node's thin init never supplies that flag.
-OCI template layout revision 14 refreshes both nkpod and its launcher. Explicit
+OCI template layout revision 15 refreshes both nkpod and its launcher. Explicit
 rootfs templates must also contain the new agent/launcher; an old TCP-only
 snapshot cannot boot successfully through the new control channel.
 
@@ -297,15 +295,15 @@ artifacts use ordinary ext4/OCI formats, with no dependency on a live helper.
 
 Pending builds are recovered from the existing `image-builds/<fingerprint>`
 artifacts on restart, with or without the flag. New builds add `pending.json`
-containing only version, fingerprint and workdir; no environment values are added
-to host metadata. Verification sources the current boot environment from tmpfs
-**inside the workload VM**; recovered build disks no longer restore secrets lost
-from host memory. Legacy artifacts did not record the build
-workdir: callers must supply `workdir` to verify those builds (otherwise `/` is
-used). Both bare and `sha256:` fingerprints resolve. Incomplete staging directories
+with the version, fingerprint, workdir, build time, disk backend, and whether
+a boot environment was supplied. Verification reads boot environment values
+from tmpfs inside the workload VM. Rebuild restored artifacts that had boot
+environment values before VERIFY. Supply `workdir` for legacy artifacts that
+omit it. The default is `/`. Both bare and `sha256:` fingerprints resolve. Incomplete staging directories
 are ignored. For recovered pending builds, VERIFY upgrades only its disposable clone's nkpod
 before boot: inside the helper when ON, with the existing confined host mount
-pattern when OFF. Thus pre-H2 completed builds remain verifiable with H3 OFF too.
+pattern when OFF. Pre-H2 completed builds without boot environment values can
+still be verified with H3 OFF.
 Their original disk and running tenant VMs are untouched. Other explicit rootfs
 templates must include a vsock-capable agent supporting `/boot-env` for new boots.
 
@@ -322,9 +320,11 @@ retried; completed pending builds and running workload VMs remain available.
 
 ### Boot env (M4, pod layout 15)
 
-New VMs receive the unit's boot environment through `PUT /boot-env` on the
+Legacy and H3 boots receive the unit’s environment through `PUT /boot-env` on the
 host-to-guest vsock control listener, after nkpod health succeeds and before
-nknode reports readiness. Even an empty environment is sent as `{}`. nkpod
+nknode reports readiness. The legacy payload is `{}` for an empty environment.
+Guest-disks boots send `PUT /boot-spec` with the environment and OCI boot
+configuration. nkpod
 validates names and rejects NUL values, atomically writes root-owned mode-0600
 `/run/naoki/runtime.env` on tmpfs, then creates `runtime.env.ready`. If `/run`
 is not tmpfs, nkpod mounts tmpfs at `/run/naoki`; failure rejects the PUT.
@@ -393,9 +393,10 @@ behavior for new boots. The broader H3/H2 rollback prerequisites below still app
    Verify H1's systemd/cgroups and matching jailer/Firecracker prerequisites too.
 2. Deploy the matching binaries/scripts with H3 **OFF**. Record stage and prod VM
    PIDs with `nknode list`; exercise their exec/PTY after restart. Inventory completed
-   pending build fingerprints before deployment, then verify/publish a disposable
-   existing build. Supply its original workdir for legacy artifacts. Keep backups
-   of binaries/scripts and build artifacts; do not delete existing templates/disks.
+   pending build fingerprints before deployment. After restart, verify and publish
+   a disposable pending build without boot environment values. Supply the original
+   workdir for legacy artifacts. Keep backups of binaries, scripts, and build
+   artifacts. Keep existing templates and disks.
 3. Reserve the capacity above and enable a separate systemd drop-in, for example
    `/etc/systemd/system/nknode.service.d/disk-helper.conf`:
    ```ini
@@ -411,8 +412,9 @@ behavior for new boots. The broader H3/H2 rollback prerequisites below still app
    volume through the normal API. Check exec/PTY, variables and capacity inside
    the workload. Exercise BUILD → VERIFY → PUBLISH, pull the result, and verify
    the exported image excludes `runtime.env`. Repeat using a preexisting pending
-   build, including one predating H2 if present. During each operation, inspect
-   `journalctl -u nknode` for `disk-helper: started`, the helper's `config.json`
+   build without boot environment values, including one predating H2 if present.
+   Rebuild restored artifacts that had boot environment values before VERIFY.
+   During each operation, inspect `journalctl -u nknode` for `disk-helper: started`, the helper's `config.json`
    (vsock, two disks, **no** network interfaces), `ps -o pid,uid,gid,args -p <pid>`,
    `/proc/<pid>/root`, and its cgroup limits (`200000 100000`, `2684354560`, `0`).
    Observe the **host** mount table and process execution tracing: no customer
@@ -436,10 +438,12 @@ behavior for new boots. The broader H3/H2 rollback prerequisites below still app
 ## API auth
 
 `NAOKI_NODE_API_AUTH` controls bearer authentication on the node HTTP API
-(default `:8090`), including the terminal WebSocket upgrade. `GET /healthz`
+(default `127.0.0.1:8090`, or `:8090` when `required`), including the terminal WebSocket upgrade. `GET /healthz`
 always remains open.
 
-- `off` (default): preserve existing behavior; no credentials are checked.
+- `off` (default): no credentials are checked. The API can boot machines and run
+  commands in them, so keep it on loopback or a private network in this mode. The
+  node logs a warning when it listens elsewhere without `required`.
 - `optional`: accept missing Authorization headers and log
   `api auth: unauthenticated caller` once per route pattern and remote IP per
   hour. A present but invalid header receives HTTP 401.
@@ -473,8 +477,9 @@ microVMs: adoption does not go through the API.
 
 Roll out in this order:
 
-1. Install the file with distinct stage, prod and local credentials; start the
-   node with `optional` and confirm the startup log reports that mode.
+1. Install the file with distinct stage, prod and local credentials. Set
+   `NAOKI_METALNODE_ADDR` if callers are on other hosts: `off` and `optional`
+   listen on loopback by default. Start the node with `optional` and confirm the startup log reports that mode.
 2. Deploy each control plane with its own
    `INTERNAL__ENVIRONMENT__MICROVM__NODE_TOKEN`. This key supplies both the
    ecosystem driver (including terminal) and the microVM image builder. An empty
@@ -549,7 +554,7 @@ pending photos from expiry. Cache budgets may temporarily be exceeded while in u
 
 Every VM drive and interface gets a generous Firecracker rate limiter, so one VM cannot take the node's whole disk or uplink: `NAOKI_VM_DISK_MBPS` (default `1000`), `NAOKI_VM_DISK_IOPS` (default `50000`) and `NAOKI_VM_NET_MBITPS` (default `500`, each direction). Each allows a one-time burst of twice its rate; `0` disables that limit.
 
-`NAOKI_OCI_DOCKERHUB_MIRROR` (for example `<account>.dkr.ecr.us-east-1.amazonaws.com/ecr-public`) pulls Docker official images (`library/*`, such as `alpine:3.20`) through the ECR pull-through cache for ECR Public (`terraform/ecr.tf`) with the node's ECR login, instead of anonymously from Docker Hub. Digests are identical, so existing templates stay valid; the cache refreshes tags at most daily. A failed mirror pull falls back to Docker Hub. The node's IAM policy needs the `ecr-public/*` statement in `scripts/metalnode/create-ovh-ecr-iam-user.sh`.
+`NAOKI_OCI_DOCKERHUB_MIRROR` (for example `<account>.dkr.ecr.us-east-1.amazonaws.com/ecr-public`) pulls Docker official images (`library/*`, such as `alpine:3.20`) through the ECR pull-through cache for ECR Public with the node's ECR login, instead of anonymously from Docker Hub. Digests are identical, so existing templates stay valid; the cache refreshes tags at most daily. A failed mirror pull falls back to Docker Hub. The node's IAM policy needs the `ecr-public/*` statement in `scripts/metalnode/create-ovh-ecr-iam-user.sh`. The Terraform file is outside the published repository.
 
 Phase timings are nknode log records `phase op=… id=… name=… ms=…` (service
 journal or foreground stderr): resolve/pull, clone/import/photo, VMM start,
@@ -577,9 +582,9 @@ a named instance requires explicit non-default `NAOKI_METALNODE_DATA_DIR`,
 distinct and non-overlapping with the other instance's actual configuration;
 the startup guard compares against stock defaults, not another daemon's env.
 Named bridges, TAPs, firewall chains and jumps are isolated even from an older
-nknode binary. Host admission budgets (memory and disk percentage) are computed
-per instance, so two instances can overcommit together. The pre-existing
-`systemctl stop dnsmasq` in network setup is host-wide.
+nknode binary. Each instance applies its configured limits to host-wide
+commitments tracked by the shared admission ledger. Network setup manages a
+separate dnsmasq process for each project bridge.
 
 
 Deploy a named OVH instance with `NAOKI_NODE_INSTANCE=gd`. This deploy name must

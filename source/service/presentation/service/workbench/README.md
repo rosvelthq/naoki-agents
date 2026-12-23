@@ -86,6 +86,6 @@ After `go run -C scripts/service/seed . workbench`, use **Impersonate** in the w
 
 ## Further reading
 
-- [Presentation service README](../../../../docs/source/service/presentation/service/README.md)
-- [Configuration](../../../../docs/source/service/presentation/service/configuration.md)
-- [Local dev day 1](../../../../docs/source/service/operations/local-dev-day1.md)
+- [Presentation service README](../../../../../docs/source/service/presentation/service/README.md)
+- [Configuration](../../../../../docs/source/service/presentation/service/configuration.md)
+- [Local dev day 1](../../../../../docs/source/service/operations/local-dev-day1.md)

@@ -84,7 +84,8 @@ export default defineConfig(({ mode }) => {
       },
     },
     server: {
-      host: true,
+      // Localhost only: workbenchPgDevPlugin serves account emails without a session.
+      // `npm run dev -- --host` opens it to the network.
       port: 5173,
       https,
       proxy: {

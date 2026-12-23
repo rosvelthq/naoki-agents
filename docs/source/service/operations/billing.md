@@ -4,9 +4,9 @@ Operational runbook for catalog, Stripe subscriptions, webhooks, seat sync, and 
 
 ## 1. Required variables
 
-Validate configuration without printing secrets. Confirm presence and length only:
+Run this check in Zsh to confirm presence and length.
 
-```bash
+```zsh
 for k in \
   INTERNAL__BILLING__ENABLED \
   INTERNAL__BILLING__DEFAULT_PLAN_CODE \
@@ -40,9 +40,9 @@ Checkout rejects Free, private, inactive, and plans with an empty `price_rid`.
 
 Endpoint: `POST /v1/webhooks/stripe`. Public; `Stripe-Signature` required; no JWT.
 
-Create the Stripe WebhookEndpoint with `api_version` matching the app’s `stripe-go` pin (currently `2025-03-31.basil`). If the endpoint uses the account default (e.g. `2026-02-25.clover`), `ConstructEvent` rejects every delivery; the handler also sets `IgnoreAPIVersionMismatch` as a safety net.
+Create the Stripe WebhookEndpoint with `api_version` matching the app’s `stripe-go` pin (currently `2025-03-31.basil`). The handler sets `IgnoreAPIVersionMismatch`.
 
-Never store `EXTERNALS__STRIPE__WEBHOOK_SECRET` with a trailing newline — Secrets Manager + CLI `echo` often add one and every Stripe delivery then returns 401.
+Configuration loading trims surrounding whitespace from `EXTERNALS__STRIPE__WEBHOOK_SECRET`.
 
 Enable exactly these four events:
 

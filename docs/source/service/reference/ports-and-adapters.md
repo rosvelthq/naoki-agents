@@ -13,18 +13,18 @@ The core calls these. The adapter implements them.
 | Port (`core/ports/output/`) | Implementations | Talks to | Purpose |
 |---|---|---|---|
 | `JobQueue` | `adapters/jobqueue/jobmachine` over `services/jobmachine/{postgres,memory}` | Postgres `orc_jobs` or in-process | Enqueue / Claim / Complete / Fail / Snooze / Cancel. See [job-queue.md](./job-queue.md). |
-| `TxManager` | `adapters/txmanager/postgresql` | Postgres | `WithTx(ctx, fn)` — atomic multi-write boundary. |
+| `TxManager` | `adapters/txmanager/postgresql` | Postgres | `Begin(ctx)` returns a transaction and its context. The transaction exposes `Commit` and `Rollback`. |
 | `AccountRepository` | `adapters/repositories/accountrepository/postgresql` | Postgres `accounts` | Account CRUD + identity lookup. |
 | `OrganizationRepository` | `adapters/repositories/organizationrepository/postgresql` | Postgres `organizations`, `account_organizations` | Org + membership. |
 | `ProjectRegistry` | `adapters/repositories/projectrepository/postgresql` | Postgres `projects`, `directives` | Projects, directives, repo links read-side. |
 | `TicketRepository` | `adapters/repositories/ticketrepository/postgresql` | Postgres `tickets` and child tables | Ticket CRUD, threads, messages, labels, relations. `ListByProjectAndStatuses` — all tickets in a project matching given statuses (any tracker); used by `dependencyanalyzer` for active peers. |
 | `TicketTrackerRepository` | `adapters/repositories/tickettrackerrepository/postgresql` | Postgres `ticket_trackers` | Tracker aggregate. |
-| `TicketEvaluationRepository` | `adapters/repositories/ticketevaluationrepository/postgresql` | Postgres `ticket_evaluations` | Append-only evaluation log. |
+| `TicketEventRepository` | `adapters/repositories/ticketeventrepository/postgresql` | Postgres `tkt_events` | Append-only ticket events, including `EVALUATED`. |
 | `RepoImageBuildRepository` | `adapters/repositories/repoimagebuildrepository/postgresql` | Postgres `repo_image_builds` | One row per (repo, fingerprint); records image build outcomes. |
 | `NaokifileRepository` | `adapters/repositories/naokifilerepository/postgresql` | Postgres `virtual_naokifiles` | Database-stored NAOKIFILE drafts (the "virtual" source). |
 | `VCSInstallationRepository` | `adapters/repositories/vcsinstallationrepository/postgresql` | Postgres `vcs_installations` | GitHub App install catalog. |
 | `VCSRepositoryRepository` | `adapters/repositories/vcsrepositoryrepository/postgresql` | Postgres `vcs_repositories` | Native repo identity (id, full_name, default_branch). |
-| `VCSRepositoryLinkRepository` | `adapters/repositories/vcsrepositorylinkrepository/postgresql` | Postgres `vcs_repository_links` | Naoki project ↔ VCS repo links. |
+| `VCSRepositoryLinkRepository` | `adapters/repositories/vcsrepositorylinkrepository/postgresql` | Postgres `vcs_links` | Naoki project ↔ VCS repo links. |
 | `VCSUserIdentityRepository` | `adapters/repositories/vcsuseridentityrepository/postgresql` | Postgres `vcs_user_identities` | Per-account VCS user identity (OAuth result). |
 
 ### VCS / Auth
@@ -44,8 +44,8 @@ The core calls these. The adapter implements them.
 
 | Port | Implementations | Talks to | Purpose |
 |---|---|---|---|
-| `EnvironmentsProvider` | `adapters/environments/docker`, `adapters/environments/mock` | Docker daemon, or in-memory | Per-job isolated environments: `NewGroup` / `Boot` / `Exec` / `Disconnect`. Git runs inside environments via `Exec`. |
-| `ImageBuilder` | `adapters/imagebuilder/ecs` (ECS-backed) | AWS ECS | Materialize a `naokifile.Image` into an OCI image: Exists / Build / Verify / Publish. Fingerprint-keyed cache. |
+| Ecosystem runtime | `source/services/ecosystem/` | Docker, in-memory mock, or remote MicroVM node | Provision, run, and tear down environments. |
+| `ImageBuilder` | `adapters/imagebuilder/` | `localregistry` / `docker`, `microvm`, `codebuild`, or the default ECS stub | Materialize a `naokifile.Image` into an OCI image: Exists / Build / Verify / Publish. Fingerprint-keyed cache. |
 | `BroadcastPublisher` | `adapters/broadcastpublisher/supabase` | Supabase Realtime | Realtime broadcast plumbing; dispatch into use cases not yet wired everywhere. |
 
 ### LLM / NAOKIFILE
@@ -79,7 +79,7 @@ These are the use-case entry points called from driving adapters (HTTP handlers,
 
 | Port (`core/ports/input/`) | Used by | Purpose |
 |---|---|---|
-| `EnqueueJob` | `services/ticketmove`, `usecases/vcs/repositories/link` | Queue a job inside a `WithTx` transaction. |
+| `EnqueueJob` | `services/ticketmove`, `usecases/vcs/repositories/link` | Queue a job inside a transaction. |
 | `GetProjectContext` | (placeholder for evaluation) | Fetch project state for the LLM prompt. |
 | `ProcessLLMRequest` | (placeholder) | LLM dispatch entry point. |
 
@@ -110,7 +110,7 @@ Both are adapters: they translate an external event into a use-case call and bac
 
 1. Define the interface in `core/ports/output/<name>.go`. Include sentinel errors and `Err…` exports if call sites need to branch on them.
 2. Add the implementation under `adapters/<name>/<flavor>/`. Each leaf has its own `go.mod`.
-3. Wire it in `presentation/service/internal/bootstrap/bootstrap.go`.
+3. Wire it in the appropriate file under `presentation/service/internal/bootstrap/wire/`.
 4. Use cases depend on the *port*, not on the adapter package.
 
 If the port is *only* used by one use case, that's still the right shape: it makes the use case unit-testable with a fake.

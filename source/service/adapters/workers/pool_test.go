@@ -85,9 +85,9 @@ func (q *fakeQueue) Snooze(_ context.Context, lease job.Lease, note string, _ ti
 	q.snoozes = append(q.snoozes, recordedTerminal{ID: lease.JobID, Note: note, Lease: lease})
 	return nil
 }
-func (q *fakeQueue) Cancel(context.Context, string) error                      { return nil }
+func (q *fakeQueue) Cancel(context.Context, string) error                          { return nil }
 func (q *fakeQueue) ListByKeys(context.Context, []string, bool) ([]job.Job, error) { return nil, nil }
-func (q *fakeQueue) GetByID(context.Context, string) (*job.Job, error) { panic("unused") }
+func (q *fakeQueue) GetByID(context.Context, string) (*job.Job, error)             { panic("unused") }
 func (q *fakeQueue) GetByIDs(context.Context, []string) (map[string]*job.Job, error) {
 	return map[string]*job.Job{}, nil
 }

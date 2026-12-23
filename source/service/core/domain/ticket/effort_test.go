@@ -15,7 +15,10 @@ func TestParseEffort(t *testing.T) {
 	if got != ticket.EffortModerate {
 		t.Fatalf("got %q", got)
 	}
-	for _, legacy := range []struct{ in string; want ticket.Effort }{
+	for _, legacy := range []struct {
+		in   string
+		want ticket.Effort
+	}{
 		{"SIMPLE", ticket.EffortLight},
 		{"STANDARD", ticket.EffortModerate},
 		{"COMPLEX", ticket.EffortHeavy},

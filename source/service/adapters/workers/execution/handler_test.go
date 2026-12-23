@@ -125,7 +125,7 @@ func (stubTickets) CreateMessage(context.Context, ticket.Message) (string, time.
 func (stubTickets) GetMessageByID(context.Context, string) (*ticket.Message, error) {
 	return nil, nil
 }
-func (stubTickets) UpdateMessageContent(context.Context, string, string) error { return nil }
+func (stubTickets) UpdateMessageContent(context.Context, string, string) error     { return nil }
 func (stubTickets) UpdateUserMessageContent(context.Context, string, string) error { return nil }
 func (stubTickets) DeleteUserMessage(context.Context, string) error                { return nil }
 func (stubTickets) PublishMessages(context.Context, []string, time.Time) error     { return nil }
@@ -182,7 +182,7 @@ func (stubLinks) ExistsByProjectAndRepository(context.Context, string, string) (
 func (stubLinks) GetProjectIDByRepositoryID(context.Context, string) (string, error) {
 	panic("unused")
 }
-func (stubLinks) UpdateDefaultBranch(context.Context, string, string) error { panic("unused") }
+func (stubLinks) UpdateDefaultBranch(context.Context, string, string) error  { panic("unused") }
 func (stubLinks) CountByOrganization(context.Context, string) (int64, error) { return 0, nil }
 func (stubLinks) ListProjectIDsByRepositoryID(context.Context, string) ([]string, error) {
 	return nil, nil

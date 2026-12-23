@@ -91,7 +91,7 @@ Execution workers use [`ClaimCapped`](../../../../source/services/jobmachine/pos
 | `PRESENTATION__WORKERS__EXECUTION__WORKERS` | Max `RUNNING` execution jobs instance-wide; also the execution worker goroutine count (`caps.Total`). |
 | `PRESENTATION__WORKERS__EXECUTION__PER_ORGANIZATION_WORKERS` | Max `RUNNING` execution jobs per organization (`caps.PerOrganization`). Clamped to `WORKERS` at boot when greater. |
 
-Scheduling is **FCFS** among claimable rows that pass both caps. When an org or the instance is at cap, candidate rows are **skipped** (remain `QUEUED`) rather than claimed.
+Among claimable jobs within both caps, higher priority wins. Older creation times break ties. When an org or the instance is at cap, candidate rows are **skipped** (remain `QUEUED`) rather than claimed.
 
 **The caps hold across concurrent claimers.** Counts are `RUNNING` rows of the kind, overall and by `orc_jobs.organization_id`. Capped claims of one kind are serialized: a transaction first takes an advisory lock on the kind (`pg_advisory_xact_lock`), and the claim statement that follows reads a snapshot taken after any earlier capped claim committed (Read Committed gives each statement its own snapshot, which is why the lock is its own statement). Without the lock the counts would race and `RUNNING` could exceed the caps.
 
@@ -114,7 +114,7 @@ Column on `orc_jobs` (`20260509055816_create_orchestrator_tables.sql`):
 |--------|------|---------|---------|
 | **Complete** (lease) | Handler finished (success or tool-class failure) | → `FINISHED` | → `SUCCEEDED`, `FAILED`, etc. |
 | **Fail** (lease) | Crash-class error from handler | → `QUEUED` (retry) or `FINISHED` (exhausted); `attempt++` | → `FAILED` |
-| **Snooze** (lease) | Prerequisites not met yet ([`IsHandleable`](../../../../source/service/adapters/workers/handler.go)) | → `QUEUED` at `claimable_at` | → `SNOOZED`; **no** attempt bump |
+| **Snooze** (lease) | Prerequisites not met yet ([`IsHandleable`](../../../../source/service/core/application/interfaces/worker_handler.go)) | → `QUEUED` at `claimable_at` | → `SNOOZED`; **no** attempt bump |
 | **Cancel** | External cancel | → `FINISHED` | → `CANCELLED` |
 
 The first three are fenced by the lease and return `ErrLeaseLost` when it no longer holds the job.

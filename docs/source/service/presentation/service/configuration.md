@@ -48,7 +48,7 @@ Config structs: [`internal/bootstrap/config/`](../../../../../source/service/pre
 | `INTERNAL__ENVIRONMENT__DOCKER_WORKSPACE_ROOT` | `/tmp/naoki-environment-workspaces` | Host workspace root with socket mount. |
 | `PRESENTATION__ORGANIZATION__INVITATION_CALLBACK` | workbench invite URL | Prefix for org invite links; token is appended. |
 
-Optional TLS: `PRESENTATION__API__TLS__*` + `https://` base URL + `INTERNAL__ENVIRONMENT__SECURE_COOKIES=true`. See [environment-tls-hostnames-decision.md](../flows/orchestrator/environment-tls-hostnames-decision.md).
+Optional TLS: `PRESENTATION__API__TLS__*` + `https://` base URL + `INTERNAL__ENVIRONMENT__SECURE_COOKIES=true`. See [environment-tls-hostnames-decision.md](../../flows/orchestrator/environment-tls-hostnames-decision.md).
 
 ## Database / Supabase
 
@@ -75,7 +75,7 @@ OTP login is always on. Password routes are **opt-in** (default off):
 
 Active public auth routes by default: `POST /v1/auth/otp`, `POST /v1/auth/otp/verify`, `POST /v1/auth/refresh`.
 
-Details: [otp-only-production](../flows/auth/otp-only-production.md).
+Details: [otp-only-production](../../flows/auth/otp-only-production.md).
 
 ## GitHub App
 
@@ -90,7 +90,7 @@ Details: [otp-only-production](../flows/auth/otp-only-production.md).
 
 ## GitHub OAuth (user)
 
-All of `EXTERNALS__GITHUB__OAUTH__CLIENT_ID`, `CLIENT_SECRET`, `REDIRECT_URL`, `STATE_SECRET` must be set or plan-07 surfaces stay disabled.
+Set all four GitHub user OAuth values or leave all four empty. The keys are `EXTERNALS__GITHUB__OAUTH__CLIENT_ID`, `EXTERNALS__GITHUB__OAUTH__CLIENT_SECRET`, `EXTERNALS__GITHUB__OAUTH__REDIRECT_URL`, and `EXTERNALS__GITHUB__OAUTH__STATE_SECRET`.
 
 `EXTERNALS__GITHUB__OAUTH__REDIRECT_URL` is the **workbench** callback page, not the API.
 
@@ -109,19 +109,15 @@ All of `EXTERNALS__GITHUB__OAUTH__CLIENT_ID`, `CLIENT_SECRET`, `REDIRECT_URL`, `
 
 | Variable | Default | Notes |
 |----------|---------|-------|
-| `INTERNAL__JOBS__ENABLED` | `false` | When false, HTTP-only — no job workers. |
+| `INTERNAL__JOBS__ENABLED` | `false` | Gates evaluation, decomposition, execution, and code review worker registration. Other workers have their own prerequisites. |
 | `INTERNAL__JOBS__AGENTIC__ENABLED` | `false` | Enables autonomous ticket evaluation after a ticket becomes workable. Independent from the jobs runtime switch. |
 | `INTERNAL__JOBS__DRIVER` | `pgsql` | Job queue store: `pgsql` (PRIMARY tables) or `memory` (process-local, non-durable). Domain data always uses PRIMARY. Invalid values fail boot. |
-| `INTERNAL__ENVIRONMENT__PROVIDER` | empty | `docker`, `mock`, `aws-lambda`, or empty. |
-| `INTERNAL__ENVIRONMENT__AWS_LAMBDA__ENDPOINT` | empty | Required when provider is `aws-lambda` (local facade or API GW). Local-first: `http://127.0.0.1:8088`. |
-| `INTERNAL__ENVIRONMENT__AWS_LAMBDA__EXECUTION_ENDPOINT` | same as ENDPOINT | Optional Exec broker base URL. |
-| `INTERNAL__ENVIRONMENT__AWS_LAMBDA__API_KEY` | empty | `x-api-key` for deployed API GW; usually empty for local_server. |
-| `INTERNAL__ENVIRONMENT__AWS_LAMBDA__REQUEST_TIMEOUT` | `15s` | HTTP client timeout to the provisioner. |
-| `INTERNAL__ENVIRONMENT__AWS_LAMBDA__POLL_INTERVAL` | `2s` | Boot/destroy poll interval. |
-| `INTERNAL__ENVIRONMENT__AWS_LAMBDA__PROVISION_TIMEOUT` | `3m` | Max wait for env `running`. |
-| `INTERNAL__ENVIRONMENT__AWS_LAMBDA__DELETE_TIMEOUT` | `3m` | Max wait for destroy 404. |
-| `INTERNAL__ENVIRONMENT__AWS_LAMBDA__DEFAULT_PORT` | `8022` | Fallback when Boot config has no `Ports`. |
-| `INTERNAL__ENVIRONMENT__AWS_LAMBDA__TTL_MINUTES` | `120` | Sent as provisioner `ttlMinutes`. |
+| `INTERNAL__POD__DRIVER` | empty | `docker`, `mock`, `microvm`, or empty. |
+| `INTERNAL__ENVIRONMENT__MICROVM__NODE_URL` | empty | Node URL for the remote driver. |
+| `INTERNAL__ENVIRONMENT__MICROVM__NODE_TOKEN` | empty | Bearer token for the node. |
+| `INTERNAL__ENVIRONMENT__MICROVM__REQUEST_TIMEOUT` | `15s` | Node request timeout. |
+| `INTERNAL__ENVIRONMENT__MICROVM__PROVISION_TIMEOUT` | `10m` | Provisioning timeout. |
+| `INTERNAL__ENVIRONMENT__MICROVM__DELETE_TIMEOUT` | `3m` | Teardown timeout. |
 | `INTERNAL__LLM__DEFAULT_MODEL` | empty | Default model when per-job model unset. |
 | `PRESENTATION__WORKERS__EVALUATION__MODEL` | default | `TICKETS_EVALUATION`. |
 | `PRESENTATION__WORKERS__DECOMPOSITION__MODEL` | default | `DECOMPOSITION`. |
@@ -137,10 +133,10 @@ All of `EXTERNALS__GITHUB__OAUTH__CLIENT_ID`, `CLIENT_SECRET`, `REDIRECT_URL`, `
 | `PRESENTATION__WORKERS__EXECUTION__MAX_ITERATIONS` | `200` | |
 | `PRESENTATION__WORKERS__EXECUTION__MAX_WALLCLOCK` | `1h` | Execution agent wall-clock watchdog. Overridable via `apv_entries`. |
 | `INTERNAL__JOBS__REAPER_STALE_AGE` | `1h` | Container reaper stale age. |
-| `PRESENTATION__WORKERS__CODE_REVIEW__ENABLED` | `true` | Master switch for automated code review. When `false`, no CODE_REVIEW workers spawn and no jobs are enqueued (`PRESENTATION__WORKERS__CODE_REVIEW__WORKERS` is not read, so any value is safe); opened PRs leave the ticket `IN_REVIEW` for a manual accept. |
-| `PRESENTATION__WORKERS__CODE_REVIEW__WORKERS` | `2` | CODE_REVIEW pool size. Only read when `PRESENTATION__WORKERS__CODE_REVIEW__ENABLED=true`; `0` also disables review. |
+| `PRESENTATION__WORKERS__CODE_REVIEW__ENABLED` | `true` | Master switch for automated code review. When `false`, no CODE_REVIEW workers spawn and no jobs are enqueued. Opened PRs leave the ticket `IN_REVIEW` for manual acceptance. |
+| `PRESENTATION__WORKERS__CODE_REVIEW__WORKERS` | `2` | CODE_REVIEW pool size. Must be a non-negative integer even when review is disabled. A count of `0` also disables review. |
 | `PRESENTATION__WORKERS__CODE_REVIEW__THRESHOLD` | `70` | Minimum score for approve verdict. |
-| `PRESENTATION__WORKERS__CODE_REVIEW__AUTO_MERGE` | `false` | Squash-merge all PRs for an approved review attempt when `true`; when `false` the ticket stays `IN_REVIEW` awaiting manual approval/merge. Ignored when review is disabled. Product rules: [continuous-delivery.md](../../domain/continuous-delivery.md). |
+| `PRESENTATION__WORKERS__CODE_REVIEW__AUTO_MERGE` | `false` | When enabled, an approved review job squash-merges its PR. That merge can move the ticket to `DONE` while other PRs are still open. When disabled, the ticket stays `IN_REVIEW` awaiting manual approval or merge. Ignored when review is disabled. Product rules: [continuous-delivery.md](../../domain/continuous-delivery.md). |
 | `EXTERNALS__GITHUB__PUSH_QUEUE_SIZE` | `64` | Outbound GitHub push queue depth. |
 
 `DOCKER_HOST` is read by the Docker SDK when using `INTERNAL__ENVIRONMENT__PROVIDER=docker` (optional; Docker Desktop usually needs no override).
@@ -161,7 +157,7 @@ Catalog, entitlements, and subscription HTTP when `INTERNAL__BILLING__ENABLED=tr
 
 ## Assistant Chat
 
-Routes under `/v1/chat` when `INTERNAL__CHAT__ENABLED=true`.
+Routes under `/v1/chat` when `INTERNAL__CHAT__ENABLED=true`. Requires `INTERNAL__SESSIONS__ENABLED=true`.
 
 | Variable | Default | Notes |
 |----------|---------|-------|
@@ -193,7 +189,7 @@ Session tickets (`INTERNAL__SESSIONS__ENABLED=true`). After each turn a sync per
 
 ## Agentic Chat
 
-`POST /v1/threads/{threadId}/agentic` when `INTERNAL__AGENTIC__ENABLED=true`. Mentions an ACTIVE org agent on a **STANDARD** ticket thread; the turn runs async and replies via realtime broadcast. Also requires org permission `agentic:use` and project `tickets:update`.
+`POST /v1/threads/{threadId}/agentic` when `INTERNAL__AGENTIC__ENABLED=true`. Requires `INTERNAL__SESSIONS__ENABLED=true`. Mentions an ACTIVE org agent on a **STANDARD** ticket thread; the turn runs async and replies via realtime broadcast. Also requires org permission `agentic:use` and project `tickets:update`.
 
 | Variable | Default | Notes |
 |----------|---------|-------|
@@ -241,7 +237,7 @@ Runtime configuration is one atomic domain revision with two views of the same d
 | `INTERNAL__OCI__ADVERTISED_HOST` | Pull ref qualification when DNS differs. |
 | `INTERNAL__OCI__REPOSITORY_PREFIX` | e.g. `naoki/dev`. |
 | `INTERNAL__OCI__REGISTRY_PLAIN_HTTP` | Force HTTP for registry client. |
-| `INTERNAL__OCI__IMAGE_BUILD_IMPL` | `localregistry` / `docker` or ECS stub. |
+| `INTERNAL__OCI__IMAGE_BUILD_IMPL` | `localregistry` / `docker`, `microvm`, or `codebuild`. Defaults to the ECS stub. |
 
 ## Logging
 
@@ -274,7 +270,7 @@ Legacy process-env vendors still boot when keys are present: `EXTERNALS__{DEEPSE
 
 Invites and outbound notifications go out over SMTP: local Mailpit by default, Resend (`smtp.resend.com`) as the relay for deployed environments. Auth emails are Supabase's and are not affected.
 
-Resend needs the API key: `USER` without `PASSWORD` leaves email disabled (logged on boot) rather than failing every send on auth. Stage/prod keep `HOST` commented in `terraform/vars/*.tfvars` until `EXTERNALS__SMTP__PASSWORD` exists in Secrets Manager and is listed in `secret_keys`.
+Resend needs the API key: `USER` without `PASSWORD` leaves email disabled (logged on boot) rather than failing every send on auth. Stage/prod keep `HOST` commented in `terraform/vars/*.tfvars` until `EXTERNALS__SMTP__PASSWORD` exists in Secrets Manager and is listed in `secret_keys`. The Terraform files are outside the published repository.
 
 | Variable | Default | Notes |
 |----------|---------|-------|

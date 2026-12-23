@@ -131,13 +131,12 @@ Layout: `tickets/resources/` (CRUD + sub-entities) + `tickets/capabilities/` (jo
 
 ### tickets/capabilities/ticketsevaluation/
 
-Three-step pipeline orchestrated by the `evaluation` worker (`TICKETS_EVALUATION`).
+The `evaluation` worker (`TICKETS_EVALUATION`) runs process and apply. Inspect the evaluation event and job log for the result.
 
 | Package | Purpose |
 |---|---|
-| `tickets/capabilities/ticketsevaluation/process` | Build prompt, call `LLMClient`, return verdict / complexity / confidence. |
-| `tickets/capabilities/ticketsevaluation/apply` | Persist evaluation row + transition the ticket inside one `WithTx` block. Compensation would duplicate state, so apply errors are terminal. |
-| `tickets/capabilities/ticketsevaluation/publish` | Comment back on the ticket with the verdict. Idempotent: failure leaves the ticket in `Succeeded` with a publish note. |
+| `tickets/capabilities/ticketsevaluation/process` | Build prompt, call `LLMClient`, return verdict, effort, and confidence. |
+| `tickets/capabilities/ticketsevaluation/apply` | Update ticket effort and confidence and append an `EVALUATED` event to `tkt_events`. Can enqueue `TICKETS_EXECUTION` or `DECOMPOSITION`. Apply errors are terminal. |
 
 ### tickets/capabilities/ticketsexecution/
 

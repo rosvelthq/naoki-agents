@@ -27,7 +27,7 @@ const (
 type BacklogTask struct {
 	ID              string
 	Title           string
-	Tech            string   // e.g. "React · Supabase · Tailwind"
+	Tech            string // e.g. "React · Supabase · Tailwind"
 	Priority        Priority
 	EstimateTickets int // number of 15-minute work units
 }

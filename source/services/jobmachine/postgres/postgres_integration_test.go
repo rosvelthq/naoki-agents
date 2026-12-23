@@ -213,7 +213,7 @@ func TestIntegration_RowsClaimedBeforeLeasesStillClose(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	reclaimed, err := r.ReclaimStaleRunning(ctx, time.Now().Add(-time.Minute), "reclaimed")
+	reclaimed, err := reclaimerFor(db, enq.ID, nil).ReclaimStaleRunning(ctx, time.Now().Add(-time.Minute), "reclaimed")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,6 +226,64 @@ func TestIntegration_RowsClaimedBeforeLeasesStillClose(t *testing.T) {
 	}
 	if st := jobState(t, db, enq.ID); st.status != "QUEUED" || st.attempt != 2 || logStatus(t, db, logID) != "FAILED" {
 		t.Fatalf("after reclaim: job %+v, log %s", st, logStatus(t, db, logID))
+	}
+}
+
+// onlyJob narrows the reclaimer to one job. ReclaimStaleRunning looks at every
+// stale row, so without this a test run against a shared database would take
+// jobs away from whoever is running them. beforeUpdate, when set, runs right
+// before the statement that reclaims.
+type onlyJob struct {
+	*sql.DB
+	jobID        string
+	beforeUpdate func()
+}
+
+func (c onlyJob) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	return c.DB.QueryContext(ctx, fmt.Sprintf("%s AND id = $%d", query, len(args)+1), append(args, c.jobID)...)
+}
+
+func (c onlyJob) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
+	if c.beforeUpdate != nil {
+		c.beforeUpdate()
+	}
+	return c.DB.QueryRowContext(ctx, query, args...)
+}
+
+func reclaimerFor(db *sql.DB, jobID string, beforeUpdate func()) *postgres.Queue {
+	return postgres.New(db, postgres.WithConn(func(context.Context) postgres.Querier {
+		return onlyJob{DB: db, jobID: jobID, beforeUpdate: beforeUpdate}
+	}))
+}
+
+// A job that shows activity after it was listed as stale keeps its worker.
+func TestIntegration_ReclaimSparesAJobThatCameBack(t *testing.T) {
+	r, db := integrationQueue(t)
+	ctx := context.Background()
+	kind := uniqueKind(t, db)
+	enq := enqueue(t, r, kind, newOrg(t, db), "")
+	if _, err := db.Exec(`UPDATE orc_jobs SET status = 'RUNNING', last_activity_at = now() - interval '1 hour' WHERE id = $1`, enq.ID); err != nil {
+		t.Fatal(err)
+	}
+	touched := false
+	racing := reclaimerFor(db, enq.ID, func() {
+		touched = true
+		if _, err := db.Exec(`UPDATE orc_jobs SET last_activity_at = now() WHERE id = $1`, enq.ID); err != nil {
+			t.Error(err)
+		}
+	})
+	reclaimed, err := racing.ReclaimStaleRunning(ctx, time.Now().Add(-time.Minute), "reclaimed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !touched {
+		t.Fatal("the job was never listed as stale, so the race did not happen")
+	}
+	if len(reclaimed) != 0 {
+		t.Fatalf("reclaimed a job that had just reported activity: %+v", reclaimed)
+	}
+	if st := jobState(t, db, enq.ID); st.status != "RUNNING" {
+		t.Fatalf("status = %s, want RUNNING", st.status)
 	}
 }
 

@@ -23,6 +23,8 @@ import (
 	"naokiagents/service/core/ports/output"
 )
 
+// Execute publishes a finished attempt. When it fails after opening some pull
+// requests, the response carries them next to the error.
 func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 	att := cmd.Attempt
 	if att.ID == "" {
@@ -51,13 +53,15 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 			return Response{}, err
 		}
 		opened, err := u.openPRs(ctx, cmd.Outcomes, cmd.PublishRoutes, cmd.Attempt, t.Name, cmd.FinalMessage)
-		if err != nil {
-			return Response{}, err
-		}
+		// From here on an error still returns the pull requests created or
+		// targeted for update, so the caller can tell which ones to check.
 		resp.PRs = opened
+		if err != nil {
+			return resp, err
+		}
 
 		if blocked, note, err := u.runPostPublishCheck(ctx, cmd, t, opened); err != nil {
-			return Response{}, err
+			return resp, err
 		} else if blocked {
 			resp.PostPublishBlocked = true
 			resp.PostPublishNote = note
@@ -73,7 +77,7 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 			// open and move the ticket to IN_REVIEW for a manual accept.
 			if len(opened) > 0 && !t.IsInteractive() {
 				if err := u.markInReviewManual(ctx, t, att.TicketID); err != nil {
-					return Response{}, err
+					return resp, err
 				}
 			}
 			return resp, nil
@@ -81,12 +85,12 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 
 		crIDs, err := u.enqueueCodeReviews(ctx, att, cmd.Outcomes, cmd.PublishRoutes, opened)
 		if err != nil {
-			return Response{}, err
+			return resp, err
 		}
 		resp.EnqueuedCodeReviewIDs = crIDs
 		if len(crIDs) > 0 {
 			if err := u.markCodeReviewQueued(ctx, t, att.TicketID); err != nil {
-				return Response{}, err
+				return resp, err
 			}
 		}
 	}
@@ -327,16 +331,18 @@ func (u *UseCase) openPRs(ctx context.Context, outcomes []ticketexecution.Worksp
 			return opened, fmt.Errorf("publishexecution: no publish route for repository %s", o.RepositoryID)
 		}
 		num, url, err := u.openOrUpdatePR(ctx, route, o, att, ticketTitle, finalMessage)
+		if num > 0 {
+			opened = append(opened, PublishedPR{
+				RepoKey:        route.RepoKey,
+				Number:         num,
+				URL:            url,
+				InstallationID: route.InstallationID,
+				OutcomeID:      o.ID,
+			})
+		}
 		if err != nil {
 			return opened, fmt.Errorf("open PR for %s: %w", route.RepoKey, err)
 		}
-		opened = append(opened, PublishedPR{
-			RepoKey:        route.RepoKey,
-			Number:         num,
-			URL:            url,
-			InstallationID: route.InstallationID,
-			OutcomeID:      o.ID,
-		})
 	}
 	return opened, nil
 }
@@ -386,6 +392,7 @@ func (u *UseCase) openOrUpdatePR(
 	return res.Number, res.URL, nil
 }
 
+// updatePRBody returns the pull request it targeted even when the update fails.
 func (u *UseCase) updatePRBody(
 	ctx context.Context,
 	provider output.VCSProvider,
@@ -393,12 +400,13 @@ func (u *UseCase) updatePRBody(
 	num int,
 	body string,
 ) (int, string, error) {
+	url := fmt.Sprintf("https://github.com/%s/pull/%d", repoKey, num)
 	if err := provider.UpdatePR(ctx, owner, name, num, vcs.UpdatePRInput{
 		Body: &body,
 	}); err != nil {
-		return 0, "", &output.ProviderError{Err: fmt.Errorf("update PR #%d: %w", num, err)}
+		return num, url, &output.ProviderError{Err: fmt.Errorf("update PR #%d: %w", num, err)}
 	}
-	return num, fmt.Sprintf("https://github.com/%s/pull/%d", repoKey, num), nil
+	return num, url, nil
 }
 
 func (u *UseCase) enqueueCodeReviews(

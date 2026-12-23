@@ -6,13 +6,13 @@ package gitensure
 type Code string
 
 const (
-	CodeOK             Code = "ok"
-	CodeBranchBehind   Code = "branch_behind"
-	CodeMergeConflict  Code = "merge_conflict"
-	CodeFetchFailed    Code = "fetch_failed"
-	CodeBranchUpdated  Code = "branch_updated"
-	CodePushFailed     Code = "push_failed"
-	CodeNotARepo       Code = "not_a_repo"
+	CodeOK            Code = "ok"
+	CodeBranchBehind  Code = "branch_behind"
+	CodeMergeConflict Code = "merge_conflict"
+	CodeFetchFailed   Code = "fetch_failed"
+	CodeBranchUpdated Code = "branch_updated"
+	CodePushFailed    Code = "push_failed"
+	CodeNotARepo      Code = "not_a_repo"
 )
 
 // CTAEnqueueJob is legacy product copy for the optional POST …/git-sync

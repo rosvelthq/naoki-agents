@@ -12,7 +12,7 @@ Registered on the **auth-only** `protected` mux in `routes.go` — not under `or
 2. `authMw` (`middleware.Auth`) — validates `Authorization: Bearer <token>` via `output.AuthProvider.ValidateToken`; injects account into context.
 3. **Not applied:** `orgMw`, RBAC `requirePerm` / `requirePrjPerm`.
 
-Route is only registered when `integrationsH != nil` and install use cases are wired (`main.go` → `NewIntegrationsHandler`).
+Route is only registered when `integrationsH != nil` and install use cases are wired (`source/service/presentation/service/internal/bootstrap/mux.go` → `NewIntegrationsHandler`).
 
 ## Request
 
@@ -58,5 +58,5 @@ No DB writes. Signed state is returned to the client inside `redirect_url` only.
 
 - Route: `adapters/httpapi/platform/routes.go`
 - Handler: `handlers/integrations/start_install.go`, `dto.go`
-- Use case: `usecases/vcs/installations/start/use_case.go`
-- Wiring: `presentation/service/main.go`, `internal/bootstrap/bootstrap.go`
+- Use case: `usecases/vcs/capabilities/installations/start/start_installation_usecase.go`
+- Wiring: `source/service/presentation/service/internal/bootstrap/mux.go` and `source/service/presentation/service/internal/bootstrap/wire/vcs.go`

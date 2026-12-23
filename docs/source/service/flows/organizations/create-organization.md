@@ -68,4 +68,4 @@ Not applied: `orgMw`, `requirePerm` (route is on the auth-only `protected` mux, 
 - Handler: `handlers/organizations/create.go`
 - DTO: `handlers/organizations/dto.go`
 - Use case: `core/application/usecases/organizations/resources/organizations/create/create_organization_execute.go`
-- Wiring: `presentation/service/internal/bootstrap/bootstrap.go` (`createOrg`), `main.go` (`NewOrganizationsHandler`)
+- Wiring: `source/service/presentation/service/internal/bootstrap/mux.go` (`NewOrganizationsHandler`)

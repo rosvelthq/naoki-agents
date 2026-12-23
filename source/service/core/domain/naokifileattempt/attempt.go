@@ -3,8 +3,6 @@
 // per propose iteration within a job, regardless of whether the
 // attempt produced a build, was deduped on fingerprint, or short-
 // circuited on a smoke failure.
-//
-// Spec: .context/plan/IP-184/18-smoke-feedback-into-propose.md
 package naokifileattempt
 
 import "time"

@@ -1,12 +1,12 @@
 # Continuous delivery (code review → merge)
 
-Product rules for the period after [TICKETS_EXECUTION](../flows/jobs/run-ticket-execution.md) opens PRs and [CODE_REVIEW](../flows/jobs/run-code-review.md) runs. Implementation flow: [run-code-review.md](../flows/jobs/run-code-review.md). Configuration: [configuration.md](../presentation/service/configuration.md) (`WORKERS__CODE_REVIEW__AUTO_MERGE`).
+Product rules for the period after [TICKETS_EXECUTION](../flows/jobs/run-ticket-execution.md) opens PRs and [CODE_REVIEW](../flows/jobs/run-code-review.md) runs. Implementation flow: [run-code-review.md](../flows/jobs/run-code-review.md). Configuration: [configuration.md](../presentation/service/configuration.md) (`PRESENTATION__WORKERS__CODE_REVIEW__AUTO_MERGE`).
 
 ---
 
 ## Problem this solves
 
-A approved code review must not move a card to **DONE** while code is still only on a feature branch. **DONE** means the change is on the **target branch** and may [unblock dependents](./business-rules.md#cascade-rules-on-status-change) that were waiting on this work.
+An approved code review can merge its PR into the target branch and move the card to **DONE**. This may [unblock dependents](./business-rules.md#cascade-rules-on-status-change).
 
 On **reject**, Naoki must not silently re-run implementation; the human gets notified and decides next steps.
 
@@ -14,29 +14,24 @@ On **reject**, Naoki must not silently re-run implementation; the human gets not
 
 ## When it applies
 
-Continuous delivery runs when the instance has **CODE_REVIEW** workers active (`NAOKI_JOBS_ENABLED`, LLM, VCS registry) and the card is in **`IN_REVIEW`** after execution publish enqueued review job(s).
+Continuous delivery runs when the instance has **CODE_REVIEW** workers active (`INTERNAL__JOBS__ENABLED`, LLM, VCS registry) and the card is in **`IN_REVIEW`** after execution publish enqueued review job(s).
 
-Automatic merge is **opt-in**: `WORKERS__CODE_REVIEW__AUTO_MERGE=true` (default `false`). When false, a passing review sets **`APPROVED`** but does not merge or reach DONE until code is integrated by some other path.
+Automatic merge is **opt-in**: `PRESENTATION__WORKERS__CODE_REVIEW__AUTO_MERGE=true` (default `false`). When false, a passing review leaves the card in **`IN_REVIEW`** with **`APPROVED`**.
 
 ---
 
 ## Meaning of DONE
 
-```
-DONE  ⇔  all PRs for the execution attempt are merged into their target branches
-         (and review aggregate was APPROVED when auto-merge is enabled)
-```
-
-A card must **never** reach DONE with open, unmerged PRs. A false DONE can incorrectly unblock **`BLOCKED_BY`** dependents.
+With auto-merge enabled, a successful merge can move the ticket to **`DONE`** while other PRs are still open.
 
 ---
 
 ## Verdict approve
 
 1. Card stays **`IN_REVIEW`** with agentic **`APPROVED`** (verdict alone does not complete delivery).
-2. If **`WORKERS__CODE_REVIEW__AUTO_MERGE=true`**: squash-merge **every** PR opened for that execution attempt (one merge per linked repo).
-3. All merges succeed → **`DONE`** + agentic **`AUTOMATIC`**.
-4. Any merge fails → **`IN_REVIEW`** + **`MERGE_FAILED`** + outbound (see [Outbound](#outbound)).
+2. If **`PRESENTATION__WORKERS__CODE_REVIEW__AUTO_MERGE=true`**: squash-merge the PR reviewed by this job.
+3. The merge succeeds → **`DONE`** + agentic **`AUTOMATIC`**.
+4. The merge fails → **`IN_REVIEW`** + **`MERGE_FAILED`** + outbound (see [Outbound](#outbound)).
 5. If auto-merge is off → remain **`APPROVED`** with open PRs until integration happens elsewhere.
 
 ---
@@ -78,9 +73,9 @@ Enforced in Postgres (`tkt_tickets_agentic_check`) and `core/domain/ticket/agent
 |---------|---------|
 | `QUEUED` | CODE_REVIEW job(s) enqueued |
 | `REVIEWING` | Review worker running |
-| `INDETERMINATED` | Multi-repo: at least one PR still awaiting a final review verdict |
-| `APPROVED` | Every PR reviewed OK; merge pending or disabled |
-| `REJECTED` | At least one PR got a reject verdict |
+| `INDETERMINATED` | Recognized review state |
+| `APPROVED` | The review job approved its PR. Merge is pending or disabled. |
+| `REJECTED` | The review job rejected its PR. |
 | `MERGE_FAILED` | Merge was attempted and the VCS rejected it |
 | `REVIEW_FAILED` | Review job failed (not a reject verdict) |
 
@@ -92,17 +87,7 @@ Human-readable substatus on the card may still mirror `IN_REVIEW`; agentic carri
 
 ## Multiple PRs (multi-repo execution)
 
-Execution publish enqueues **one CODE_REVIEW job per PR** (same `attempt_id`). The **card-level** agentic is derived from the set of PR verdicts:
-
-```text
-∃ PR without final verdict (not APPROVED or REJECTED)  →  INDETERMINATED
-∀ PR verdict APPROVED                                   →  APPROVED
-∃ PR verdict REJECTED                                   →  REJECTED   (wins over partial approve)
-```
-
-Merge and DONE run only when aggregate is **APPROVED** and every merge succeeds.
-
-**Partial merge failure** (one repo merged, another failed): do **not** set DONE; set **`MERGE_FAILED`**; do not revert already-merged PRs in v1. Outbound lists per-repo provider errors.
+Execution publish enqueues **one CODE_REVIEW job per PR** for the same `attempt_id`. Each job applies its verdict to the card and publishes against its own PR. A successful auto-merge can move the card to **`DONE`**. A failed merge records **`MERGE_FAILED`** for that job’s PR.
 
 ---
 
@@ -126,11 +111,11 @@ Record of product choices for this behavior.
 
 ### Auto-merge is opt-in
 
-**Decision:** Merge on approve only when `WORKERS__CODE_REVIEW__AUTO_MERGE=true`. Default **false** so existing deployments are not surprised.
+**Decision:** Merge on approve only when `PRESENTATION__WORKERS__CODE_REVIEW__AUTO_MERGE=true`. The default is `false`.
 
-### DONE requires integrated code
+### DONE after auto-merge
 
-**Decision:** Approve with auto-merge off leaves **`APPROVED`**, not DONE, while PRs stay open. DONE implies target-branch integration.
+**Decision:** Approve with auto-merge off leaves the card in **`IN_REVIEW`** with **`APPROVED`**.
 
 ### Reject does not re-run execution
 
@@ -140,13 +125,13 @@ Record of product choices for this behavior.
 
 **Decision:** **`IN_REVIEW` + `REJECTED`**, not `IN_PROGRESS`.
 
-### Multi-repo reject wins
+### Per-PR review verdicts
 
-**Decision:** If any PR is rejected, card agentic is **`REJECTED`**; do not merge sibling PRs that were approved.
+**Decision:** A reject verdict sets **`REJECTED`**. A separate approved job can still merge its own PR.
 
-### No DONE on partial merge
+### Per-PR merge outcomes
 
-**Decision:** Failed merge in a batch → **`MERGE_FAILED`**, not DONE, even if another repo already merged.
+**Decision:** A failed merge sets **`MERGE_FAILED`**. A successful merge from another approved job can move the card to **`DONE`**.
 
 ### MERGE_FAILED vs APPROVED
 

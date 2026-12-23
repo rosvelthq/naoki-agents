@@ -3,8 +3,6 @@
 // execution run (status RUNNING) and Updated to a terminal status when
 // the run finishes; this guarantees a row exists even if the worker
 // crashes mid-run.
-//
-// Spec: .context/plan/IP-184/22-flow-workers/05-execution-domain.md
 package ticketexecution
 
 // Status is the lifecycle state of a single execution attempt. The row

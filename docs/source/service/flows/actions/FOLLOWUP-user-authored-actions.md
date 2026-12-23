@@ -1,10 +1,8 @@
-# FOLLOWUP — User-authored Actions (W3808)
+# User-authored Actions: design note
 
-**Status:** tracked, **not started** (await explicit DO from MYRV).  
-**Memory:** `.context/.memory/topical/integrations/naoki-actions.md`  
-**Task:** sprint W3808
+**Status:** designed, never started. Kept as a record of the idea.
 
-## Shipped so far (this worktree)
+## What exists
 
 - Ledger `nk_action_runs` + job `TICKET_ACTION_RUN`
 - Trigger: ticket publish/accept merge → `supabase_on_merge`
@@ -16,7 +14,7 @@
 
 There is **no create Action** surface. Catalog kinds live in `actionrun.Catalog()` (Go). Users cannot author a new automation without a platform change.
 
-## Target model (when DO’d)
+## Target model
 
 ```text
 Action definition (user or seed)

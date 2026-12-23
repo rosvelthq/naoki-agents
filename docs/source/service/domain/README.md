@@ -15,10 +15,10 @@ The central entity. Lives inside a `TicketTracker`, which belongs to a `Project`
 | `ID` | UUID | |
 | `Status` | `Status` | State machine — see below |
 | `Priority` | `int` | |
-| `Complexity` | `ComplexityTier` | Set by AI; `SIMPLE \| STANDARD \| COMPLEX` |
-| `Confidence` | `int` (0–100) | AI confidence score — mirror of the latest evaluation row |
+| `Effort` | `Effort` | Set by evaluation. Values are `LIGHT`, `MODERATE`, and `HEAVY`. |
+| `Confidence` | `int` (0–100) | AI confidence score set by evaluation |
 | `CreatorAccountID` | UUID | Account that created the ticket (nullable) |
-| `AssignedAgentID` | UUID | Agent this ticket belongs to (nullable). Only tickets whose value equals the **Naoki** agent id enter the evaluation pipeline. |
+| `AssignedAgentID` | UUID | Assigned org agent (nullable). Stored in `tkt_ticket_agents`. |
 | `DueDate` | `*time.Time` | Optional |
 
 **Relations:** a ticket can be a child of another ticket (`CHILD_OF`) or blocked by another (`BLOCKED_BY`). These are explicit relation entities, not embedded fields.
@@ -30,28 +30,29 @@ The central entity. Lives inside a `TicketTracker`, which belongs to a `Project`
 Valid statuses and allowed transitions:
 
 ```
-BACKLOG ──→ TODO ──→ DOING ──→ REVIEWING ──→ DONE
-   │         │        │                        ▲
-   │         │        └──→ BLOCKED ────────────┘
-   │         │                 ↑
-   └─────────┴─────────────────┘
-                               ↓
-                          CANCELLED (from any non-final status)
+BACKLOG      → TO_DO, CANCELLED
+TO_DO        → IN_PROGRESS, BLOCKED, CANCELLED
+IN_PROGRESS  → IN_REVIEW, BLOCKED, CANCELLED, TO_DO
+IN_REVIEW    → IN_PROGRESS, DONE, BLOCKED, CANCELLED
+BLOCKED      → TO_DO
+DONE         → DELIVERED
+DELIVERED    → (no outgoing transitions)
+CANCELLED    → TO_DO
 ```
 
-Terminal statuses: `DONE`, `CANCELLED`. No transitions out.
+`IsFinal()` returns true for `DELIVERED` and `CANCELLED`.
 
-`Status.CanTransitionTo()` enforces this at the value-object level. The application layer never bypasses it.
+`Status.CanTransitionTo()` checks this graph. Human HTTP transitions can bypass the graph.
 
 ### Agentic tag (orthogonal to status)
 
 Many statuses carry an optional **`agentic`** string describing Naoki pipeline phase. It is validated per status in `core/domain/ticket/agentic.go` and in `tkt_tickets_agentic_check`.
 
-For **`IN_REVIEW`**, agentic distinguishes review queue, in-progress review, multi-repo pending verdicts, approved/rejected outcomes, and delivery failures (`MERGE_FAILED`, `REVIEW_FAILED`). See [continuous-delivery.md](./continuous-delivery.md) for product meaning of each value and when the card may reach **DONE**.
+For **`IN_REVIEW`**, agentic distinguishes review queue, in-progress review, approved or rejected outcomes, and delivery failures (`MERGE_FAILED`, `REVIEW_FAILED`). See [continuous-delivery.md](./continuous-delivery.md) for product meaning of each value and when the card may reach **DONE**.
 
 **Predicates available on `Status`:**
-- `IsProcessable()` — the agent may pick this ticket up
-- `IsFinal()` — `DONE` or `CANCELLED`
+- `IsProcessable()` — `BACKLOG` or `TO_DO`
+- `IsFinal()` — `DELIVERED` or `CANCELLED`
 - `IsBlocked()` — `BLOCKED`
 
 ### Cascade transition rules
@@ -60,7 +61,7 @@ For **`IN_REVIEW`**, agentic distinguishes review queue, in-progress review, mul
 
 **When a ticket becomes DONE:**
 1. Find all tickets that are `BLOCKED_BY` this ticket.
-2. For each dependent: if **all** its blockers are now `DONE`, automatically transition it to `TODO`.
+2. For each dependent: if **all** its blockers are now `DONE` and its `agentic` is `DEPENDENCY` or `PROACTIVE`, automatically transition it to `TO_DO`. Manual blocks stay.
 3. Find the parent ticket (if any). If **all** children are `DONE`, automatically transition the parent to `DONE` too — recursively, up to depth 10.
 
 **When a ticket becomes BLOCKED:**
@@ -72,32 +73,21 @@ For **`IN_REVIEW`**, agentic distinguishes review queue, in-progress review, mul
 
 This means you **never** manually manage cascades — call `TicketMoveService.Move` (HTTP transition handler, workers, and ticket use cases all use this) and the service handles the rest.
 
-**Depth cap.** Parent and dependent chains are walked up to **depth 10** to guard against cycles in malformed relations. Exceeding the cap returns an error and rolls back the whole transition transaction.
+**Depth cap.** Parent and dependent chains are walked up to **depth 10** to guard against cycles in malformed relations. Traversal stops at the cap. Earlier cascade writes can commit.
 
-### TicketEvaluation (append-only)
+### Ticket evaluation
 
-A separate aggregate in `core/domain/ticket/evaluation.go`. Every evaluation run writes a new row; rows are never updated or deleted.
-
-| Field | Notes |
-|-------|-------|
-| `Verdict` | `AMBIGUOUS \| COMPLEX \| MEDIUM_OR_LOWER` |
-| `Complexity` | `SIMPLE \| STANDARD \| COMPLEX` or nil |
-| `Confidence` | int 0–100 |
-| `Summary`, `Reasoning` | AI-produced text |
-| `Source` | `evaluation` (from the pipeline) or `human` (manual) |
-| `SourceRef` | Opaque — for pipeline evaluations this is the job id |
-
-The `Confidence` and `Complexity` columns on `tickets` mirror the **latest** evaluation row for that ticket. That write happens in the `apply` use case of the evaluation pipeline.
+Evaluation apply updates effort and confidence on the ticket and appends an `EVALUATED` event to `tkt_events`. It can enqueue `TICKETS_EXECUTION` or `DECOMPOSITION`. Both workers register when their prerequisites are met.
 
 ### Agent
 
-Small aggregate in `core/domain/agent/agent.go`. Rows live in `agents` and almost never change. The row with `type = 'naoki'` is the special one: its id is what gates the evaluation pipeline. A ticket with any other `assigned_agent_id` (or null) is still a valid ticket; it just will not be picked up.
+Agents live in `org_agents`. Evaluation requires an active assignment in `tkt_ticket_agents`, an eligible status, a non-interactive ticket, a repository linked to the tracker’s project, and `INTERNAL__JOBS__AGENTIC__ENABLED=true`. See [workability checks](./business-rules.md#who-can-work-a-ticket).
 
 ### Project
 
-Groups repositories (code repos) and `Directive`s (AI instructions) under an organization.
+Groups repositories under an organization.
 
-A `Directive` has a `Kind` (`COMMAND | CONVENTION | RULE | WORKFLOW | GUIDE`) and free-text content. The AI layer uses these to shape its behavior for a specific project.
+A `Directive` has a `Kind` (`COMMAND | CONVENTION | RULE | WORKFLOW | GUIDE`) and free-text content. The organization catalog stores directives in `org_directives`, unique by organization and name. Directives can target projects, agents, repositories, globs, and job kinds.
 
 ### VCS Installation
 

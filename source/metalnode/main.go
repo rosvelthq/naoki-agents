@@ -12,6 +12,7 @@ import (
 	"io"
 	"io/fs"
 	"log"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -217,10 +218,7 @@ func runServe() {
 	go s.expireImageBuildsLoop(shutdownCtx)
 	mux := s.routes()
 
-	addr := os.Getenv("NAOKI_METALNODE_ADDR")
-	if addr == "" {
-		addr = ":8090"
-	}
+	addr := listenAddrFromEnv()
 	httpServer := &http.Server{Addr: addr, Handler: mux}
 	serverErr := make(chan error, 1)
 	go func() {
@@ -243,6 +241,44 @@ func runServe() {
 		s.persistState()
 		log.Printf("nknode shutdown: detached %d project(s); runtimes left running", len(s.snapshotDurableState().Projects))
 	}
+}
+
+// The API boots machines and runs commands in them. Unless it requires
+// credentials, reaching it from another host has to be an explicit decision, so
+// the default is loopback.
+const (
+	defaultListenAddr     = "127.0.0.1:8090"
+	defaultAuthListenAddr = ":8090" // NAOKI_NODE_API_AUTH=required
+)
+
+func listenAddrFromEnv() string {
+	addr := strings.TrimSpace(os.Getenv("NAOKI_METALNODE_ADDR"))
+	if addr == "" {
+		if os.Getenv("NAOKI_NODE_API_AUTH") == "required" {
+			return defaultAuthListenAddr
+		}
+		return defaultListenAddr
+	}
+	// Any other mode rejects callers without credentials (loadNodeAPIAuth).
+	switch os.Getenv("NAOKI_NODE_API_AUTH") {
+	case "", "off", "optional":
+		if !isLoopbackAddr(addr) {
+			log.Printf("WARNING: the node API listens on %s and accepts requests without credentials; set NAOKI_NODE_API_AUTH=required", addr)
+		}
+	}
+	return addr
+}
+
+func isLoopbackAddr(addr string) bool {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return false
+	}
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 // routes is the node's real routing table. It is a method so a test can drive

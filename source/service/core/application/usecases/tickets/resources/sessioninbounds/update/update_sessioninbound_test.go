@@ -48,10 +48,10 @@ func TestExecute_UpdatesPendingInboundAndMessage(t *testing.T) {
 				t.Fatal("content-only update must not pass attachmentIds")
 			}
 			return &ticket.SessionInbound{
-				ID:              inboundID,
-				Content:         content,
-				AttachmentIDs:   []string{"att-1"},
-				Delivery:        ticket.SessionInboundAfterTurn,
+				ID:            inboundID,
+				Content:       content,
+				AttachmentIDs: []string{"att-1"},
+				Delivery:      ticket.SessionInboundAfterTurn,
 			}, nil
 		},
 	}

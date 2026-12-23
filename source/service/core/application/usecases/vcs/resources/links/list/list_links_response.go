@@ -6,19 +6,19 @@ import (
 )
 
 type Link struct {
-	ID              string
-	ProjectID       string
-	InstallationID  string
-	Provider        string
+	ID             string
+	ProjectID      string
+	InstallationID string
+	Provider       string
 	// RepositoryID is the Naoki UUID of vcs_repositories (variables API key).
-	RepositoryID    string
-	RepoID          int64
-	RepoFullName    string
-	DefaultBranch   string
-	CreatedByUserID string
-	CreatedAt       time.Time
-	NaokifileStatus string
-	NaokifileError  string
+	RepositoryID         string
+	RepoID               int64
+	RepoFullName         string
+	DefaultBranch        string
+	CreatedByUserID      string
+	CreatedAt            time.Time
+	NaokifileStatus      string
+	NaokifileError       string
 	NaokifileEvaluatedAt *time.Time
 }
 

@@ -22,7 +22,7 @@ type Evaluation struct {
 	TicketID   string
 	Verdict    EvaluationVerdict
 	Effort     Effort // may be empty when verdict == AMBIGUOUS
-	Confidence int            // 0..100
+	Confidence int    // 0..100
 	Summary    string
 	Reasoning  string
 	Source     EvaluationSource

@@ -2,10 +2,10 @@ package blockerlab
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"database/sql"
 
 	"naokiagents/scripts/service-seed/internal/wiring"
 )

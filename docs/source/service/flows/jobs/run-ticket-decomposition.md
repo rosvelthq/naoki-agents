@@ -48,11 +48,10 @@ No publish use case (no tracker comment on split in v1).
 
 ## Bootstrap registration
 
-`bootstrap.go` inside the same `JobsEnabled` + evaluation prereqs block as TICKETS_EVALUATION:
+`source/service/presentation/service/internal/bootstrap/wire/workers.go` registers the scoped decomposition worker in the same jobs and prerequisites block as `TICKETS_EVALUATION`:
 
-- `processdecomposition.NewUseCase(llm, tickets, Config{Model: decompModel})`
-- `applydecomposition.NewUseCase(tickets, trackers, tktEvents, jobQueue, ...)`
-- `pool.Register(decompositionworker.New(decompProcUC, decompApplyUC), cfg.DecompositionWorkers)` (`NAOKI_DECOMPOSITION_WORKERS`, default 1).
+- `composition/register_workers.go` wires the process and apply use cases.
+- The pool uses `cfg.Jobs.Decomposition.Workers` for the worker count.
 
 Disabled when evaluation worker is disabled (shared gate).
 
@@ -74,4 +73,4 @@ Disabled when evaluation worker is disabled (shared gate).
 | Process / Apply | `source/service/core/application/usecases/tickets/capabilities/decomposition/{process,apply}/` |
 | Evaluation apply (enqueue parent) | `source/service/core/application/usecases/tickets/capabilities/ticketsevaluation/apply/` |
 | Pool / queue | `source/service/adapters/workers/pool.go`, `services/jobmachine/postgres/` |
-| Bootstrap | `bootstrap.go` (~1039–1060) |
+| Bootstrap | `source/service/presentation/service/internal/bootstrap/wire/workers.go` |

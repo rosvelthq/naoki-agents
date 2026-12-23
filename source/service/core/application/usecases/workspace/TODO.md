@@ -1,4 +1,4 @@
-# Workspace module — retirement (P-WS-01)
+# Workspace module — planned retirement, not finished
 
 Transitional RUC-01/02 layout only. **End state: eliminate `usecases/workspace/`.**
 
@@ -9,5 +9,3 @@ Most leaves under `capabilities/` are internal pipeline steps (usecase→usecase
 - [ ] Keep `services/workspace` (Resolve) as the durable workspace contract; drop duplicate UC wrappers
 - [ ] Update workers, bootstrap, tickets, vcs call sites to services (no usecase→usecase)
 - [ ] Delete empty `usecases/workspace/` tree when all leaves are gone
-
-See L-UC-06 and `.context/.state/memory/topical/pendings.md` (P-WS-01).

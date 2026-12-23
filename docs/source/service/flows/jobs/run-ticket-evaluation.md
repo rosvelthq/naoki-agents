@@ -14,7 +14,7 @@ A row in `orc_jobs` with `kind = 'TICKETS_EVALUATION'` and `status = 'QUEUED'`. 
 | DECOMPOSITION apply (per child) | `tickets/capabilities/decomposition/apply` | Per-child evaluation jobs |
 | `scripts/service/jobsgen` | Backfill for tickets needing evaluation | Same key shape as transition |
 
-HTTP encolador: [transition-ticket-status.md](../tickets/transition-ticket-status.md) — enqueue runs inside the transition transaction when `evalEnqueuer` is non-nil (`NAOKI_JOBS_ENABLED` + job queue wired).
+The [HTTP transition](../tickets/transition-ticket-status.md) enqueues evaluation inside the transition transaction when `evalEnqueuer` is wired. Evaluation requires `INTERNAL__JOBS__ENABLED=true`, `INTERNAL__JOBS__AGENTIC__ENABLED=true`, and a job queue.
 
 **Payload** (`tickets/capabilities/ticketsevaluation/library/payload`):
 

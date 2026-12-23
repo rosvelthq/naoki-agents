@@ -20,7 +20,7 @@ adapters/workers/
 └── gitsyncbase/             GIT_SYNC_BASE
 ```
 
-Registration and goroutine counts: `presentation/service/internal/bootstrap/bootstrap.go` (gated on env and prerequisites).
+Registration and goroutine counts: [`wire/workers.go`](../../../../source/service/presentation/service/internal/bootstrap/wire/workers.go#L324) (gated on env and prerequisites).
 
 ## Pool
 
@@ -36,22 +36,24 @@ One goroutine group per registered `job.Kind`. Each group calls `JobQueue.Claim`
 
 | Variable | Default | Notes |
 |----------|---------|-------|
-| `WORKERS__EXECUTION__TOTAL_COUNT` | `1` | Goroutine count and global `RUNNING` cap for `TICKETS_EXECUTION`. |
-| `WORKERS__EXECUTION__PER_ORGANIZATION_COUNT` | `1` | Per-org `RUNNING` cap; clamped to `TOTAL_COUNT` at boot. |
+| `PRESENTATION__WORKERS__EXECUTION__WORKERS` | `1` | Goroutine count and global `RUNNING` cap for `TICKETS_EXECUTION`. |
+| `PRESENTATION__WORKERS__EXECUTION__PER_ORGANIZATION_WORKERS` | `1` | Per-org `RUNNING` cap; clamped to the total worker count at boot. |
 
 Replaces the removed `NAOKI_EXECUTION_WORKERS`. Full list: [configuration.md](../presentation/service/configuration.md).
 
 ## Handler contract
 
 ```go
-type Handler interface {
+type WorkerHandler interface {
     Kind() job.Kind
-    Handle(ctx context.Context, j job.Job) (HandlerResult, error)
+    IsHandleable(ctx context.Context, j job.Job) (WorkerReadyResult, error)
+    Handle(ctx context.Context, j job.Job) (WorkerHandlerResult, error)
 }
 
-type HandlerResult struct {
+type WorkerHandlerResult struct {
     Status job.LogStatus  // SUCCEEDED, FAILED, …
     Note   string
+    Result json.RawMessage
 }
 ```
 
@@ -60,9 +62,10 @@ type HandlerResult struct {
 | `(result, nil)` | `Complete` → job `FINISHED`, log `result.Status` |
 | `err` crash-class | `Fail` → retry or exhausted (see [error-handling.md](./error-handling.md)) |
 | `err` tool-class | `Complete(FAILED, …)` — terminal, no retry |
-| `context.Canceled` | No write (row already cancelled) |
+| `context.Canceled` on worker shutdown | `Snooze` using a separate context. The attempt count is unchanged. |
+| Other `context.Canceled` | `Fail` if the lease still holds. |
 
-Optional [`IsHandleable`](../../../../source/service/adapters/workers/handler.go): snooze or mark unworkable before `Handle` when dependencies are missing.
+Handlers implement [`IsHandleable`](../../../../source/service/core/application/interfaces/worker_handler.go). The pool can snooze or mark the job unworkable before `Handle` when dependencies are missing.
 
 ## Handler registry
 
@@ -94,11 +97,11 @@ crash-class bubbles to the pool. See [run-naokifile-evaluation](../flows/jobs/ru
 
 ## Stuck rows on shutdown
 
-Mid-`Handle` death without a terminal write leaves `RUNNING` and holds the lock key. Recovery is operational — not the pool's responsibility on shutdown. After a clean `Handle` return, the pool still attempts a best-effort terminal write even if `ctx` is cancelling.
+A process exit before the queue write can leave a row `RUNNING` with its lock key held. On worker shutdown, the pool snoozes a cancelled handler’s job without spending an attempt. After a clean handler return, the pool attempts completion with a separate context.
 
 ## Adding a handler
 
 1. Add `Kind` in `core/domain/job/kind.go`.
-2. Implement `workers.Handler`.
+2. Implement `interfaces.WorkerHandler`.
 3. `pool.Register` in bootstrap with an appropriate goroutine count.
 4. Add a flow doc under `flows/jobs/` if orchestration is non-trivial.

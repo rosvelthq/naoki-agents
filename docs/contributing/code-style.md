@@ -11,7 +11,7 @@ Default to **no comment**. The signature, the identifier, and the surrounding co
 - It explains *why*, not *what*. ("We drop the lock before calling the handler to avoid deadlocks if it calls back into the client.")
 - It documents an invariant the type signature can't enforce. ("Excluded from the image hash"; "case-insensitive: parsers normalize before storing.")
 - It names a workaround for a specific environment quirk or upstream bug. ("Lima VM has no `tuning` plugin → list omits it.")
-- It points at a spec, RFC, plan step, or incident the reader needs to find. ("Spec: `.context/.naoki/NAOKIFILE.rules.md`", "see [reference/job-queue.md](../source/service/reference/job-queue.md)".)
+- It points at a spec, RFC, plan step, or incident the reader needs to find. ("see [reference/job-queue.md](../source/service/reference/job-queue.md)".)
 - It documents a numeric choice. ("/24 gives 251 usable addresses; /16 supports 256 concurrent jobs.")
 - It warns about a footgun. ("`Validate` does NOT check `Compiler` — domain stays provider-agnostic.")
 
@@ -43,7 +43,7 @@ Summary for contributors:
 - Use cases live at `core/application/usecases/{module}/{resources|capabilities}/{subject}/{usecase}/`. Pick `{module}` by who owns the initiating operation, not by delivery channel (e.g. ticket evaluation under `tickets/`, not `orchestrator/`).
 - New use case packages use five `{prefix}_*.go` files (`{prefix}_command.go`, `{prefix}_execute.go`, `{prefix}_response.go`, `{prefix}_test.go`, `{prefix}_usecase.go`); see RUC-02.
 - Services live at `core/application/services/{group}/{service}/`; see RSC-01.
-- Legacy packages may still use `command.go`, `use_case.go`, etc. — do not expand that layout in new code; see `.context/.todo/use-case-naming-rework.md`.
+- Legacy packages may still use `command.go`, `use_case.go`, etc. — do not expand that layout in new code.
 - `Execute` returns `(Response, error)` with `Response` by value; embed `UseCaseBaseCommand` / `UseCaseBaseResponse` (RUC-03). Empty payload: `type Response struct{}` — not a bare `error` return.
 
 ## Structure

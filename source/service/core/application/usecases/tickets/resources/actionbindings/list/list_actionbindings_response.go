@@ -9,7 +9,7 @@ type Item struct {
 	Trigger        string
 	Enabled        bool
 	DefaultEnabled bool
-	Bound           bool // true when a row exists in nk_action_bindings
+	Bound          bool // true when a row exists in nk_action_bindings
 }
 
 type Response struct {

@@ -1,8 +1,6 @@
 // Package smoke_repo_image runs the project-level smoke phase against
 // a freshly-published image and persists the verdict on the matching
 // `repo_image_builds` row.
-//
-// Spec: .context/plan/IP-184/16-runtime-smoke-phase.md
 package smoke
 
 import (

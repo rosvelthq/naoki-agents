@@ -145,7 +145,7 @@ func (s *stubOrgRepo) GetByID(_ context.Context, _ string) (*organization.Organi
 func (s *stubOrgRepo) GetOrganizationIDByToken(_ context.Context, _ string) (string, error) {
 	return "", nil
 }
-func (s *stubOrgRepo) CountActiveMembers(context.Context, string) (int64, error) { return 0, nil }
+func (s *stubOrgRepo) CountActiveMembers(context.Context, string) (int64, error)   { return 0, nil }
 func (s *stubOrgRepo) Update(_ context.Context, _ organization.Organization) error { return nil }
 func (s *stubOrgRepo) Delete(_ context.Context, _ string) error                    { return nil }
 func (s *stubOrgRepo) HasActiveProjects(_ context.Context, _ string) (bool, error) { return false, nil }
@@ -205,8 +205,8 @@ type stubPrjMemberRepo struct {
 func (s *stubPrjMemberRepo) Get(_ context.Context, _, _ string) (*project.Member, error) {
 	return s.member, nil
 }
-func (s *stubPrjMemberRepo) Add(_ context.Context, _ project.Member) error             { return nil }
-func (s *stubPrjMemberRepo) Remove(_ context.Context, _, _ string) error               { return nil }
+func (s *stubPrjMemberRepo) Add(_ context.Context, _ project.Member) error          { return nil }
+func (s *stubPrjMemberRepo) Remove(_ context.Context, _, _ string) error            { return nil }
 func (s *stubPrjMemberRepo) RemoveByOrganization(_ context.Context, _ string) error { return nil }
 func (s *stubPrjMemberRepo) List(_ context.Context, _ string) ([]project.Member, error) {
 	return nil, nil

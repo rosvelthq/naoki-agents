@@ -26,7 +26,7 @@ func refMulDivRound(value, multiplier, divisor int64) int64 {
 func TestMulDivRound_NonPositiveInputs(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name                        string
+		name                       string
 		value, multiplier, divisor int64
 	}{
 		{"zero_value", 0, 7, 3},

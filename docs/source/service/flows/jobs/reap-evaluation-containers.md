@@ -4,16 +4,16 @@ Periodic sweep for containers left running after workers crash or hang. **Not** 
 
 ## Entry
 
-`main.go` when `deps.Reaper != nil`:
+`main.go` when `deps.Infra.Reaper != nil`:
 
 ```go
-go deps.Reaper.Run(workerCtx)
+go deps.Infra.Reaper.Run(workerCtx)
 ```
 
-Reaper is constructed only inside the TICKETS_EVALUATION worker gate (`bootstrap.go`):
+Reaper is constructed only inside the TICKETS_EVALUATION worker gate (`source/service/presentation/service/internal/bootstrap/wire/workers.go`):
 
-- `evaluationworker.NewReaper(environmentsProvider, jobQueue, ReaperConfig{}, nil)`
-- `workeractivity.Start(workerCtx, jobQueue)` — bulk heartbeat flush every **30s** to `orc_jobs.last_activity_at`
+- `evaluationworker.NewReaper` receives the Ecosystem runtime, job queue, and configured stale age.
+- `workeractivitysvc.NewService(workerCtx, jobQueue, logger)` starts the heartbeat flush in `wire/workers.go`.
 - Same prerequisites as evaluation worker: `JobsEnabled`, container runtime, VCS registry
 - If evaluation disabled, `Reaper` stays nil — no background sweep
 
@@ -41,7 +41,7 @@ DECOMPOSITION and SEND_EMAIL do not use containers; this reaper does not apply t
 | `naoki.job_id` + job `QUEUED` | No (worker not started) |
 | No `naoki.job_id` (e.g. smoke) | Yes when `CreatedAt` ≥ `ReapAge` |
 
-`ReapAge` (default **1h**, env `NAOKI_REAPER_STALE_AGE`) is **max worker inactivity** (stale age), not container uptime. Workers call `workeractivity.Touch` on job claim (`pool.go`), every **30s** while a handler runs, and on agent-loop turns/tool calls (`ticketloop.BroadcastRunEvents`). Pending IDs flush via `JobQueue.TouchActivityBatch` every **30s** — safe across load-balanced replicas (Postgres is source of truth).
+`ReapAge` (default **1h**, env `INTERNAL__JOBS__REAPER_STALE_AGE`) is **max worker inactivity** (stale age), not container uptime. Workers call `workeractivity.Touch` on job claim (`pool.go`), every **30s** while a handler runs, and on agent-loop turns/tool calls (`ticketloop.BroadcastRunEvents`). Pending IDs flush via `JobQueue.TouchActivityBatch` every **30s** — safe across load-balanced replicas (Postgres is source of truth).
 
 ## Pool / queue
 
@@ -56,11 +56,11 @@ Evaluation [process](./run-ticket-evaluation.md) use case is responsible for nor
 | Piece | Location |
 |-------|----------|
 | `NewReaper` | `wire/workers.go` (with evaluation handler) |
-| `Dependencies.Reaper` | returned struct field |
-| Start reaper | `main.go` ~45–46 |
-| Start heartbeat flush | `main.go` (`workeractivity.Start`) |
+| `deps.Infra.Reaper` | returned struct field |
+| Start reaper | `main.go` |
+| Start heartbeat flush | `wire/workers.go` (`workeractivitysvc.NewService`) |
 
-Tuning via `ReaperConfig{Interval, ReapAge}` or env `NAOKI_REAPER_STALE_AGE` (default **`1h`**; Go duration string).
+Tuning via `ReaperConfig{Interval, ReapAge}` or env `INTERNAL__JOBS__REAPER_STALE_AGE` (default **`1h`**; Go duration string).
 
 ## Effects
 
@@ -74,7 +74,7 @@ Tuning via `ReaperConfig{Interval, ReapAge}` or env `NAOKI_REAPER_STALE_AGE` (de
 | Area | Path |
 |------|------|
 | Reaper | `source/service/adapters/workers/evaluation/reaper.go` |
-| Heartbeat | `source/service/core/application/library/workeractivity/heartbeat.go` |
+| Heartbeat | `source/service/core/application/services/jobs/workeractivity/workeractivity_service.go` |
 | Tests | `source/service/adapters/workers/evaluation/reaper_test.go` |
 | Container port | `source/service/core/ports/output/environments.go` (`List` by label) |
 | Eval process (creates containers) | `source/service/core/application/usecases/tickets/capabilities/ticketsevaluation/process/` |

@@ -16,8 +16,7 @@ Tests exercise the real stack (HTTP + Postgres + Supabase Auth), not mocks. Code
 |----------------|--------|
 | `health/health_test.go` | `GET /healthz` |
 | `auth/auth_test.go` | `POST /v1/auth/refresh`, `logout` L2/L4; signup/login tests skip unless `INTERNAL__AUTH__*` enabled |
-| `projects/projects_repos_directives_test.go` | Projects CRUD, repositories, directives L1; projects L4/L5 |
-| `projects/directives_negative_test.go` | Directives list L5 + L4 |
+| `catalog/catalog_test.go` | Organization agents, skills, and directives. |
 | `trackers/trackers_test.go` | Ticket trackers; L4/L5 |
 | `tickets/tickets_test.go` | Tickets CRUD, list, transition, pagination; L4/L5 |
 | `tickets/transitions_extended_test.go` | Extended transitions, noop, unknown ticket |
@@ -55,7 +54,7 @@ Set in `source/service/presentation/service/.env` (see [configuration](configura
 go run -C scripts/service/e2e .
 ```
 
-Same command as CI ([`service-e2e-tests.yml`](../../../../../.github/workflows/service-e2e-tests.yml)).
+The E2E workflow file is outside the published repository.
 
 Manual run from `source/service/presentation/service` (Supabase + env vars must already be set):
 
@@ -89,7 +88,7 @@ WAIT_SUPABASE_AUTH=1 go test -tags=integration -v ./e2e/...
 - Prefer a **separate job** or gate with secrets; do not run them in the default `go test ./...` without tags and without services.
 - If the full stack is unavailable in CI, skip that job or use `t.Skip` with a tracked issue — do not silently omit `-tags=integration`.
 
-**GitHub Actions:** the workflow [`.github/workflows/service-e2e-tests.yml`](../../../../../.github/workflows/service-e2e-tests.yml) runs `go run -C scripts/service/e2e .`, which runs `supabase start` at the repo root (Docker), loads `.env` via `service-dotenv`, fills missing vars from `supabase status -o env`, and runs `go test -tags=integration -count=1 ./e2e/...` from `source/service/presentation/service`. Use the same command locally. No hosted-project secrets are required for that path.
+**E2E wrapper:** `go run -C scripts/service/e2e .` starts local Supabase from the repo root, loads `.env` via `service-dotenv`, and fills missing variables from `supabase status -o env`. It runs `go test -tags=integration -v ./e2e/...` from `source/service/presentation/service`. The store adapter runs use `go test -tags=integration -count=1 -v ./...` from their module directories. This path uses local credentials.
 
 ## Behavior
 

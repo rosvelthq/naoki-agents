@@ -300,10 +300,10 @@ func (*fakeQueue) ClaimCapped(context.Context, string, job.Kind, job.Caps) (job.
 func (*fakeQueue) Complete(context.Context, job.Lease, job.LogStatus, string, json.RawMessage) error {
 	panic("unused")
 }
-func (*fakeQueue) Fail(context.Context, job.Lease, string, time.Time) error { panic("unused") }
-func (*fakeQueue) Cancel(context.Context, string) error                     { panic("unused") }
+func (*fakeQueue) Fail(context.Context, job.Lease, string, time.Time) error      { panic("unused") }
+func (*fakeQueue) Cancel(context.Context, string) error                          { panic("unused") }
 func (*fakeQueue) ListByKeys(context.Context, []string, bool) ([]job.Job, error) { return nil, nil }
-func (*fakeQueue) GetByID(context.Context, string) (*job.Job, error) { panic("unused") }
+func (*fakeQueue) GetByID(context.Context, string) (*job.Job, error)             { panic("unused") }
 func (*fakeQueue) GetByIDs(context.Context, []string) (map[string]*job.Job, error) {
 	return map[string]*job.Job{}, nil
 }
@@ -574,6 +574,20 @@ func TestExecute_ReusesExistingPRByHeadBranch(t *testing.T) {
 	}
 }
 
+// The PR is open whether or not its body could be rewritten.
+func TestExecute_FailedUpdateStillReportsTheOpenPR(t *testing.T) {
+	_, fp, _, uc := seed()
+	fp.openPRs = []vcs.PullRequest{{Number: 11, HTMLURL: "https://github.com/acme/repo/pull/11", HeadBranch: "naoki/exec/t-1/1"}}
+	fp.updateErr = errors.New("rate limited")
+	resp, err := uc.Execute(context.Background(), makeCmd(makeAttempt(ticketexecution.StatusSucceeded)))
+	if !output.IsProviderError(err) {
+		t.Fatalf("error = %v, want ProviderError", err)
+	}
+	if len(resp.PRs) != 1 || resp.PRs[0].Number != 11 || resp.PRs[0].URL == "" {
+		t.Fatalf("PRs = %+v, want #11 with its URL", resp.PRs)
+	}
+}
+
 func TestExecute_GaveUp_SkipsPR(t *testing.T) {
 	ft, fp, _, uc := seed()
 	resp, err := uc.Execute(context.Background(), makeCmd(makeAttempt(ticketexecution.StatusGaveUp)))
@@ -706,12 +720,16 @@ func TestExecute_ThreeOutcomes_BailFastOnProviderError(t *testing.T) {
 		FinalMessage: "all good",
 	}
 
-	_, err := uc.Execute(context.Background(), cmd)
+	resp, err := uc.Execute(context.Background(), cmd)
 	if err == nil {
 		t.Fatal("expected ProviderError, got nil")
 	}
 	if !output.IsProviderError(err) {
 		t.Errorf("error = %v, want ProviderError", err)
+	}
+	// The caller learns which PR is already open.
+	if len(resp.PRs) != 1 || resp.PRs[0].RepoKey != "acme/repo-a" || resp.PRs[0].Number != 11 {
+		t.Errorf("response PRs = %+v, want repo-a #11", resp.PRs)
 	}
 	// Repo A's PR was opened.
 	if len(provA.creates) != 1 {

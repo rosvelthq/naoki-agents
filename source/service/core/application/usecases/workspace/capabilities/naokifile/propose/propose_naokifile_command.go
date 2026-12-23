@@ -2,10 +2,6 @@
 // has none committed and no draft on file. It is the agentic half of
 // the NAOKIFILE evaluation worker — the deterministic half (parse →
 // build) lives in usecases/naokifile.
-//
-// Spec: .context/plan/IP-184/09-agentic-repo-evaluation-worker.md
-//
-//	.context/plan/IP-184/18-smoke-feedback-into-propose.md
 package propose
 
 import (

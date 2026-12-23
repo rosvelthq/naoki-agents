@@ -81,14 +81,14 @@ func (r *Repository) GetByAccount(ctx context.Context, accountID string, provide
 		return nil, errNoKey
 	}
 	var (
-		ident     vcs.UserIdentity
+		ident          vcs.UserIdentity
 		prov           string
 		scopes         string
 		expires        sql.NullTime
 		refreshToken   sql.NullString
 		refreshExpires sql.NullTime
-		createdAt time.Time
-		updatedAt time.Time
+		createdAt      time.Time
+		updatedAt      time.Time
 	)
 	err := r.pg.Conn(ctx).QueryRowContext(ctx,
 		`SELECT id, account_id, provider, account_rid, login,

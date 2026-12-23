@@ -20,8 +20,6 @@ import (
 //
 // Each row also carries workspace lifecycle status (UNCONFIGURED → RUNNABLE)
 // so clients can show progress from link time even before content exists.
-//
-// Spec: .context/plan/IP-184/07-virtual-naokifile-and-per-repo-eval.md
 type NaokifileRepository interface {
 	// GetByRepoID returns the virtual NAOKIFILE for repoID when persisted
 	// content exists, or [ErrNaokifileNotFound] when none is stored. Placeholder

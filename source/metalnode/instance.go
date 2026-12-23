@@ -56,7 +56,7 @@ func validateInstanceConfig(value string) error {
 	defaults := []struct{ key, value string }{
 		{"NAOKI_METALNODE_DATA_DIR", "/var/lib/naoki"},
 		{"NAOKI_METALNODE_STATE", "/var/lib/naoki/state.json"},
-		{"NAOKI_METALNODE_ADDR", ":8090"},
+		{"NAOKI_METALNODE_ADDR", defaultAuthListenAddr},
 		{"NAOKI_METALNODE_SUBNET_PREFIX", "10.57."},
 		{"NAOKI_JAILER_CHROOT_BASE", "/var/lib/naoki/jailer"},
 		{"NAOKI_JAILER_UID_MIN", "200000"},

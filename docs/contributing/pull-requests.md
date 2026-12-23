@@ -44,7 +44,7 @@ Include all of the following unless truly not applicable:
 
 ### PR scope (effort, not job kind)
 
-Split work by **cohesive effort** — one reviewable change with a clear rollback story (see `.context/memory.md` L-JOB-01). Do **not** default to “one PR per `job.Kind`”; a single PR may touch several kinds when they share one deliverable (e.g. `JobDispatchService` + all enqueue call sites).
+Split work by **cohesive effort** — one reviewable change with a clear rollback story. Do **not** default to “one PR per `job.Kind`”; a single PR may touch several kinds when they share one deliverable (e.g. `JobDispatchService` + all enqueue call sites).
 
 Epic **#54** (`refactor/cleaning-and-scaffolds`) was one such cross-cutting PR: shared scaffold (`application/library`, `jobenqueue`, worker layout) landed together so `main` stayed stable for follow-ups.
 

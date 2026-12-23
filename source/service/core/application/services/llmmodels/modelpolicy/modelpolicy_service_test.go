@@ -50,7 +50,9 @@ func TestResolve_NoOrganizationSkipsLookup(t *testing.T) {
 
 type credentials struct{ models []string }
 
-func (c credentials) List(context.Context, string) ([]llmcredential.Credential, error) { return nil, nil }
+func (c credentials) List(context.Context, string) ([]llmcredential.Credential, error) {
+	return nil, nil
+}
 func (c credentials) Get(context.Context, string, string) (*llmcredential.Credential, error) {
 	return nil, nil
 }

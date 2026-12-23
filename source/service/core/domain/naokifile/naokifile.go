@@ -3,8 +3,6 @@
 // and normalization of the source-text format live behind the
 // output.NaokifileParser port; this package is format-agnostic and free
 // of YAML (or any other) decoder dependencies.
-//
-// Spec: .context/.specs/.naoki/NAOKIFILE.ts (v2)
 package naokifile
 
 // Naokifile is the parsed, normalized representation of a NAOKIFILE.

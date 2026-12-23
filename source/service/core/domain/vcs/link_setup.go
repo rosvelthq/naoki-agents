@@ -16,8 +16,8 @@ const (
 	// LinkSetupReady latches the first time the linked repository is seen
 	// runnable: later pushes re-evaluate the NAOKIFILE and rebuild the image,
 	// and that is the project's life, not its setup.
-	LinkSetupReady LinkSetupStage = "ready"
-	LinkSetupFailed             LinkSetupStage = "failed"
+	LinkSetupReady  LinkSetupStage = "ready"
+	LinkSetupFailed LinkSetupStage = "failed"
 )
 
 // LinkSetup is a repository being created from a template for a project: the

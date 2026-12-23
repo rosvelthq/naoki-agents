@@ -47,7 +47,7 @@ The seeder reads `INTERNAL__DATABASE_URLS__PRIMARY`, `EXTERNALS__SUPABASE__URL`,
 
 ### After a reset: enqueue NAOKIFILE evaluation for every linked repo
 
-Workbench seeds **16** `vcs_repository_links`. If you iterate on the
+Workbench seeds **14** `vcs_links`. If you iterate on the
 NAOKIFILE worker, you do **not** need to hand-create one queue row per repo.
 
 From the repository root (with local Supabase DB running):
@@ -58,8 +58,8 @@ go run -C scripts/service/seed . workbench
 go run -C scripts/service/jobsgen . -only naokifile
 ```
 
-`service-jobsgen` inserts rows with the same `idempotency_key`, `lock_key`, and
-`payload` shape as the live link/webhook enqueue paths
+`service-jobsgen` inserts rows with the same `idempotency`, `lock_key`, and
+`payload` shape as the live link enqueue path
 (`library/jobenqueue/naokifileevaluation`). Re-run safely: it skips repos that
 already have a **QUEUED** or **RUNNING** job for that key.
 
@@ -99,7 +99,7 @@ What changes in the database after each set runs.
 - Creates or reuses one organization (`UOne`) and one project (`UOne Project`).
 - Creates or reuses one internal tracker (`UOne Tracker`).
 - Creates or reuses the built-in `Naoki Fullstack` agent fixture.
-- Creates or reconciles one demo ticket in `TODO`, assigned to the seeded agent.
+- Creates or reconciles one demo ticket in `TO_DO`, assigned to the seeded agent.
 
 ### `blocker-lab` result snapshot
 
@@ -117,7 +117,7 @@ After apply:
 **Automatic check (workers required)**
 
 1. `go run -C scripts/service/seed . blocker-lab`
-2. Start the service with `NAOKI_JOBS_ENABLED=true` and a running job runtime.
+2. Start the service with `INTERNAL__JOBS__ENABLED=true` and a running job runtime.
 3. When the evaluation worker picks up the job, the agent should call
    `naoki_create_relation` (`BLOCKED_BY`) after reading peers; the tool blocks the
    dependent (`BLOCKED` + `agentic=DEPENDENCY`) while the auth design ticket is still open.
@@ -135,7 +135,7 @@ database reset (no manual install/OAuth bootstrap required before the seed).
 It writes:
 
 - one `vcs_installations` row for the pinned sandbox installation,
-- sixteen `vcs_repository_links` rows (all sandbox repos, disjoint partition),
+- fourteen `vcs_links` rows (disjoint partition; two of the 16 sandbox repos are disabled in the fixtures),
 - six `vcs_user_identities` rows (one per seeded city user),
 - fixture rows across `agents`, `accounts`, `organizations`, `projects`,
 `ticket_trackers`, `tickets`, `ticket_labels`, `ticket_relations`,
@@ -146,28 +146,28 @@ Org fixture/project inventory:
 
 | Org       | Project count | Ticket count | Role                                   |
 | --------- | ------------- | ------------ | -------------------------------------- |
-| Osaka     | 2             | 12           | Workable demo org                      |
+| Osaka     | 2             | 11           | Workable demo org                      |
 | Berlin    | 1             | 1            | Multi-org isolation QA                 |
-| Vancouver | 2             | 6            | Auto sub-division scenarios            |
+| Vancouver | 2             | 7            | Auto sub-division scenarios            |
 | Alajuela  | 2             | 9            | Blocker/dependency detection scenarios |
 | Shanghai  | 2             | 8            | Decision framework scenarios           |
-| Sydney    | 1             | 7            | Proactive blocker inference scenarios  |
+| Sydney    | 0             | 0            | Its only project is disabled           |
 
 
 Totals:
 
-- `10` projects
-- `16` repository links
-- `43` tickets — `30` start in `TO_DO`, `13` in `BACKLOG`
+- `9` projects
+- `14` repository links
+- `36` tickets — `26` start in `TO_DO`, `10` in `BACKLOG`
 
 Status distribution is intentional, not uniform: tickets immediately
-pickable by the `EVALUATION` job sit in `TODO`; tickets that are explicitly
+pickable by the `TICKETS_EVALUATION` job sit in `TO_DO`; tickets that are explicitly
 `BLOCKED_BY` another, target an implicit dependency, or represent further-out
 epics stay in `BACKLOG` so analyzer / inference flows can still see them but
-`EVALUATION` does not pull them prematurely.
+`TICKETS_EVALUATION` does not pull them prematurely.
 
 For the per-ticket expected evaluation outcome
-(`AMBIGUOUS` / `COMPLEX` / `MEDIUM_OR_LOWER`) and the executability evidence
+(`AMBIGUOUS` / `DECOMPOSE` / `EXECUTE`) and the executability evidence
 backing each row, see
 [`evaluation-matrix.md`](./evaluation-matrix.md).
 
@@ -180,7 +180,7 @@ and includes a small seeded `BLOCKED_BY` graph.
 - Analyzer-focused org fixtures are intentionally sparse: no agent assignment and
 minimal pre-linked relations so intelligence flows can infer structure.
 - Ticket bodies are grounded in the actual state of the 16 sandbox repos
-under `.context/repositories`: 5 carry real code (bookmark-manager
+(not published): 5 carry real code (bookmark-manager
 PHP/Laravel 13, chatapp-backend Kotlin/Spring Boot 4, mcrs-auth-service
 C#/.NET 4.7.2/Owin, mcrs-billing-service Python/Django,
 mcrs-notifications-service Java/Spring) and the other 11 are README-only

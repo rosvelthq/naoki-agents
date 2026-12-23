@@ -17,30 +17,28 @@ Rules that live in the code but are not obvious from reading a single file. Read
 
 ## Who can work a ticket
 
-Naoki only picks up a ticket when **both** are true:
+Evaluation requires `INTERNAL__JOBS__AGENTIC__ENABLED=true`, an active agent assignment, and a non-interactive ticket. The ticket must be in `TO_DO` or in `BLOCKED` with agentic `DEPENDENCY` or `PROACTIVE`. The ticket tracker’s project must have a linked repository in `vcs_links`.
 
-1. The ticket's `assigned_agent_id` equals the Naoki agent UUID (there is one row in `agents` with `type = 'naoki'`).
-2. The ticket's project has at least one row in `vcs_repository_links`.
-
-If either is false, the ticket is still a valid ticket — users can transition it, comment on it, label it — but no evaluation job is enqueued.
-
-This is checked in `services/ticketmove.EvalEnqueuer`. If the ticket is not workable, it returns `Enqueued: false` and does **not** fail. The caller (`TicketMoveService`) treats that as normal.
+`services/ticketmove.EvalEnqueuer` skips tickets that fail the eligibility checks.
 
 ## Ticket status machine
 
 Allowed transitions (enforced in `core/domain/ticket/status.go`):
 
 ```
-BACKLOG     → TODO, CANCELLED
-TODO        → DOING, BLOCKED, CANCELLED
-DOING       → REVIEWING, BLOCKED, CANCELLED, TODO
-REVIEWING   → DOING, DONE, BLOCKED, CANCELLED
-BLOCKED     → TODO
-DONE        → (terminal)
-CANCELLED   → TODO       (a cancelled ticket can be resurrected)
+BACKLOG      → TO_DO, CANCELLED
+TO_DO        → IN_PROGRESS, BLOCKED, CANCELLED
+IN_PROGRESS  → IN_REVIEW, BLOCKED, CANCELLED, TO_DO
+IN_REVIEW    → IN_PROGRESS, DONE, BLOCKED, CANCELLED
+BLOCKED      → TO_DO
+DONE         → DELIVERED
+DELIVERED    → (no outgoing transitions)
+CANCELLED    → TO_DO
 ```
 
-Any transition not in this list returns an error. Application code never bypasses `Status.CanTransitionTo` — persisted status changes go through `ticketmove.TicketMoveService.Move`, which applies `ticket.Ticket.ApplyMove` for each step.
+`IsFinal()` returns true for `DELIVERED` and `CANCELLED`.
+
+Standard moves check the graph in `ticketmove.TicketMoveService.Move` through `ticket.Ticket.ApplyMove`. Human HTTP transitions can bypass the graph.
 
 ## Cascade rules on status change
 
@@ -48,11 +46,11 @@ Triggered automatically inside `ticketmove` (`moveWithCascade` in `core/applicat
 
 | Trigger | Cascade |
 |---|---|
-| Ticket becomes `DONE` | For each ticket that is `BLOCKED_BY` this one: if **all** of its blockers are now `DONE` **and** the blocked ticket's `agentic` is `DEPENDENCY` or `PROACTIVE`, auto-transition it to `TODO`. Human/manual blocks (`agentic` nil) and evaluation blocks (`AMBIGUOUS`, `COMPLEX`, etc.) **never** auto-unblock. Then walk up to the parent (`CHILD_OF`): if **all** children are `DONE`, transition the parent to `DONE` too, recursively. |
+| Ticket becomes `DONE` | For each ticket that is `BLOCKED_BY` this one: if **all** of its blockers are now `DONE` **and** the blocked ticket's `agentic` is `DEPENDENCY` or `PROACTIVE`, auto-transition it to `TO_DO`. Human/manual blocks (`agentic` nil) and evaluation blocks (`AMBIGUOUS`, `COMPLEX`, etc.) **never** auto-unblock. Then walk up to the parent (`CHILD_OF`): if **all** children are `DONE`, transition the parent to `DONE` too, recursively. |
 | Ticket becomes `BLOCKED` | Transitively propagate `BLOCKED` to every ticket that is `BLOCKED_BY` this one. |
 | Ticket leaves `BLOCKED` | Only allowed if no active blockers remain. |
 
-**Depth cap:** 10. If the parent chain or dependent chain exceeds 10 levels, the cascade stops and returns an error. This is a guard against cycles in malformed relations.
+**Depth cap:** 10. Traversal stops at the cap to guard against cycles. Earlier cascade writes can commit.
 
 **Atomicity:** all cascade writes happen in the same database transaction as the triggering transition. A failed cascade rolls back the whole thing.
 
@@ -60,21 +58,16 @@ Triggered automatically inside `ticketmove` (`moveWithCascade` in `core/applicat
 
 ## Evaluation is append-only
 
-`ticket_evaluations` rows are never updated or deleted. Each evaluation run writes a new row with:
+Evaluation apply writes effort and confidence to the ticket and appends an `EVALUATED` event to `tkt_events`. The event records the verdict, effort, confidence, summary, and reasoning.
 
-- `source` — `evaluation` (from the AI pipeline) or `human` (manual override).
-- `source_ref` — the job ID for AI runs.
-- `verdict`, `complexity`, `confidence`, `summary`, `reasoning`.
-
-"The current evaluation" is not a stored thing — it is the latest row by `created_at` for a given ticket. The columns on `tickets` (`confidence`, `complexity`) mirror the latest evaluation for fast reads; they are written by the `apply` use case.
+Apply can enqueue `TICKETS_EXECUTION` or `DECOMPOSITION`. Both workers register when their prerequisites are met.
 
 ## Job retries and crash classification
 
 - `max_attempts` defaults to `3`. The enqueue use case may override it per-kind.
 - The worker pool classifies errors into **crash** vs. **non-crash** via `shared/retry/classify.go`.
-- Crash errors inside `process` re-enqueue the job with `attempt + 1` until `max_attempts` is exhausted, then the job lands in `FAILED`.
-- Errors inside `apply` or `publish` are **not retried**: re-running them would either duplicate ticket writes (apply) or duplicate external comments (publish). The policy is encoded in `adapters/workers/evaluation/handler.go`.
-- `publish` failures land the job in `SUCCEEDED` with a `note` of `"publish: <err>"`: the apply already succeeded, so the job's main work is done. Publish is its own idempotent operation.
+- Crash-class process errors can retry until attempts are exhausted. The attempt log records `FAILED`.
+- Evaluation apply errors are terminal. The evaluation worker runs process and apply and returns evaluation event IDs. Inspect the event and the job log for the outcome.
 
 ## Idempotency and lock keys
 
@@ -87,33 +80,28 @@ Details of the SQL guarantees: [reference/job-queue.md](../reference/job-queue.m
 
 ## Enqueue-on-transition contract
 
-When a ticket transitions **into** `TODO`, the transition use case calls the enqueue use case **inside the same transaction**. This means:
+When a ticket transitions **into** `TO_DO`, the transition use case calls the enqueue use case **inside the same transaction**. This means:
 
-- If the enqueue fails, the transition is rolled back. The ticket does not silently end up in `TODO` with no job.
+- If the enqueue fails, the transition is rolled back. The ticket does not silently end up in `TO_DO` with no job.
 - If the ticket is not workable by Naoki, the enqueue use case returns `{Enqueued: false}` without error. The transition still commits.
 - The worker only ever sees committed jobs; there is no race where a worker claims a job whose parent transition later rolled back.
 
 ## Container isolation rules
 
-- One container per evaluation attempt.
-- Workspace mounted at `/workspace` **read-only**.
-- No outbound network (except the configured bridge for the LLM call, which currently runs on the host, not in the container).
-- Cleanup is unconditional: the handler always tears down the container and removes the workspace directory, whether the evaluation succeeded, failed, or was cancelled.
-- A reaper goroutine sweeps containers and workspace dirs older than a threshold as a backstop.
-
-Local runtime: Docker; production runtime: ECS.
+- Evaluation reuses or provisions the ticket’s preview through the configured Ecosystem driver.
+- Failed preparation can request teardown of a newly provisioned preview. Successful evaluation can leave the preview running.
 
 ## GitHub install and OAuth state
 
 - The `state` parameter on both install and user-OAuth flows is HMAC-signed with a short TTL (`installstatesigner/hmac`).
-- Install secret (`GITHUB_INSTALL_STATE_SECRET`) and OAuth secret (`GITHUB_OAUTH_STATE_SECRET`) are **separate**. Rotating one must not invalidate the other.
-- Webhook secret (`GITHUB_WEBHOOK_SECRET`) is separate again — one per environment.
+- Install secret (`EXTERNALS__GITHUB__INSTALL_STATE_SECRET`) and OAuth secret (`EXTERNALS__GITHUB__OAUTH__STATE_SECRET`) are **separate**. Rotating one must not invalidate the other.
+- Webhook secret (`EXTERNALS__GITHUB__WEBHOOK_SECRET`) is separate again — one per environment.
 
 ## Directive rules
 
-- Per project; one row per `(project_id, kind, name)`. Uniqueness is enforced by the DB.
+- The organization catalog stores directives in `org_directives`, unique by organization and name.
 - Five kinds: `COMMAND`, `CONVENTION`, `RULE`, `WORKFLOW`, `GUIDE`. Each means something different to the AI prompt builder.
-- The `apply_rules` JSONB column is present but currently unused. It is reserved for conditional application of directives (by ticket label, repository, etc.).
+- Directives can target projects, agents, repositories, globs, and job kinds.
 
 ## Ticket dependency analyzer (IP-191)
 
@@ -139,14 +127,14 @@ Cross-ticket dependency detection in the **same project** (not per tracker).
 
 ## Continuous delivery (code review → merge)
 
-After execution opens PRs, [CODE_REVIEW](../flows/jobs/run-code-review.md) must not mark a card **DONE** until code is on the target branch. Full product rules: **[continuous-delivery.md](./continuous-delivery.md)**.
+After execution opens PRs, [CODE_REVIEW](../flows/jobs/run-code-review.md) reviews each PR in its own job. Full product rules: **[continuous-delivery.md](./continuous-delivery.md)**.
 
 Summary:
 
 | Rule | Behavior |
 |------|----------|
-| **DONE** | Only when all PRs for the attempt are merged (and reviews were approved when auto-merge applies). False DONE can wrongly unblock `BLOCKED_BY` dependents. |
-| **Approve** | `IN_REVIEW` + `APPROVED`; merge + DONE only when `WORKERS__CODE_REVIEW__AUTO_MERGE=true` and VCS merge succeeds. |
+| **DONE** | An approved job can move the ticket to `DONE` after merging its PR, while other PRs are still open. |
+| **Approve** | `IN_REVIEW` + `APPROVED`; merge + DONE only when `PRESENTATION__WORKERS__CODE_REVIEW__AUTO_MERGE=true` and VCS merge succeeds. |
 | **Reject** | `IN_REVIEW` + `REJECTED`; no automatic `TICKETS_EXECUTION` re-enqueue. |
 | **Merge fail** | `IN_REVIEW` + `MERGE_FAILED` + outbound. |
 | **Review job fail** | `IN_REVIEW` + `REVIEW_FAILED` + outbound. |
@@ -192,7 +180,7 @@ HTTP surface: `/v1/assistant/threads` (preferred). Legacy `/v1/chat/conversation
 
 Archived threads reject new sends with the same not-found response as a missing thread.
 
-The chat host can call only the read-only `naoki_*` tools: get/list tickets, get/list threads, list relations, and list activity. Write tools such as `naoki_create_relation` are deliberately excluded. Adding write tools requires an RBAC permission, explicit allowlist change, and threat-model review.
+Chat exposes read tools and selected write and integration tools, including ticket creation, session start, repository linking, and MCP changes.
 
 Only one send can run per assistant thread at a time. The repository acquires a short send lease (`current_send_*` on `thr_threads`) before streaming starts, releases it in a defer, and treats an expired lease as claimable. A competing send returns conflict before SSE starts.
 
@@ -207,9 +195,9 @@ These blow up with an error if violated when building a domain value. They exist
 - `Ticket` requires non-empty `ticket_tracker_id`, `name`, `description`.
 - `Status` transitions go through `CanTransitionTo`.
 - `Confidence` is `0..100` inclusive or unset.
-- `Complexity` is one of `SIMPLE`, `STANDARD`, `COMPLEX` or unset.
+- `Effort` is one of `LIGHT`, `MODERATE`, `HEAVY` or unset.
 - `Job.max_attempts >= 1`, `attempt >= 0`.
 - `Account` requires non-empty `email` and `supabase_id`.
 - `TicketRelation` types are `CHILD_OF` or `BLOCKED_BY`; DB uniqueness on `(from_ticket_id, to_ticket_id, type)`.
-- `Directive` uniqueness on `(project_id, kind, name)`.
+- `Directive` uniqueness on `(organization_id, name)`.
 - `VCSRepositoryLink` uniqueness on `(project_id, installation_id, repo_id)`.

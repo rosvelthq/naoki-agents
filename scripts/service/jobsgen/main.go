@@ -265,7 +265,7 @@ func generateEvaluation(ctx context.Context, db *sql.DB, opts options, stdout *o
 	}
 
 	detected = len(pairs)
-	fmt.Fprintf(stdout, "evaluation: %d ticket(s) need EVALUATION\n", detected)
+	fmt.Fprintf(stdout, "evaluation: %d ticket(s) need TICKETS_EVALUATION\n", detected)
 	for _, p := range pairs {
 		fmt.Fprintf(stdout, "  - ticket:%s (project:%s)\n", p.ticketID, p.projectID)
 	}
@@ -434,7 +434,7 @@ func orgScopedKey(orgID, key string) string {
 }
 
 // insertJob is the shared INSERT path. The ON CONFLICT clause matches the
-// partial unique index `idx_jobs_idempotency_active` so a re-run is a no-op
+// partial unique index `jobs_one_open_per_idempotency_idx` so a re-run is a no-op
 // when an active row already exists for the key.
 // keys are the queue keys the live enqueue declares for the kind (job.TicketKey,
 // job.ProjectKey, job.RepositoryKey).

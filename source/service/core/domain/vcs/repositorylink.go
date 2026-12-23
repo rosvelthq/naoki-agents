@@ -11,10 +11,10 @@ import "time"
 // server re-validates against the provider per request — it does not trust a
 // cached link for authorisation.
 type RepositoryLink struct {
-	ID              string
-	OrganizationID  string
-	ProjectID       string
-	RepositoryID string
+	ID             string
+	OrganizationID string
+	ProjectID      string
+	RepositoryID   string
 	// DefaultBranch is the working branch this link tracks (e.g. "main").
 	// Authoritative location for the per-link branch concern; the value on
 	// vcs.Repository is a hydrated convenience read via JOIN.

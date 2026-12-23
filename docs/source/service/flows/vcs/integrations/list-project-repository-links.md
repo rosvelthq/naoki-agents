@@ -51,4 +51,4 @@ Read-only.
 
 - Route: `routes.go`
 - Handler: `link_repository.go` (`ListRepositoryLinks`)
-- Use case: `usecases/vcs/repositories/list_links/use_case.go`
+- Use case: `usecases/vcs/resources/links/list/list_links_usecase.go`

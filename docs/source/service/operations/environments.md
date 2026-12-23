@@ -15,9 +15,9 @@ Operational guide aligned with **Plan 05 — Entornos** — keep test installs a
 
 Each app needs its own:
 
-- **Webhook secret** — must match `GITHUB_WEBHOOK_SECRET` for that deployment.
+- **Webhook secret** — must match `EXTERNALS__GITHUB__WEBHOOK_SECRET` for that deployment.
 - **Callback URL** — user redirect after install must hit the **same** environment’s API (see §4).
-- **Private key** — path via `GITHUB_PRIVATE_KEY_PATH` (PEM on disk or secret mount); never commit the file (see `go run -C scripts/check-secrets .` in CI and `lefthook.yml` for local pre-commit).
+- **Private key** — path via `EXTERNALS__GITHUB__PRIVATE_KEY_PATH` (PEM on disk or secret mount); never commit the file (see `lefthook.yml` for the local pre-commit check).
 
 ## 2. Environment variables
 
@@ -29,17 +29,17 @@ From the **repository root**, `go run -C scripts/service/dotenv .` prints `expor
 
 | Variable                              | Per-environment?                                                              |
 | ------------------------------------- | ----------------------------------------------------------------------------- |
-| `DATABASE_URL`                        | **Yes** — separate DB (or isolated Supabase project) per env.                 |
-| `SUPABASE_*`                          | **Yes** — tied to the same “logical” env as the DB.                           |
-| `GITHUB_APP_ID`                       | **Yes** (if using separate apps).                                             |
-| `GITHUB_APP_SLUG`                     | **Yes** (slug differs per GitHub App).                                        |
-| `GITHUB_PRIVATE_KEY_PATH`             | **Yes** — different key file per app.                                         |
-| `GITHUB_WEBHOOK_SECRET`               | **Yes** — rotating prod’s secret must **not** change staging’s.               |
-| `GITHUB_INSTALL_STATE_SECRET`         | **Yes** — HMAC for install `state`; rotate independently of webhook secret.   |
-| `GITHUB_INSTALL_SUCCESS_REDIRECT_URL` | **Yes** — front-end origin for that env (e.g. local workbench vs staging UI). |
+| `INTERNAL__DATABASE_URLS__PRIMARY`                        | **Yes** — separate DB (or isolated Supabase project) per env.                 |
+| `EXTERNALS__SUPABASE__*`                          | **Yes** — tied to the same “logical” env as the DB.                           |
+| `EXTERNALS__GITHUB__APP__ID`                       | **Yes** (if using separate apps).                                             |
+| `EXTERNALS__GITHUB__APP__SLUG`                     | **Yes** (slug differs per GitHub App).                                        |
+| `EXTERNALS__GITHUB__PRIVATE_KEY_PATH`             | **Yes** — different key file per app.                                         |
+| `EXTERNALS__GITHUB__WEBHOOK_SECRET`               | **Yes** — rotating prod’s secret must **not** change staging’s.               |
+| `EXTERNALS__GITHUB__INSTALL_STATE_SECRET`         | **Yes** — HMAC for install `state`; rotate independently of webhook secret.   |
+| `EXTERNALS__GITHUB__INSTALL_SUCCESS_REDIRECT_URL` | **Yes** — front-end origin for that env (e.g. local workbench vs staging UI). |
 
 
-The same **Go** tool (`scripts/check-secrets`) runs **locally on `git commit`** via **[Lefthook](https://github.com/evilmartians/lefthook)** (`lefthook install` once per clone), and in **CI** on pushes/PRs, so PEM bodies and `.env` files are harder to merge by mistake. CI remains the backstop if hooks are not installed or are bypassed.
+The **Go** tool (`scripts/check-secrets`) runs **locally on `git commit`** via **[Lefthook](https://github.com/evilmartians/lefthook)** (`lefthook install` once per clone) to catch PEM bodies and `.env` files. The CI workflows are outside the published repository.
 
 ## 3. Database
 
@@ -59,12 +59,12 @@ Register **public URLs** in each GitHub App that point only to that environment:
 
 Local dev often uses **ngrok** (or similar) so GitHub can reach your machine; use a **dev app** with that URL, not production’s.
 
-**Verify** webhook delivery with the secret configured for **that** env (signature must validate with the same `GITHUB_WEBHOOK_SECRET` the service loads).
+**Verify** webhook delivery with the secret configured for **that** env (signature must validate with the same `EXTERNALS__GITHUB__WEBHOOK_SECRET` the service loads).
 
 ## 5. Exit checklist (plan-05)
 
 - Installing the app against **staging** creates/updates rows only in the **staging** database (not prod).
-- Rotating **`GITHUB_WEBHOOK_SECRET` in production** does not require changing staging’s secret, and staging webhooks still validate after its own secret rotation.
-- No PEM files or `.env` with real secrets are committed (CI + `.gitignore`).
+- Rotating **`EXTERNALS__GITHUB__WEBHOOK_SECRET` in production** does not require changing staging’s secret, and staging webhooks still validate after its own secret rotation.
+- No PEM files or `.env` with real secrets are committed (local hooks and `.gitignore`).
 
 **Next:** project acceptance checklist (internal plan-06) once environments are wired.

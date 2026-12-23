@@ -16,7 +16,7 @@ Then, once at the **repository root**:
 lefthook install
 ```
 
-That wires Git to run the commands in `lefthook.yml` (currently the **Go** secret check: `go run -C scripts/check-secrets .`, same as CI). Disable only when intentional: `LEFTHOOK=0 git commit` or `git commit --no-verify`. **CI still enforces** the check on push if hooks are missing or bypassed.
+That wires Git to run the commands in `lefthook.yml` (currently the Go secret check and staged `go mod tidy` validation). Disable only when intentional: `LEFTHOOK=0 git commit` or `git commit --no-verify`. The CI workflows are outside the published repository.
 
 Requirements: **Git**, **Go**, and **lefthook** on `PATH` for local pre-commit.
 
@@ -37,13 +37,13 @@ godo --preview service seed demo    # print the expanded command without running
 
 **Fallback** (godo not on `PATH`): `go run -C scripts/<source>/<command> .` — same tokens and args.
 
-Each script loads environment from `source/service/presentation/service/.env` automatically. See [`docs/source/service/operations/environments.md`](./docs/source/service/operations/environments.md) for required variables per environment.
+The preflight, start, workbench, E2E, seed, and jobsgen helpers load `source/service/presentation/service/.env` automatically. See [`docs/source/service/operations/environments.md`](./docs/source/service/operations/environments.md) for required variables per environment.
 
 ### `service-preflight`
 
 Standalone script (`scripts/service/preflight`):
 
-1. **Presentation `.env`** — file must exist; `GITHUB_PRIVATE_KEY_PATH` must point to a readable PEM file.
+1. **Presentation `.env`** — file must exist. Full preflight accepts PEM data in `EXTERNALS__GITHUB__PRIVATE_KEY` or a readable PEM file via `EXTERNALS__GITHUB__PRIVATE_KEY_PATH`.
 2. **`supabase` and `docker` on PATH** — install hints are OS-aware where possible.
 3. **Docker engine** — `docker version` / `docker info`; verifies `INTERNAL__OCI__REGISTRY` (default `127.0.0.1:11032`) is an active insecure registry in the engine config (Docker Desktop → Docker Engine → `insecure-registries`).
 4. **Supabase local stack** — if not ready, runs `supabase start` and waits for status env.
@@ -60,7 +60,7 @@ godo service start --minimal    # day-1 preflight only
 
 **Day-1 / solo setup:** [`docs/source/service/operations/local-dev-day1.md`](./docs/source/service/operations/local-dev-day1.md) — copy `.env.example` → `.env`, then `--minimal` skips GitHub PEM, insecure-registry, and compose. Preflight does not modify `.env`.
 
-Job workers still need a reachable Docker daemon when `NAOKI_JOBS_ENABLED=true` and `NAOKI_ENVIRONMENTS_PROVIDER=docker`; preflight does not start Lima/Kata VMs.
+Job workers still need a reachable Docker daemon when `INTERNAL__JOBS__ENABLED=true` and `INTERNAL__POD__DRIVER=docker`; preflight does not start Lima/Kata VMs.
 
 The workbench UI under `source/service/presentation/service/workbench/` uses its own `package.json` — run `npm install` there only when working on that frontend.
 

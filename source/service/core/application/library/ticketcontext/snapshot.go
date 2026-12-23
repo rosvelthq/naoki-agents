@@ -30,12 +30,12 @@ type ThreadDetail struct {
 
 // RelationRow is one relation edge with peer metadata when accessible.
 type RelationRow struct {
-	Role           string
-	Type           ticket.RelationType
-	PeerTicketID   string
-	PeerName       string
-	PeerStatus     ticket.Status
-	PeerProjectID  string
+	Role          string
+	Type          ticket.RelationType
+	PeerTicketID  string
+	PeerName      string
+	PeerStatus    ticket.Status
+	PeerProjectID string
 }
 
 // ListTicketRow is a compact ticket row for list operations.

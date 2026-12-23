@@ -14,7 +14,7 @@ const (
 
 func (*Tool) Schema() output.ToolSchema {
 	return definition.MustOutput(definition.ToolDefinition{
-		Name:        Name,
+		Name: Name,
 		Description: "Fetch and extract readable content from one http or https URL. " +
 			"Do not use for local files (file://) — use read_file instead. " +
 			"Returns JSON (url, title, content, source).",

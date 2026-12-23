@@ -7,7 +7,7 @@ Tests live under this directory (`//go:build integration`). **Full documentation
 | [E2E integration tests](../../../../../docs/source/service/presentation/service/e2e-integration-tests.md) | Prerequisites, env vars, how to run, CI |
 | [HTTP route ↔ E2E coverage](../../../../../docs/source/service/presentation/service/http-route-e2e-coverage.md) | All `RegisterRoutes` rows → tests |
 
-Implementation references: [`adapters/httpapi/platform/routes.go`](../../adapters/httpapi/platform/routes.go), OpenAPI [`adapters/httpapi/platform/docs/openapi.yaml`](../../adapters/httpapi/platform/docs/openapi.yaml).
+Implementation references: [`adapters/httpapi/platform/routes.go`](../../../adapters/httpapi/platform/routes.go), OpenAPI [`adapters/httpapi/platform/docs/openapi.yaml`](../../../adapters/httpapi/platform/docs/openapi.yaml).
 
 Quick run (from `presentation/service`):
 

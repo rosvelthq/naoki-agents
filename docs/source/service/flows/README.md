@@ -174,9 +174,6 @@ Projects, membership, agent directives, per-repository variables, and declared r
 | 37 | POST | `/v1/projects/{projectId}/members` | [add-project-member](projects/add-project-member.md) |
 | 38 | PATCH | `/v1/projects/{projectId}/members/{accountId}` | [update-project-member](projects/update-project-member.md) |
 | 39 | DELETE | `/v1/projects/{projectId}/members/{accountId}` | [remove-project-member](projects/remove-project-member.md) |
-| 40 | POST | `/v1/projects/{projectId}/directives` | [add-project-directives](projects/add-project-directives.md) |
-| 41 | GET | `/v1/projects/{projectId}/directives` | [list-project-directives](projects/list-project-directives.md) |
-| 42 | DELETE | `/v1/projects/{projectId}/directives/{directiveId}` | [remove-project-directive](projects/remove-project-directive.md) |
 | 43 | GET | `/v1/projects/{projectId}/repositories/{repositoryId}/variables` | [list-project-variables](projects/list-project-variables.md) |
 | 44 | PUT | `/v1/projects/{projectId}/repositories/{repositoryId}/variables/{name}` | [upsert-project-variable](projects/upsert-project-variable.md) |
 | 45 | DELETE | `/v1/projects/{projectId}/repositories/{repositoryId}/variables/{name}` | [delete-project-variable](projects/delete-project-variable.md) |

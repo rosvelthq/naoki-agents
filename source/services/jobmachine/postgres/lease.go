@@ -12,7 +12,13 @@ import (
 // lease's RUNNING log takes logStatus ($3) and the note ($4). Extra
 // arguments start at $5. A row claimed before leases existed has a NULL
 // lease_id and is matched by an empty lease; its log is then found by job.
-func closeLeaseSQL(jobSet string) string {
+//
+// guards are extra conditions the job row must still meet.
+func closeLeaseSQL(jobSet string, guards ...string) string {
+	guard := ""
+	for _, g := range guards {
+		guard += "\n\t\t\t  AND " + g
+	}
 	return `
 		WITH j AS (
 			UPDATE orc_jobs
@@ -20,7 +26,7 @@ func closeLeaseSQL(jobSet string) string {
 			    updated_at = now()
 			WHERE id = $1
 			  AND status = 'RUNNING'
-			  AND lease_id IS NOT DISTINCT FROM $2::uuid
+			  AND lease_id IS NOT DISTINCT FROM $2::uuid` + guard + `
 			RETURNING id
 		), l AS (
 			UPDATE orc_job_logs

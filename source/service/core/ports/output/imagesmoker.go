@@ -18,8 +18,6 @@ import (
 // resolved WORKFLOWS.ENVIRONMENT variables (including sensitive rows). The adapter
 // (Docker / ECS); the production target is ECS, but tests use a
 // fake.
-//
-// Spec: .context/plan/IP-184/16-runtime-smoke-phase.md
 type ImageSmoker interface {
 	Smoke(ctx context.Context, in SmokeInput) (SmokeResult, error)
 }

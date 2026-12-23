@@ -45,4 +45,4 @@ Read-only (live GitHub query).
 
 - Route: `routes.go`
 - Handler: `list_user_installations.go` (`ListInstallationRepositories`)
-- Use case: `usecases/vcs/repositories/list_installation/use_case.go`
+- Use case: `usecases/vcs/resources/repositories/listforinstallation/listforinstallation_repositories_usecase.go`

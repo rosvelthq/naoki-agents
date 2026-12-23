@@ -32,13 +32,13 @@ type updateInboundRequest struct {
 }
 
 type InboundItemDTO struct {
-	ID            string   `json:"id"`
-	AccountID     string   `json:"accountId"`
-	Delivery      string   `json:"delivery"`
-	Content       string   `json:"content"`
-	Model         *string  `json:"model,omitempty"`
-	AttachmentIDs []string `json:"attachmentIds,omitempty"`
-	MessageID     *string  `json:"messageId,omitempty"`
+	ID            string    `json:"id"`
+	AccountID     string    `json:"accountId"`
+	Delivery      string    `json:"delivery"`
+	Content       string    `json:"content"`
+	Model         *string   `json:"model,omitempty"`
+	AttachmentIDs []string  `json:"attachmentIds,omitempty"`
+	MessageID     *string   `json:"messageId,omitempty"`
 	CreatedAt     time.Time `json:"createdAt"`
 }
 

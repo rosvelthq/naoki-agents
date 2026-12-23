@@ -10,7 +10,7 @@ Resolves a linked repository's NAOKIFILE (committed blob, virtual draft, or agen
 
 | Trigger | When | Idempotency suffix |
 |---------|------|-------------------|
-| [link-repository-to-project.md](../vcs/integrations/link-repository-to-project.md) | Same transaction as `vcs_repository_links` insert | (empty) |
+| [link-repository-to-project.md](../vcs/integrations/link-repository-to-project.md) | Same transaction as `vcs_links` insert | (empty) |
 | [create-repository-from-template.md](../vcs/repositories/create-repository-from-template.md) | After repo + link | `"create"` |
 | [receive-github-webhook.md](../vcs/webhooks/receive-github-webhook.md) | Default-branch `push` on known linked repo | head SHA |
 
@@ -19,7 +19,7 @@ Resolves a linked repository's NAOKIFILE (committed blob, virtual draft, or agen
 - Idempotency: `repo:{repositoryId}:naokifile-evaluation` + optional `:{suffix}`.
 - `LockKey`: `repo:{repositoryId}` (one RUNNING eval per repo).
 
-Enqueue is wired whenever PostgreSQL job queue exists — **not** gated on `NAOKI_JOBS_ENABLED` (bootstrap comment: link/transition paths must enqueue even when ticket workers are off).
+Enqueue is wired whenever PostgreSQL job queue exists — **not** gated on `INTERNAL__JOBS__ENABLED` (bootstrap comment: link/transition paths must enqueue even when ticket workers are off).
 
 ## Pool: claim → Handle → terminal write
 
@@ -32,17 +32,17 @@ Worker ID: `{base}-NAOKIFILE_EVALUATION-{n}`. Bootstrap registers **5** goroutin
 | Prerequisite | Effect if missing |
 |--------------|-------------------|
 | VCS registry configured | Handler not registered |
-| `NAOKI_JOBS_ENABLED` | **Not required** for this kind |
+| `INTERNAL__JOBS__ENABLED` | **Not required** for this kind |
 | Environments provider + LLM | Required for agent loop (draft path) |
 | Container runtime | Required for agent loop (clone + exploration) |
 
 ## Payload
 
-JSON: `{"repository_id":"<uuid>"}` — encode via `library/jobenqueue/naokifileevaluation`; decode in `naokifileevaluation/library/payload`.
+JSON: `{"repository_id":"<uuid>"}` — encode via `library/jobenqueue/naokifileevaluation`; decode in `source/service/core/application/usecases/workspace/capabilities/naokifile/evaluation/library/payload`.
 
 ## Handle phases
 
-Driving adapter: `adapters/workers/naokifileevaluation.Handler` (thin; delegates to `usecases/workspace/naokifileevaluation/process`).
+Driving adapter: `adapters/workers/naokifileevaluation.Handler` (thin; delegates to `source/service/core/application/usecases/workspace/capabilities/naokifile/evaluation`).
 
 ```mermaid
 flowchart TD
@@ -118,10 +118,10 @@ Unblocks [run-ticket-evaluation.md](./run-ticket-evaluation.md) `IsHandleable` (
 | Area | Path |
 |------|------|
 | Handler | `source/service/adapters/workers/naokifileevaluation/handler.go` |
-| Process use case | `source/service/core/application/usecases/workspace/naokifileevaluation/process/` |
-| Job payload | `source/service/core/application/usecases/workspace/naokifileevaluation/library/payload/` |
-| Agent use case | `source/service/core/application/usecases/workspace/naokifileagent/use_case.go` |
-| set_naokifile tool | `source/service/core/application/usecases/workspace/naokifileagent/library/tools/setnaokifile/` |
+| Process use case | `source/service/core/application/usecases/workspace/capabilities/naokifile/evaluation/` |
+| Job payload | `source/service/core/application/usecases/workspace/capabilities/naokifile/evaluation/library/payload/` |
+| Agent use case | `source/service/core/application/usecases/workspace/capabilities/naokifile/run/run_naokifile_usecase.go` |
+| set_naokifile tool | `source/service/core/application/usecases/workspace/capabilities/naokifile/run/library/tools/setnaokifile/` |
 | Enqueue | `services/jobdispatch/`, `library/jobenqueue/naokifileevaluation/` |
 | Wire | `source/service/presentation/service/internal/bootstrap/wire/workers.go` |
 | Kind | `source/service/core/domain/job/kind.go` |

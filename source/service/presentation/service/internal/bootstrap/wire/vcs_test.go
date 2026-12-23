@@ -132,7 +132,7 @@ func TestWireVCS_OAuthPartialConfigFails(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected partial oauth config error")
 	}
-	if !strings.Contains(err.Error(), "GITHUB_OAUTH") {
+	if !strings.Contains(err.Error(), "EXTERNALS__GITHUB__OAUTH") {
 		t.Fatalf("error = %v", err)
 	}
 	if deps.UseCases.VCSPushWebhook == nil {

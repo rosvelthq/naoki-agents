@@ -14,9 +14,9 @@ if authRoutes.SignupEnabled {
 }
 ```
 
-`main.go` constructs `authH` via `platform.NewAuthHandler(deps.AuthProvider, deps.Organizations, deps.Register, ...)`. In `bootstrap.go`:
+`source/service/presentation/service/internal/bootstrap/mux.go` constructs the auth handler with `platform.NewAuthHandler`. Bootstrap wires the auth provider and signup use case in `wire/infra.go`:
 
-- `auth` → `supabase.New` (`SUPABASE_URL`, publishable key)
+- `auth` → `supabase.New` (`EXTERNALS__SUPABASE__URL` and `EXTERNALS__SUPABASE__PUBLISHABLE_KEY`)
 - `signup` → `signup.NewUseCase(auth, authprovision)` in bootstrap wire
 - Repos: `accountrepository/postgresql`, `organizationrepository/postgresql`
 
@@ -91,5 +91,5 @@ JSON body (`SignupRequest` in `handlers/auth/dto.go`):
 | Handler / DTO | `source/service/adapters/httpapi/platform/handlers/auth/signup.go`, `dto.go` |
 | Signup UC | `source/service/core/application/usecases/identity/capabilities/authentication/signup/` |
 | Auth provision | `source/service/core/application/services/authprovision/` |
-| Bootstrap | `source/service/presentation/service/internal/bootstrap/bootstrap.go` (~706, ~652) |
+| Bootstrap | `source/service/presentation/service/internal/bootstrap/mux.go` |
 | Supabase adapter | `source/service/adapters/authprovider/supabase/auth.go` |

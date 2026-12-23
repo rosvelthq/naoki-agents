@@ -32,4 +32,3 @@ func TestTicketJobUpdate_DataCamelCase(t *testing.T) {
 		t.Fatalf("channels = %v", ch)
 	}
 }
-

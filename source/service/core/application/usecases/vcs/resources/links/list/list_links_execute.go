@@ -54,18 +54,18 @@ func (u *UseCase) Execute(ctx context.Context, cmd Command) (Response, error) {
 			providerByInstallation[repo.InstallationID] = provider
 		}
 		out = append(out, Link{
-			ID:              l.ID,
-			ProjectID:       l.ProjectID,
-			InstallationID:  repo.InstallationID,
-			Provider:        string(provider),
-			RepositoryID:    repo.ID,
-			RepoID:          repo.RepositoryRID,
-			RepoFullName:    repo.FullName,
-			DefaultBranch:   l.DefaultBranch,
-			CreatedByUserID: l.CreatedByUserID,
-			CreatedAt:       l.CreatedAt,
-			NaokifileStatus: naokifileStatus(workspaces[repo.ID]),
-			NaokifileError:  naokifileError(workspaces[repo.ID]),
+			ID:                   l.ID,
+			ProjectID:            l.ProjectID,
+			InstallationID:       repo.InstallationID,
+			Provider:             string(provider),
+			RepositoryID:         repo.ID,
+			RepoID:               repo.RepositoryRID,
+			RepoFullName:         repo.FullName,
+			DefaultBranch:        l.DefaultBranch,
+			CreatedByUserID:      l.CreatedByUserID,
+			CreatedAt:            l.CreatedAt,
+			NaokifileStatus:      naokifileStatus(workspaces[repo.ID]),
+			NaokifileError:       naokifileError(workspaces[repo.ID]),
 			NaokifileEvaluatedAt: naokifileEvaluatedAt(workspaces[repo.ID]),
 		})
 	}

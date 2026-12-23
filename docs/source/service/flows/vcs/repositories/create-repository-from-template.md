@@ -1,6 +1,6 @@
 # POST /v1/projects/{projectId}/repositories/initialize
 
-Validates inputs and enqueues a `REPOSITORY_INITIALIZATION` job that creates a VCS repository from a template package and links it to the project. Template selection via [list-templates.md](./list-templates.md) and [get-template-package.md](./get-template-package.md); the worker side is [run-naokifile-evaluation.md](../../jobs/run-naokifile-evaluation.md).
+Validates inputs and enqueues a `REPOSITORY_INITIALIZATION` job that creates a VCS repository from a template package and links it to the project. Template selection via [list-templates.md](./list-templates.md) and [get-template-package.md](./get-template-package.md); the worker side is [`repositoryinitialization/handler.go`](../../../../../../source/service/adapters/workers/repositoryinitialization/handler.go#L24).
 
 ## Entry
 
@@ -56,7 +56,7 @@ No transaction wrapper — the use case only validates and enqueues. Repository 
 
 - **DB:** one `orc_jobs` row with kind `REPOSITORY_INITIALIZATION`.
 - **External:** none synchronously — VCS repository creation and project linking happen in the worker.
-- **Job:** [run-naokifile-evaluation.md](../../jobs/run-naokifile-evaluation.md) (the `REPOSITORY_INITIALIZATION` worker).
+- **Job:** [`repositoryinitialization/handler.go`](../../../../../../source/service/adapters/workers/repositoryinitialization/handler.go#L24).
 
 ## Response
 
@@ -71,5 +71,5 @@ No transaction wrapper — the use case only validates and enqueues. Repository 
 |-------|------|
 | Route | `source/service/adapters/httpapi/platform/routes.go` |
 | Handler | `source/service/adapters/httpapi/platform/handlers/repositories/handler.go` (`Initialize`) |
-| Use case | `source/service/core/application/usecases/vcs/repositories/initialize/use_case.go` |
+| Use case | `source/service/core/application/usecases/vcs/resources/repositories/initialize/initialize_repository_usecase.go` |
 | Job doc | `docs/source/service/flows/jobs/run-naokifile-evaluation.md` |

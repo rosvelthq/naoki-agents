@@ -1,22 +1,22 @@
 package workbench
 
 // orgFixtures returns the full fixture inventory: six city org fixtures tailored to
-// the flows under .context/linear/IP-205 (Intelligence). Each org fixture owns N
-// projects; together the projects exhaust the 16 sandbox repos in a disjoint
+// the ticket analysis flows. Each org fixture owns N
+// projects; together the projects link 14 of the 16 sandbox repos in a disjoint
 // partition (no two projects share a repo — the EVALUATION lock_key is
 // `project:<id>`, so a shared repo would race on the same workspace).
 //
-// Ticket text is grounded in the actual state of .context/repositories: 5 of
+// Ticket text is grounded in the actual state of the sandbox repos: 5 of
 // the 16 sandbox repos carry real code (bookmark-manager: PHP/Laravel 13;
 // chatapp-backend: Kotlin/Spring Boot 4; mcrs-auth-service: C#/.NET 4.7.2/Owin;
 // mcrs-billing-service: Python/Django; mcrs-notifications-service: Java/Spring
 // via Gradle), the other 11 are README-only stubs. None ship a NAOKIFILE yet.
 //
 // Status distribution is logical, not uniform: tickets that are immediately
-// pickable by EVALUATION sit in TODO (29); tickets that are explicitly
+// pickable by TICKETS_EVALUATION sit in TO_DO (26); tickets that are explicitly
 // BLOCKED_BY another, target an implicit dependency, or represent further-out
-// epics stay in BACKLOG (13) so the analyzer/inference flows still see them
-// but EVALUATION does not pull them prematurely.
+// epics stay in BACKLOG (10) so the analyzer/inference flows still see them
+// but TICKETS_EVALUATION does not pull them prematurely.
 //
 // OrgFixture naming follows a city-name convention so the fixtures read more
 // naturally in the UI than `user1` / `UOne`.
@@ -217,7 +217,7 @@ func berlinFixture() OrgFixture {
 					{
 						Key: "ber-hrs-readme", Name: "Berlin Hours Logger README",
 						Description: "Minimal Berlin tenant ticket for multi-org workbench QA.",
-						Status: "TO_DO", Priority: 1, AssignedAgentID: agent,
+						Status:      "TO_DO", Priority: 1, AssignedAgentID: agent,
 						Effort: "LIGHT", Confidence: 90,
 					},
 				},

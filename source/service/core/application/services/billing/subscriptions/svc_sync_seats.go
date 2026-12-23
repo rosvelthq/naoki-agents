@@ -34,7 +34,7 @@ func (s *Service) SyncSeats(ctx context.Context, organizationID string) error {
 	if seats == sub.Seats {
 		return nil
 	}
-		if err := s.provider.UpdateSubscriptionQuantity(ctx, sub.SubscriptionRID, seats); err != nil {
+	if err := s.provider.UpdateSubscriptionQuantity(ctx, sub.SubscriptionRID, seats); err != nil {
 		return fmt.Errorf("%w: %w", output.ErrInfrastructure, err)
 	}
 	if err := s.subs.UpdateSeats(ctx, organizationID, seats); err != nil {

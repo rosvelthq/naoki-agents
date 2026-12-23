@@ -10,11 +10,11 @@ Delivers a single transactional email for an organization invite. Payload carrie
 
 | Trigger | Use case |
 |---------|----------|
-| `POST /v1/organizations/{orgId}/members/invite` | `organizations/resources/invites/create.UseCase.Execute` |
+| `POST /v1/organizations/members/invite` | `organizations/resources/invites/create.UseCase.Execute` |
 
 Flow runs **after** invite token is committed to DB. Email is best-effort: inviter can share `InviteURL` manually if the job fails.
 
-Enqueue details (`invite/create_invite_execute.go`):
+Enqueue details (`source/service/core/application/usecases/organizations/resources/invites/create/create_invite_execute.go`):
 
 - `job.MarshalEmailPayload` — `to`, `from`, `subject`, `html`, `text`
 - Idempotency: `email:invite:{token}`
@@ -44,7 +44,7 @@ Single step: decode payload in handler → `sendemail.Execute` → `output.Email
 - If non-nil: `sendemail.NewUseCase(emailSender)` + `pool.Register(emailsender.New(uc), 1)`
 - `inviteorgmember.NewUseCase(..., jobQueue, txMgr, callbackURL)` receives same queue
 
-Independent of `NAOKI_JOBS_ENABLED` and container runtime.
+Independent of `INTERNAL__JOBS__ENABLED` and container runtime.
 
 ## Effects
 

@@ -27,7 +27,7 @@ Everything else is tool-class. A non-zero exit from a step, an LLM that returns 
 
 ### What about `context.Canceled`?
 
-Special-cased. If the handler returns `context.Canceled` the pool writes nothing — the row is assumed to have already been moved to `Cancelled` by `JobQueue.Cancel`. Resurrecting it with a new terminal write would race that operation.
+On worker shutdown, the pool uses a separate context to snooze the job without spending an attempt. Other `context.Canceled` returns go through `Fail`. Both writes require the current lease.
 
 A shutdown that cancels mid-handler *after* a clean `Handle` return still gets a best-effort terminal write (see `pool.go:process`). Best-effort because the DB connection might be closing; failures there are logged at Debug, not Error.
 
@@ -121,8 +121,9 @@ handler returns          pool action              orc_jobs.status     orc_job_lo
 
 (_, err) tool-class      Complete(FAILED, err)    FINISHED            FAILED + note
 
-(_, context.Canceled)   (no write)               (already FINISHED   CANCELLED
-                                                  via Cancel)
+context.Canceled
+  worker shutdown        Snooze                   QUEUED              SNOOZED
+  otherwise              Fail                     QUEUED or FINISHED  FAILED
 ```
 
 See [job-queue.md](./job-queue.md) for claim, lock keys, and snooze.

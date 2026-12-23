@@ -20,7 +20,9 @@ func (initProjects) GetByID(context.Context, string) (*project.Project, error) {
 	return &project.Project{ID: "prj-1", OrganizationID: "org-1"}, nil
 }
 
-type initInstallations struct{ output.VCSInstallationRepository }
+type initInstallations struct {
+	output.VCSInstallationRepository
+}
 
 func (initInstallations) GetByID(context.Context, string) (*vcs.Installation, error) {
 	return &vcs.Installation{ID: "inst-1"}, nil

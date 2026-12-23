@@ -6,7 +6,7 @@ Fast path for a solo developer who only needs the API, local Postgres, and Supab
 
 - **Go** and **Git**
 - **Docker** (engine running — Supabase local uses it)
-- **Supabase CLI** — [install guide](https://supabase.com/docs/guides/cli)
+- **Supabase CLI** 2.108 or newer — [install guide](https://supabase.com/docs/guides/cli). Older versions reject the `[local_smtp]` section of `supabase/config.toml`
 
 ## Setup
 
@@ -25,6 +25,8 @@ Fast path for a solo developer who only needs the API, local Postgres, and Supab
 
    Map `PUBLISHABLE_KEY` → `EXTERNALS__SUPABASE__PUBLISHABLE_KEY`, `SECRET_KEY` → `EXTERNALS__SUPABASE__SECRET_KEY`.
 
+   Turn the environment runtime off: leave `INTERNAL.ENVIRONMENT.PROVIDER` empty in the YAML template, or `INTERNAL__POD__DRIVER` in the flat one. Both templates set it to `docker`, and with a runtime the service refuses to start without a GitHub App and `INTERNAL__ENVIRONMENT__SESSION_SECRET` (`openssl rand -hex 32`).
+
 2. Run minimal preflight, then start (optional):
 
    ```bash
@@ -37,7 +39,7 @@ Fast path for a solo developer who only needs the API, local Postgres, and Supab
 | Step | Full preflight | Minimal |
 |------|----------------|---------|
 | `.env` | Must exist | Must exist; `INTERNAL__DATABASE_URLS__PRIMARY`, `EXTERNALS__SUPABASE__URL`, `EXTERNALS__SUPABASE__PUBLISHABLE_KEY` required |
-| `GITHUB_PRIVATE_KEY_PATH` | Required | Skipped |
+| GitHub App private key | `EXTERNALS__GITHUB__PRIVATE_KEY` or `EXTERNALS__GITHUB__PRIVATE_KEY_PATH` | Skipped |
 | Docker engine | Version + context | Same |
 | Insecure registry (`127.0.0.1:11032`) | Checked | Skipped |
 | Supabase local stack | Start if needed | Same |
@@ -59,7 +61,7 @@ go run -C scripts/service/preflight .
 go run -C scripts/service/preflight .
 ```
 
-You will need a readable GitHub App PEM, Docker **insecure-registries** for `INTERNAL__OCI__REGISTRY`, and compose services. On failure, preflight prints a JSON example and a docs link for your OS.
+Set `EXTERNALS__GITHUB__PRIVATE_KEY` with PEM data or point `EXTERNALS__GITHUB__PRIVATE_KEY_PATH` to a readable PEM file. Full preflight also checks the Docker insecure registry and starts the compose services. On failure, preflight prints a JSON example and a docs link for your OS.
 
 ## Next steps
 

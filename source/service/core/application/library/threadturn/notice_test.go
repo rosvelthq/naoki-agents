@@ -6,14 +6,16 @@ import (
 	"strings"
 	"testing"
 
+	"naokiagents/service/core/domain/appvars"
 	"naokiagents/service/core/domain/llmcredential"
- "naokiagents/service/core/domain/appvars"
 	"naokiagents/service/core/ports/output"
 )
 
 func TestFailureNotice(t *testing.T) {
-	if got := FailureNotice(fmt.Errorf("turn: %w", appvars.ErrModelNotPriced)); !strings.Contains(got, "request was not sent") { t.Fatalf("pricing notice = %q", got) }
- byok := fmt.Errorf("turn: %w", &llmcredential.RejectedError{Provider: "openai", Label: "Prod key", Err: output.ErrLLMUnauthorized})
+	if got := FailureNotice(fmt.Errorf("turn: %w", appvars.ErrModelNotPriced)); !strings.Contains(got, "request was not sent") {
+		t.Fatalf("pricing notice = %q", got)
+	}
+	byok := fmt.Errorf("turn: %w", &llmcredential.RejectedError{Provider: "openai", Label: "Prod key", Err: output.ErrLLMUnauthorized})
 	got := FailureNotice(byok)
 	if !strings.Contains(got, "OpenAI key \"Prod key\" was rejected") || !strings.Contains(got, "Settings → LLM keys") {
 		t.Fatalf("notice = %q", got)

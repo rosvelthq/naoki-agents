@@ -13,7 +13,7 @@ mux.Handle("/v1/", middleware.Recovery()(authMw(protected)))
 
 `middleware.Recovery()` → `authMw` → `ListProjectRoles`. No `orgMw`, no `requirePrjPerm`.
 
-`main.go`: `rolesHandler := platform.NewRolesHandler(deps.ListOrgRoles, deps.ListPrjRoles)`.
+`source/service/presentation/service/internal/bootstrap/mux.go`: `rolesHandler := platform.NewRolesHandler(uc.ListOrgRoles, uc.ListProjectRoles)`.
 
 Bootstrap: `listPrjRoles := listprojectroles.NewUseCase(prjRoles)` with `prjrolerepository/postgresql`.
 

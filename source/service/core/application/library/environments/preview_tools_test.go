@@ -62,16 +62,16 @@ func TestComposePreviewToolsOrigins_addsAppHostFromDomain(t *testing.T) {
 
 func TestParsePreviewToolsOrigins_rejects(t *testing.T) {
 	for _, raw := range []string{
-		"http://app.rosvelt.com",      // plain http off loopback
-		"app.rosvelt.com",             // no scheme
-		"https://app.rosvelt.com/x",   // path
-		"https://app.rosvelt.com?a=1", // query
-		"https://app.rosvelt.com#f",   // fragment
-		"https://u:p@app.rosvelt.com", // userinfo
-		"https://*.rosvelt.com",       // wildcard
-		"*",                           // wildcard
-		"javascript:alert(1)",         // opaque
-		"ftp://app.rosvelt.com",       // scheme
+		"http://app.rosvelt.com",                     // plain http off loopback
+		"app.rosvelt.com",                            // no scheme
+		"https://app.rosvelt.com/x",                  // path
+		"https://app.rosvelt.com?a=1",                // query
+		"https://app.rosvelt.com#f",                  // fragment
+		"https://u:p@app.rosvelt.com",                // userinfo
+		"https://*.rosvelt.com",                      // wildcard
+		"*",                                          // wildcard
+		"javascript:alert(1)",                        // opaque
+		"ftp://app.rosvelt.com",                      // scheme
 		"https://ok.rosvelt.com,http://evil.example", // one bad entry fails all
 	} {
 		if got, err := ParsePreviewToolsOrigins(raw); err == nil {

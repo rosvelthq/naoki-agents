@@ -9,15 +9,17 @@ import (
 	"naokiagents/service/core/ports/output"
 )
 
+// readOnlyTools may run at the same time within one batch. http_request is not
+// here because it also sends POST, PUT, PATCH and DELETE: those must keep the
+// order the model asked for.
 var readOnlyTools = map[string]bool{
-	"read_file":    true,
-	"list_dir":     true,
-	"grep":         true,
-	"git_status":   true,
-	"git_diff":     true,
-	"web_search":   true,
-	"web_fetch":    true,
-	"http_request": true,
+	"read_file":  true,
+	"list_dir":   true,
+	"grep":       true,
+	"git_status": true,
+	"git_diff":   true,
+	"web_search": true,
+	"web_fetch":  true,
 }
 
 type toolExecResult struct {

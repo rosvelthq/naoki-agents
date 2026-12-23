@@ -19,7 +19,7 @@ func NewService() interfaces.WorkspaceShellStepsService {
 
 func (s *ShellStepsService) Execute(ctx context.Context, req interfaces.WorkspaceShellStepsRequest) (interfaces.WorkspaceShellStepsResult, error) {
 	resp, err := s.runner.Execute(ctx, wsshellsteps.Command{
-		Pod:  req.Pod,
+		Pod:          req.Pod,
 		WorkingDir:   req.WorkingDir,
 		Script:       req.Script,
 		EnvValues:    req.EnvValues,

@@ -39,10 +39,10 @@ services:
       REAPER_QUIET_MINUTES: "${REAPER_QUIET_MINUTES:-10}"
       REAPER_MAX_AGE_HOURS: "${REAPER_MAX_AGE_HOURS:-72}"
       REAPER_DRY_RUN: "${REAPER_DRY_RUN:-0}"
-    # Bind all interfaces so Lima/containerd VMs can reach the host port.
-    # Host-only binding example: "127.0.0.1:11032:5000".
+    # Loopback only: the registry checks no credentials. Lima VMs still reach it
+    # through host.lima.internal. REGISTRY_HOST_BIND=0.0.0.0 opens it to the network.
     ports:
-      - "${REGISTRY_HOST_PORT:-11032}:5000"
+      - "${REGISTRY_HOST_BIND:-127.0.0.1}:${REGISTRY_HOST_PORT:-11032}:5000"
     volumes:
       - registry-data:/var/lib/registry
       - ./docker/registry/naoki-registry.sh:/usr/local/bin/naoki-registry.sh:ro

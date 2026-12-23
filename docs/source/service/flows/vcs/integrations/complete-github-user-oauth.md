@@ -63,5 +63,5 @@ Returns organization id from state payload (organization that started OAuth).
 
 - Route: `routes.go`
 - Handler: `handlers/integrations/user_oauth_callback.go`
-- Use case: `usecases/vcs/oauth/complete/use_case.go`
+- Use case: `usecases/vcs/capabilities/oauth/complete/complete_oauth_usecase.go`
 - Frontend: `workbench/.../GitHubOAuthCallbackPage.tsx` POSTs here after redirect

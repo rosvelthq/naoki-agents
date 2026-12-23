@@ -4,7 +4,7 @@ Liveness probe for load balancers and orchestrators. Answers whether the HTTP se
 
 ## Wire
 
-`presentation/service/main.go` builds `http.NewServeMux()` and calls `platform.RegisterRoutes`. `bootstrap.Bootstrap` runs first (DB pool, auth provider, use cases) but health does not use any of that.
+`main.go` creates the HTTP mux. `source/service/presentation/service/internal/bootstrap/mux.go` calls `platform.RegisterRoutes`. `bootstrap.Bootstrap` runs first (DB pool, auth provider, use cases) but health does not use any of that.
 
 In `routes.go`, `GET /healthz` is registered on the **root** mux as a public route:
 
@@ -74,4 +74,4 @@ go run -C scripts/service/healthz-meta . --signature "$SIGNATURE"
 | Defaults + Seal/Open | `internal/buildmeta` |
 | Gen init (gitignored) | `internal/buildmeta/zz_meta_signature_gen.go` |
 | Writer + docker | `scripts/service/build-docker` |
-| Image | `Dockerfile` |
+| Image | The default `Dockerfile` is outside the published repository. |

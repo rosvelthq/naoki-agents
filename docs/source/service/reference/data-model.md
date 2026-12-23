@@ -37,11 +37,12 @@ idn_accounts ──┬── org_members ── org_organizations
                │                      ├── thr_threads ── thr_messages ── thr_message_attachments
                │                      │       └── thr_ticket_threads ── tkt_tickets (optional attach)
                │                      │
+               │                      ├── org_directives
                │                      ├── prj_projects ── prj_members
                │                      │       │
                │                      │       ├── tkt_trackers ── tkt_tickets ─┬── tkt_labels, tkt_relations
-               │                      │       │                              └── tkt_events, evaluations
-               │                      │       ├── wsp_directives, wsp_variables,
+               │                      │       │                              └── tkt_events
+               │                      │       ├── wsp_variables,
                │                      │       │     wsp_ticket_variable_overlays
                │                      │       └── vcs_links ── vcs_repositories
                │                      │
@@ -63,12 +64,12 @@ wsp_image_builds, wsp_naokifiles, wsp_mcp_*  (workspace module)
 | Module | Tables | Role |
 |--------|--------|------|
 | Identity | `idn_accounts` | Human users; `rid` = RemoteId → Supabase Auth. |
-| Organizations | `org_organizations`, `org_members`, `org_roles`, `org_permissions`, `invite_tokens` | Organization isolation and RBAC. |
+| Organizations | `org_organizations`, `org_members`, `org_roles`, `org_permissions`, `invite_tokens`, `org_directives` | Organization isolation, RBAC, and directives. Directives are unique by organization and name and can target projects, agents, repositories, globs, and job kinds. |
 | Projects | `prj_projects`, `prj_members`, `prj_roles`, … | Projects under an org. |
 | Tickets | `tkt_trackers`, `tkt_tickets` (`kind`, active runtime prefs), `tkt_ticket_members`, `tkt_session_state`, `tkt_*` children (not threads) | Ticket aggregate, interactive sessions, evaluations. |
 | Threads | `thr_threads`, `thr_ticket_threads`, `thr_messages`, `thr_message_attachments`, `thr_thread_members` | Org-scoped conversations; optional ticket attach via `thr_ticket_threads`. Types: DISCUSSION, CHAT, SYSTEM, ASSISTANT. Message image attachments link `thr_messages` → `stg_objects`. |
 | VCS | `vcs_installations`, `vcs_identities`, `vcs_repositories`, `vcs_links`, `vcs_templates` | GitHub App, repos, project links. |
-| Workspace | `wsp_variables`, `wsp_ticket_variable_overlays`, `wsp_directives`, `wsp_image_builds`, `wsp_naokifiles`, `wsp_mcp_servers`, `wsp_mcp_server_connections`, `wsp_mcp_server_projects` | Per-repo variables (`value_target` + `sensitive` store shape), ticket overlays; NAOKIFILE artifacts; org MCP catalog. |
+| Workspace | `wsp_variables`, `wsp_ticket_variable_overlays`, `wsp_image_builds`, `wsp_naokifiles`, `wsp_mcp_servers`, `wsp_mcp_server_connections`, `wsp_mcp_server_projects` | Per-repo variables (`value_target` + `sensitive` store shape), ticket overlays; NAOKIFILE artifacts; org MCP catalog. |
 | Orchestrator | `orc_jobs`, `orc_job_logs`, `orc_environments`, `orc_environment_endpoints`, `orc_llm_usage_turns`, `orc_llm_usage_messages`, `orc_llm_usage_message_calculations`, `orc_llm_usage_plates` | Background job queue; ticket-scoped web environments; raw LLM metering, append-only priced calculations, and correction-aware projections. `orc_llm_usage_message_effective` selects the latest append. |
 | Billing | `bil_plans`, `bil_subscriptions`, `bil_entitlement_overrides`, `bil_webhook_events` | Package catalog, one subscription per org, entitlement overrides, webhook event ids (no payload). `*_rid` columns are Stripe RemoteIds, not FKs. |
 | Storage | `stg_buckets`, `stg_objects` | Image object metadata (bytes in Supabase Storage). Cross-cutting infra — see [architecture/modules.md](../architecture/modules.md#storage-stg_). |
@@ -129,7 +130,7 @@ Indexes and claim semantics: [job-queue.md](./job-queue.md). Migration: `2026050
 
 ## Ticket evaluation
 
-`tkt_evaluations` (or equivalent in migrations) is **append-only**. `tkt_tickets.confidence` / `effort` mirror the latest evaluation for reads.
+Evaluation apply updates `tkt_tickets.effort` and `confidence` and appends an `EVALUATED` event to `tkt_events`. It can enqueue `TICKETS_EXECUTION` or `DECOMPOSITION` when eligible.
 
 ## Row-level security
 

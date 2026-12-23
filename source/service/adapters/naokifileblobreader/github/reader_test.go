@@ -83,8 +83,9 @@ func (*stubProvider) ListTree(context.Context, string, string, string, string, b
 func (*stubProvider) TarballAt(context.Context, string, string, string) (io.ReadCloser, error) {
 	panic("unused")
 }
-func (*stubProvider) ArchiveURLAt(context.Context, string, string, string) (string, error) { return "", nil }
-
+func (*stubProvider) ArchiveURLAt(context.Context, string, string, string) (string, error) {
+	return "", nil
+}
 
 type stubRegistry struct {
 	provider output.VCSProvider

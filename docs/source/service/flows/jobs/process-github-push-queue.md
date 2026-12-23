@@ -4,7 +4,7 @@ In-memory buffered channel between the GitHub webhook handler and a background g
 
 ## Entry
 
-`main.go` starts `workers.StartPushWorker(ctx, containerRuntime, GitHubPushInbox)` when webhooks are enabled and `GitHubPushInbox != nil`.
+`main.go` starts `pushdispatch.StartPushWorker(workerCtx, deps.Infra.GitHubPushInbox)` when the inbox is set.
 
 Not a `orc_jobs` kind — no Claim/Complete lifecycle.
 
@@ -23,17 +23,16 @@ When `dispatch == nil`, push is logged as no-op after enqueue attempt.
 
 ## Queue configuration
 
-- Type: `GitHubPushQueue` — `chan pushevent.Command` with buffer size from `NAOKI_GITHUB_PUSH_QUEUE_SIZE` (default **64**, min 1).
+- Type: `GitHubPushQueue` — `chan pushevent.Command` with buffer size from `EXTERNALS__GITHUB__PUSH_QUEUE_SIZE` (default **64**, min 1).
 - `Dispatch`: `select` on `ctx.Done()` or channel send; `default` branch → `ErrPushQueueFull`.
-- Bootstrap: `NewGitHubPushQueue(cfg.GitHubPushQueueSize)` when webhooks enabled (`bootstrap.go` ~879).
+- Bootstrap: `pushdispatch.NewGitHubPushQueue(cfg.GitHub.PushQueueSize)` when webhooks are enabled (`wire/vcs.go`).
 
 ## Worker behavior (current placeholder)
 
 `StartPushWorker` loop until `ctx` cancelled:
 
 1. Read `pushevent.Command` from inbox.
-2. `handlePush(ctx, rt, cmd)` — logs `repo`, `ref`, `head`, `forced`, `deliveryID`.
-3. `EnvironmentsProvider` parameter is **unused** (`_ = rt`).
+2. `handlePush(ctx, cmd)` — logs `repo`, `ref`, `head`, `forced`, `deliveryID`.
 
 No clone, no ticket updates, no job enqueue in the worker today.
 
@@ -56,6 +55,6 @@ NAOKIFILE rebuild on push is **not** delegated to this worker — it runs in `pu
 | Area | Path |
 |------|------|
 | Queue + worker | `source/service/core/application/library/pushdispatch/pushdispatch.go` |
-| Producer use case | `source/service/core/application/usecases/vcs/webhooks/push/use_case.go` |
-| Bootstrap / env | `source/service/presentation/service/internal/bootstrap/bootstrap.go` (`GitHubPushQueueSize`, `githubPushQueueSizeFromEnv`) |
+| Producer use case | `source/service/core/application/usecases/vcs/capabilities/webhooks/push/push_webhook_usecase.go` |
+| Bootstrap / env | `source/service/presentation/service/internal/bootstrap/wire/vcs.go` and `internal/bootstrap/config/github.go` |
 | Main | `source/service/presentation/service/main.go` |

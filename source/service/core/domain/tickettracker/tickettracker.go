@@ -33,9 +33,9 @@ type TicketTracker struct {
 	ID             string
 	OrganizationID string
 	ProjectID      string
-	Name        string
-	Alias       string
-	Integration Integration
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
+	Name           string
+	Alias          string
+	Integration    Integration
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
 }

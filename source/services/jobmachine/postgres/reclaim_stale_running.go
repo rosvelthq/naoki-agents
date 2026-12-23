@@ -13,7 +13,8 @@ import (
 // ReclaimStaleRunning requeues RUNNING jobs whose worker heartbeat stopped
 // (typically after a process panic). Returns the reclaimed jobs for callers
 // that need kind-specific cleanup. Each one is failed under the lease it was
-// read with, so a job whose worker closes it meanwhile is left alone.
+// read with, and only if it is still stale: a job whose worker closes it, or
+// reports activity, between the listing and the update is left alone.
 func (r *Queue) ReclaimStaleRunning(ctx context.Context, staleBefore time.Time, note string) ([]jobmachine.Job, error) {
 	conn := r.conn(ctx)
 	rows, err := conn.QueryContext(ctx,
@@ -47,7 +48,8 @@ func (r *Queue) ReclaimStaleRunning(ctx context.Context, staleBefore time.Time, 
 
 	var reclaimed []jobmachine.Job
 	for _, j := range stale {
-		err := r.Fail(ctx, jobmachine.Lease{JobID: j.ID, ID: j.LeaseID}, note, time.Now())
+		lease := jobmachine.Lease{JobID: j.ID, ID: j.LeaseID}
+		err := r.closeLease(ctx, "reclaim", failStaleSQL, lease, jobmachine.LogStatusFailed, note, time.Now(), staleBefore)
 		if errors.Is(err, jobmachine.ErrLeaseLost) {
 			continue
 		}

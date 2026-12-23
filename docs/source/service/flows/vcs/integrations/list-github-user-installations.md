@@ -50,4 +50,4 @@ Read-only; no DB writes on this route.
 
 - Route: `routes.go` (`orgProtected`)
 - Handler: `list_user_installations.go`
-- Use case: `usecases/vcs/installations/list/use_case.go`
+- Use case: `usecases/vcs/resources/installations/list/list_installations_usecase.go`

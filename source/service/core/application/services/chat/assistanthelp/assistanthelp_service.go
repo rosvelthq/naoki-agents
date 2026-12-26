@@ -1,4 +1,4 @@
-// Package assistanthelp exposes Rosvelt's public product FAQ to the assistant.
+// Package assistanthelp exposes Naoki's public product FAQ to the assistant.
 // It deliberately filters before returning anything: platform notes may also
 // contain private agent guidance, which must never be put in a user-facing turn.
 package assistanthelp
@@ -130,7 +130,7 @@ func (s *Service) Tools() []agentloopsvc.Tool {
 type searchTool struct{ service *Service }
 
 func (*searchTool) Schema() output.ToolSchema {
-	return definition.MustOutput(definition.ToolDefinition{Name: SearchName, Description: "Search Rosvelt's public help topics: how Rosvelt itself works (projects, threads, previews, GitHub, MCP connections, publishing). Use it for a question about Rosvelt when the help topic directory in your instructions does not already name the right topic. Returns up to 6 lines '[id] Title'; open one with naoki_help_read. It does not search the organization's projects, tickets or threads, or the web.", Parameters: definition.ToolSchema{Type: definition.SchemaObject, Properties: map[string]*definition.ToolSchema{"query": {Type: definition.SchemaString, Description: "Words to look for in Rosvelt help topics."}}, Required: []string{"query"}, AdditionalProperties: definition.Ptr(false)}})
+	return definition.MustOutput(definition.ToolDefinition{Name: SearchName, Description: "Search Naoki's public help topics: how Naoki itself works (projects, threads, previews, GitHub, MCP connections, publishing). Use it for a question about Naoki when the help topic directory in your instructions does not already name the right topic. Returns up to 6 lines '[id] Title'; open one with naoki_help_read. It does not search the organization's projects, tickets or threads, or the web.", Parameters: definition.ToolSchema{Type: definition.SchemaObject, Properties: map[string]*definition.ToolSchema{"query": {Type: definition.SchemaString, Description: "Words to look for in Naoki help topics."}}, Required: []string{"query"}, AdditionalProperties: definition.Ptr(false)}})
 }
 
 func (t *searchTool) Execute(ctx context.Context, call output.LLMToolCall) (agentlooptools.ToolOutput, error) {
@@ -145,7 +145,7 @@ func (t *searchTool) Execute(ctx context.Context, call output.LLMToolCall) (agen
 	}
 	refs, err := t.service.Search(ctx, args.Query)
 	if err != nil {
-		return text("Rosvelt help is unavailable right now"), nil
+		return text("Naoki help is unavailable right now"), nil
 	}
 	if len(refs) == 0 {
 		return text("no help topics found"), nil
@@ -162,7 +162,7 @@ func (*searchTool) ToHumanString(call output.LLMToolCall) string { return Search
 type readTool struct{ service *Service }
 
 func (*readTool) Schema() output.ToolSchema {
-	return definition.MustOutput(definition.ToolDefinition{Name: ReadName, Description: "Open one Rosvelt help topic by its id and return its title and full text. Ids come from naoki_help_search results or the help topic directory in your instructions. Only public help topics open; any other id returns \"not found\".", Parameters: definition.ToolSchema{Type: definition.SchemaObject, Properties: map[string]*definition.ToolSchema{"id": {Type: definition.SchemaString, Description: "Help topic UUID, as shown in square brackets."}}, Required: []string{"id"}, AdditionalProperties: definition.Ptr(false)}})
+	return definition.MustOutput(definition.ToolDefinition{Name: ReadName, Description: "Open one Naoki help topic by its id and return its title and full text. Ids come from naoki_help_search results or the help topic directory in your instructions. Only public help topics open; any other id returns \"not found\".", Parameters: definition.ToolSchema{Type: definition.SchemaObject, Properties: map[string]*definition.ToolSchema{"id": {Type: definition.SchemaString, Description: "Help topic UUID, as shown in square brackets."}}, Required: []string{"id"}, AdditionalProperties: definition.Ptr(false)}})
 }
 
 func (t *readTool) Execute(ctx context.Context, call output.LLMToolCall) (agentlooptools.ToolOutput, error) {
@@ -174,7 +174,7 @@ func (t *readTool) Execute(ctx context.Context, call output.LLMToolCall) (agentl
 	}
 	note, err := t.service.Read(ctx, args.ID)
 	if err != nil {
-		return text("Rosvelt help is unavailable right now"), nil
+		return text("Naoki help is unavailable right now"), nil
 	}
 	if note == nil {
 		return text("not found"), nil

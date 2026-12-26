@@ -190,7 +190,7 @@ func (u *UseCase) prepareRun(ctx context.Context, cmd Command, model string, org
 	if u.help != nil {
 		topics, helpErr := u.help.Topics(ctx)
 		if helpErr != nil {
-			u.logger.Log(domainlog.NewError("chat: load Rosvelt help topics", domainlog.Field("error", helpErr.Error())))
+			u.logger.Log(domainlog.NewError("chat: load Naoki help topics", domainlog.Field("error", helpErr.Error())))
 		} else {
 			if block := sendlib.HelpTopicsPrompt(topics); block != "" {
 				systemPrompt += "\n\n" + block

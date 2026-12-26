@@ -20,7 +20,7 @@ type deleteMCPServerTool struct {
 func (t *deleteMCPServerTool) Schema() output.ToolSchema {
 	return definition.MustOutput(definition.ToolDefinition{
 		Name: deleteMCPServerName,
-		Description: "Delete an MCP server connection by name, removing it from the Rosvelt assistant and from every project. " +
+		Description: "Delete an MCP server connection by name, removing it from the Naoki assistant and from every project. " +
 			"Destructive and irreversible. Requires explicit user confirmation: call once to surface the confirmation, then again with confirm=true after the user agrees.",
 		Parameters: definition.ToolSchema{
 			Type: definition.SchemaObject,

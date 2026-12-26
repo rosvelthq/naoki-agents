@@ -20,7 +20,7 @@ const listMCPServersName = "naoki_list_mcp_servers"
 // just a connection to an outside tool (e.g. a company wiki, a ticketing
 // system, a search service) that the AI agents can then use while they work.
 const mcpConceptBlurb = "An MCP server is a connection to an external tool the AI can use (for example a knowledge base, a search service, or an internal system). " +
-	"Connections live at the organization level and can be shared in two ways: made available in the Rosvelt assistant, and/or made available to projects — either to every project at once or only to specific ones you link."
+	"Connections live at the organization level and can be shared in two ways: made available in the Naoki assistant, and/or made available to projects — either to every project at once or only to specific ones you link."
 
 type listMCPServersTool struct {
 	toolBinding
@@ -59,7 +59,7 @@ func (t *listMCPServersTool) Execute(ctx context.Context, call output.LLMToolCal
 			fmt.Fprintf(&b, "%s  %s  [%s, %s]", s.Name, s.URL, state, s.Status)
 			scopes := make([]string, 0, 3)
 			if s.IsOrgScoped {
-				scopes = append(scopes, "Rosvelt assistant")
+				scopes = append(scopes, "Naoki assistant")
 			}
 			if s.IsAllProjects {
 				scopes = append(scopes, "all projects")

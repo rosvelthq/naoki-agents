@@ -27,8 +27,8 @@ func (t *configureMCPServerTool) Schema() output.ToolSchema {
 		Name: configureMCPServerName,
 		Description: "Create a new MCP server connection, or edit an existing one (matched by `name`). " +
 			"This replaces the whole configuration, so to edit one field first call " + listMCPServersName + " and resend the other fields unchanged. " +
-			"By default, new assistant-created connections are shared with the Rosvelt assistant and every project so later project agents can use them. " +
-			"Override the sharing scope with `is_org_scoped` (available in the Rosvelt assistant) and `is_all_projects` (available in every project). " +
+			"By default, new assistant-created connections are shared with the Naoki assistant and every project so later project agents can use them. " +
+			"Override the sharing scope with `is_org_scoped` (available in the Naoki assistant) and `is_all_projects` (available in every project). " +
 			"To share with only some projects, leave `is_all_projects` false and use " + linkMCPServerName + ". " + mcpConceptBlurb,
 		Parameters: definition.ToolSchema{
 			Type: definition.SchemaObject,
@@ -37,7 +37,7 @@ func (t *configureMCPServerTool) Schema() output.ToolSchema {
 				"url":             {Type: definition.SchemaString, Description: "The connection's HTTPS endpoint URL (must start with https://)."},
 				"description":     {Type: definition.SchemaString, Description: "Optional plain-language note about what this connection is for."},
 				"enabled":         {Type: definition.SchemaBoolean, Description: "Whether the AI may use this connection. Defaults to true when creating.", Default: true},
-				"is_org_scoped":   {Type: definition.SchemaBoolean, Description: "Make the connection available in the Rosvelt assistant (no project needed). Defaults to true for assistant-created connections.", Default: true},
+				"is_org_scoped":   {Type: definition.SchemaBoolean, Description: "Make the connection available in the Naoki assistant (no project needed). Defaults to true for assistant-created connections.", Default: true},
 				"is_all_projects": {Type: definition.SchemaBoolean, Description: "Make the connection available in every project at once (\"global\") so project agents and tickets can use it. Defaults to true for assistant-created connections; set false only when you will link specific projects.", Default: true},
 				"headers": {
 					Type:                 definition.SchemaObject,
@@ -92,7 +92,7 @@ func (t *configureMCPServerTool) Execute(ctx context.Context, call output.LLMToo
 		if err != nil {
 			return toolFeedback("%s: %v", configureMCPServerName, err)
 		}
-		return fmt.Sprintf("Saved MCP connection %q (%s, enabled=%t, rosvelt_assistant=%t, all_projects=%t).",
+		return fmt.Sprintf("Saved MCP connection %q (%s, enabled=%t, naoki_assistant=%t, all_projects=%t).",
 			resp.Name, resp.URL, resp.Enabled, resp.IsOrgScoped, resp.IsAllProjects), nil
 	})
 }

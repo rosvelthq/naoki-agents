@@ -692,7 +692,7 @@ func TestSend_HelpTopicsAreOptionalAndPublic(t *testing.T) {
 			}
 			_ = drainEvents(resp)
 			prompt := loop.conversation[0].Content
-			hasBlock := strings.Contains(prompt, "Rosvelt help topics")
+			hasBlock := strings.Contains(prompt, "Naoki help topics")
 			if (name == "loaded") != hasBlock {
 				t.Fatalf("help block presence=%v prompt=%q", hasBlock, prompt)
 			}

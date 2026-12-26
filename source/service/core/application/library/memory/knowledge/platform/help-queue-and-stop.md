@@ -11,4 +11,4 @@ public_summary: "How to send a follow-up while an agent is still working."
 ---
 # Can I send another message while the agent is working?
 
-Yes. In a session, what you send while the agent is working is queued and delivered when Rosvelt can pick it up. You can remove a queued message before it is used. If a ticket is queued for AI work, stop it before trying to queue it again.
+Yes. In a session, what you send while the agent is working is queued and delivered when Naoki can pick it up. You can remove a queued message before it is used. If a ticket is queued for AI work, stop it before trying to queue it again.

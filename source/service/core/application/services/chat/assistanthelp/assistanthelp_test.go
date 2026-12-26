@@ -91,7 +91,7 @@ func TestSearchCapsResultsAtSix(t *testing.T) {
 func TestUnavailableHelpDoesNotLeakError(t *testing.T) {
 	svc := NewService(fakeNotes{err: errors.New("down")})
 	output, _ := svc.Tools()[0].Execute(context.Background(), output.LLMToolCall{Arguments: []byte(`{"query":"faq"}`)})
-	if output.Content != "Rosvelt help is unavailable right now" {
+	if output.Content != "Naoki help is unavailable right now" {
 		t.Fatalf("output = %q", output.Content)
 	}
 }

@@ -9,7 +9,7 @@ import agentloopsvc "naokiagents/service/core/application/services/agentloop"
 type AssistantWritesService interface {
 	Tools(accountID, threadID string) []agentloopsvc.Tool
 	// HelpTools returns the restricted organization-management surface exposed
-	// by the help-only Rosvelt Assistant.
+	// by the help-only Naoki Assistant.
 	HelpTools(accountID, threadID string) []agentloopsvc.Tool
 	InteractionTools(accountID string) []agentloopsvc.Tool
 	// TicketTools returns the ticket-scoped mutating tools used by agentic

@@ -40,7 +40,7 @@ func TestHelpTopicsPrompt(t *testing.T) {
 	}
 	topics := []memory.NoteRef{{ID: "a", Title: "First topic"}, {ID: "b", Title: "Second topic"}}
 	got := HelpTopicsPrompt(topics)
-	for _, want := range []string{"Rosvelt help topics", "- [a] First topic", "- [b] Second topic", "read the help topics first"} {
+	for _, want := range []string{"Naoki help topics", "- [a] First topic", "- [b] Second topic", "read the help topics first"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("prompt missing %q: %s", want, got)
 		}

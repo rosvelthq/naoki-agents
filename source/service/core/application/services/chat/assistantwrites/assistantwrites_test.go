@@ -961,7 +961,7 @@ func TestConfigureMCPServer_DefaultsToAssistantAndAllProjects(t *testing.T) {
 	if !up.last.Enabled || !up.last.IsOrgScoped || !up.last.IsAllProjects {
 		t.Fatalf("defaults = enabled:%v org:%v all_projects:%v, want all true", up.last.Enabled, up.last.IsOrgScoped, up.last.IsAllProjects)
 	}
-	if !strings.Contains(out.Content, "rosvelt_assistant=true") || !strings.Contains(out.Content, "all_projects=true") {
+	if !strings.Contains(out.Content, "naoki_assistant=true") || !strings.Contains(out.Content, "all_projects=true") {
 		t.Fatalf("content = %q, want visible scope confirmation", out.Content)
 	}
 }

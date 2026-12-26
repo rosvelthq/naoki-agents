@@ -83,7 +83,7 @@ func registerMemory(app *App, deps RegisterDeps) {
 			linkrepo.NewPlatformLookup(deps.PG),
 		), nil
 	})
-	// Rosvelt's public FAQ for the assistant; a singleton so its topic
+	// Naoki's public FAQ for the assistant; a singleton so its topic
 	// directory is cached across turns.
 	AddSingleton(app, func(r di.Resolver) (interfaces.AssistantHelpService, error) {
 		return assistanthelp.NewService(di.MustGet[output.PlatformNoteReader](r)), nil

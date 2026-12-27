@@ -1,5 +1,7 @@
 # Contributing
 
+Naoki is archived and no longer takes contributions. These are the rules it was built with.
+
 These rules are **mandatory** for everyone working in this repository, including automated agents. They keep history searchable, reviews predictable, and `main` safe to ship.
 
 ## Local Git hooks ([Lefthook](https://github.com/evilmartians/lefthook))

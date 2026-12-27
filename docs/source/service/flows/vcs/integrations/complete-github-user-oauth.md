@@ -31,11 +31,11 @@ File: `handlers/integrations/user_oauth_callback.go`
 
 ## Use case: `completeuseroauth.Execute`
 
-Package: `core/application/usecases/vcs/oauth/complete`
+Package: `core/application/usecases/vcs/capabilities/oauth/complete`
 
 1. Verify state; ensure `payload.UserID == AuthenticatedUserID`.
 2. `VCSUserOAuthClient.ExchangeCode(ctx, code)` → access token + GitHub user id/login.
-3. `VCSUserIdentityRepository.Upsert` — `vcs_user_identities` for provider GitHub.
+3. `VCSUserIdentityRepository.Upsert` — `vcs_identities` for provider GitHub.
 
 Returns organization id from state payload (organization that started OAuth).
 

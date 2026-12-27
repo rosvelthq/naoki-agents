@@ -1,6 +1,6 @@
 # Job NAOKIFILE_EVALUATION
 
-Resolves a linked repository's NAOKIFILE (committed blob, virtual draft, or agent-generated draft), builds an OCI image, persists `repo_image_builds`, and optionally runs project-level smoke. Downstream ticket evaluation snoozes until a succeeded build exists for every project repo.
+Resolves a linked repository's NAOKIFILE (committed blob, virtual draft, or agent-generated draft), builds an OCI image, persists `wsp_image_builds` rows, and optionally runs project-level smoke. Downstream ticket evaluation snoozes until a succeeded build exists for every project repo.
 
 ## Entry
 
@@ -60,8 +60,8 @@ flowchart TD
 
 ### 1. Fast path — `evaluate_repo` + `finalize_repo_eval`
 
-- `resolverepofile` → committed `.naoki/NAOKIFILE` blob or `virtual_naokifiles` row.
-- `yaml.Parser` + `buildimage` → digest; upsert `repo_image_builds` **Succeeded**.
+- `resolverepofile` → committed `.naoki/NAOKIFILE` blob or `wsp_naokifiles` row.
+- `yaml.Parser` + `buildimage` → digest; upsert `wsp_image_builds` **Succeeded**.
 - Optional `SmokeOrchestrator.SmokeAfterBuild` (workflow SETUP/CHECK via `imagesmokerruntime`).
 - **Terminal success** when evaluate + smoke pass.
 - **Repairable** failures (`ErrNotFound`, parse/build strings) → fall through to agent loop.
@@ -92,9 +92,9 @@ Legacy `propose_naokifile` worker loop is removed; propose snapshot logic may re
 
 | Port | Implementation | Used for |
 |------|----------------|----------|
-| `evaluate_repo` | `usecases/workspace/evaluate_repo` | resolve + parse + build |
-| `naokifileagent` | `usecases/workspace/naokifileagent` | Hatsu loop + tools |
-| `commit_volatile_naokifile` | `usecases/workspace/commit_volatile_naokifile` | set_naokifile pipeline |
+| Repository evaluation | `usecases/workspace/capabilities/repository/evaluate` | resolve + parse + build |
+| Agent run | `usecases/workspace/capabilities/naokifile/run` | Hatsu loop + tools |
+| Draft commit | `usecases/workspace/capabilities/naokifile/commit` | set_naokifile pipeline |
 | `NaokifileParser` | `adapters/naokifileparser/yaml` | parse + fingerprint |
 | `NaokifileRepository` | `repositories/naokifilerepository/postgresql` | virtual drafts |
 | `RepoImageBuildRepository` | `repositories/repoimagebuildrepository/postgresql` | `Upsert` succeeded/failed |
@@ -106,8 +106,8 @@ Legacy `propose_naokifile` worker loop is removed; propose snapshot logic may re
 
 | Store | Change |
 |-------|--------|
-| `virtual_naokifiles` | Agent drafts via set_naokifile |
-| `repo_image_builds` | Succeeded or Failed rows per fingerprint |
+| `wsp_naokifiles` | Agent drafts via set_naokifile |
+| `wsp_image_builds` | Succeeded or Failed rows per fingerprint |
 | `orc_jobs` | FINISHED / retry per pool rules |
 | OCI / runtime | Image build + optional smoke container |
 

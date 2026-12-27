@@ -14,18 +14,18 @@ The core calls these. The adapter implements them.
 |---|---|---|---|
 | `JobQueue` | `adapters/jobqueue/jobmachine` over `services/jobmachine/{postgres,memory}` | Postgres `orc_jobs` or in-process | Enqueue / Claim / Complete / Fail / Snooze / Cancel. See [job-queue.md](./job-queue.md). |
 | `TxManager` | `adapters/txmanager/postgresql` | Postgres | `Begin(ctx)` returns a transaction and its context. The transaction exposes `Commit` and `Rollback`. |
-| `AccountRepository` | `adapters/repositories/accountrepository/postgresql` | Postgres `accounts` | Account CRUD + identity lookup. |
-| `OrganizationRepository` | `adapters/repositories/organizationrepository/postgresql` | Postgres `organizations`, `account_organizations` | Org + membership. |
-| `ProjectRegistry` | `adapters/repositories/projectrepository/postgresql` | Postgres `projects`, `directives` | Projects, directives, repo links read-side. |
-| `TicketRepository` | `adapters/repositories/ticketrepository/postgresql` | Postgres `tickets` and child tables | Ticket CRUD, threads, messages, labels, relations. `ListByProjectAndStatuses` — all tickets in a project matching given statuses (any tracker); used by `dependencyanalyzer` for active peers. |
-| `TicketTrackerRepository` | `adapters/repositories/tickettrackerrepository/postgresql` | Postgres `ticket_trackers` | Tracker aggregate. |
+| `AccountRepository` | `adapters/repositories/accountrepository/postgresql` | Postgres `idn_accounts` | Account CRUD + identity lookup. |
+| `OrganizationRepository` | `adapters/repositories/organizationrepository/postgresql` | Postgres `org_organizations`, `org_members` | Org + membership. |
+| `ProjectRepository` | `adapters/repositories/projectrepository/postgresql` | Postgres `prj_projects` | Projects. |
+| `TicketRepository` | `adapters/repositories/ticketrepository/postgresql` | Postgres `tkt_tickets` and child tables | Ticket CRUD, threads, messages, labels, relations. `ListByProjectAndStatuses` — all tickets in a project matching given statuses (any tracker); used by `dependencyanalyzer` for active peers. |
+| `TicketTrackerRepository` | `adapters/repositories/tickettrackerrepository/postgresql` | Postgres `tkt_trackers` | Tracker aggregate. |
 | `TicketEventRepository` | `adapters/repositories/ticketeventrepository/postgresql` | Postgres `tkt_events` | Append-only ticket events, including `EVALUATED`. |
-| `RepoImageBuildRepository` | `adapters/repositories/repoimagebuildrepository/postgresql` | Postgres `repo_image_builds` | One row per (repo, fingerprint); records image build outcomes. |
-| `NaokifileRepository` | `adapters/repositories/naokifilerepository/postgresql` | Postgres `virtual_naokifiles` | Database-stored NAOKIFILE drafts (the "virtual" source). |
+| `RepoImageBuildRepository` | `adapters/repositories/repoimagebuildrepository/postgresql` | Postgres `wsp_image_builds` | One row per (repo, fingerprint); records image build outcomes. |
+| `NaokifileRepository` | `adapters/repositories/naokifilerepository/postgresql` | Postgres `wsp_naokifiles` | Database-stored NAOKIFILE drafts (the "virtual" source). |
 | `VCSInstallationRepository` | `adapters/repositories/vcsinstallationrepository/postgresql` | Postgres `vcs_installations` | GitHub App install catalog. |
 | `VCSRepositoryRepository` | `adapters/repositories/vcsrepositoryrepository/postgresql` | Postgres `vcs_repositories` | Native repo identity (id, full_name, default_branch). |
 | `VCSRepositoryLinkRepository` | `adapters/repositories/vcsrepositorylinkrepository/postgresql` | Postgres `vcs_links` | Naoki project ↔ VCS repo links. |
-| `VCSUserIdentityRepository` | `adapters/repositories/vcsuseridentityrepository/postgresql` | Postgres `vcs_user_identities` | Per-account VCS user identity (OAuth result). |
+| `VCSUserIdentityRepository` | `adapters/repositories/vcsuseridentityrepository/postgresql` | Postgres `vcs_identities` | Per-account VCS user identity (OAuth result). |
 
 ### VCS / Auth
 
@@ -55,7 +55,6 @@ The core calls these. The adapter implements them.
 | `LLMClient` | `adapters/llmclient/{gemini,anthropic,deepseek,openai,mock}` | Provider HTTP API or in-memory | `Complete` / `SendMessage`. Wired by `presentation/.../llmregistry` from `EXTERNALS:LLMS_ENUM` + per-connection `ADAPTER` (and legacy `EXTERNALS__{VENDOR}__*` keys). Strict model refs: `{connection}/{api-model}`. |
 | `NaokifileBlobReader` | `adapters/naokifileblobreader/github` | GitHub Contents API | Reads the committed `NAOKIFILE` blob from a repo's default branch. |
 | `NaokifileParser` | `adapters/naokifileparser/yaml` | — (in-process YAML) | `Parse` (bytes → struct + canonical bytes) and `Marshal` (struct → canonical bytes). Idempotent round-trip. |
-| `SchemaStore` | (in-process) | — | JSON schema catalog for ticket evaluations. |
 
 ### Sentinel errors
 
@@ -73,17 +72,14 @@ Adapters surface these so use cases can branch on `errors.Is`:
 
 Crash-class set: [error-handling.md](./error-handling.md).
 
-## Input ports — what drives the core
+## Input ports — organization scope
 
-These are the use-case entry points called from driving adapters (HTTP handlers, workers).
+Use cases are called directly through their `*UseCase` struct. `core/ports/input/` only holds the organization context they share.
 
-| Port (`core/ports/input/`) | Used by | Purpose |
-|---|---|---|
-| `EnqueueJob` | `services/ticketmove`, `usecases/vcs/repositories/link` | Queue a job inside a transaction. |
-| `GetProjectContext` | (placeholder for evaluation) | Fetch project state for the LLM prompt. |
-| `ProcessLLMRequest` | (placeholder) | LLM dispatch entry point. |
-
-In practice most use cases are called directly through their `*UseCase` struct rather than through an `input` interface — input ports are reserved for the cases where two callers need to share a contract.
+| Port (`core/ports/input/`) | Purpose |
+|---|---|
+| `CurrentOrganization` | Read-only organization view for scoped repositories and services. |
+| `ScopeContext` | Organization state of the scope, bound once at the request or job boundary. |
 
 ## Application services (not ports)
 

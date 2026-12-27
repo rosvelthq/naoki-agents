@@ -1,6 +1,8 @@
-# POST /v1/chat/conversations/{id}/messages
+# POST /v1/assistant/threads/{id}/messages
 
 Sends a user message to Assistant Chat and streams assistant output with SSE framing over `fetch`.
+
+`POST /v1/chat/conversations/{id}/messages` is a legacy alias.
 
 ## Entry
 
@@ -10,7 +12,7 @@ User submits a message in an existing assistant chat conversation.
 
 `middleware.Recovery()` -> `authMw` -> `orgMw` -> `requirePerm("chat", "use")` -> `ChatHandler.SendMessage`.
 
-Chat routes are registered only when `INTERNAL__CHAT__ENABLED=true`. When disabled, `/v1/chat/...` returns 404 because the routes are absent.
+Chat routes and their aliases are registered only when `INTERNAL__CHAT__ENABLED=true`.
 
 ## Request
 
@@ -45,9 +47,9 @@ The agent loop runs inside the sequence. If the client stops reading, the run co
 
 ## Organization isolation and agent tools
 
-The assistant is scoped to the **organization** from `X-Organization-Id` (same value as `cmd.OrganizationID` in the send use case). That org id is the only hard organization boundary for the agent loop.
+The assistant is scoped to the **organization** from `X-Organization-Id`.
 
-Read-only tools come from `assistantreads.AssistantReadsService.Tools(organizationID)` (`services/chat/assistantreads/`). Tool arguments (`ticket_id`, optional `project_id`, `query`, etc.) select what to read within that org — not a job host or project/ticket anchor.
+Read-only tools come from `assistantreads` (`services/chat/assistantreads/`). Tool arguments (`ticket_id`, optional `project_id`, `query`, etc.) select what to read within that org. When wired, `assistantwrites.HelpTools(accountID, threadID)` adds scoped actions such as creating tickets and starting sessions.
 
 `naoki_list_tickets` lists across all projects in the org (paginated). Optional `project_id` narrows to one project.
 
@@ -57,13 +59,18 @@ Read-only tools come from `assistantreads.AssistantReadsService.Tools(organizati
 
 ## SSE events
 
+Every event except `stream_end` includes `turn_id` in addition to the fields below.
+
 | Event | Data |
 |-------|------|
-| `text_delta` | `{ "delta": "..." }` — incremental text chunk from the provider during the current assistant turn |
-| `tool_call_started` | `{ "call_id", "name", "args" }` |
-| `tool_call_finished` | `{ "call_id", "status", "preview" }` |
+| `text_delta` | `{ "delta", "message_id" }` — incremental text chunk from the provider during the current assistant turn |
+| `tool_call_started` | `{ "call_id", "name", "args", "message_id", "preview" }` |
+| `tool_call_finished` | `{ "call_id", "status", "preview", "message_id" }` |
 | `error` | `{ "code", "message" }` |
-| `done` | `{ "stop_reason", "tokens", "cost_usd" }` |
+| `done` | `{ "stop_reason", "tokens", "credits_scaled", "credits_scale_factor", "plate_tokens", "plate_credits_scaled" }` |
+| `message_committed` | `{ "message_id", "position" }` |
+| `turn_ended` | `{ "status", "stop_reason" }` |
+| `stream_end` | `{}` |
 
 ## Lease lifecycle
 

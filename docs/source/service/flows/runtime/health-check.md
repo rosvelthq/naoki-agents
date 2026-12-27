@@ -74,4 +74,4 @@ go run -C scripts/service/healthz-meta . --signature "$SIGNATURE"
 | Defaults + Seal/Open | `internal/buildmeta` |
 | Gen init (gitignored) | `internal/buildmeta/zz_meta_signature_gen.go` |
 | Writer + docker | `scripts/service/build-docker` |
-| Image | The default `Dockerfile` is outside the published repository. |
+| Image | `Dockerfile` at the repository root. |

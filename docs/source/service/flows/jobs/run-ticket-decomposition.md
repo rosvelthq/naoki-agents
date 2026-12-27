@@ -1,6 +1,6 @@
 # Job DECOMPOSITION
 
-Splits a COMPLEX parent ticket into child tickets via one LLM call, persists decomposition audit data, and enqueues a [TICKETS_EVALUATION](./run-ticket-evaluation.md) job per child. No container workspace and no publish step in v1. Enqueued from [TICKETS_EVALUATION](./run-ticket-evaluation.md) apply (COMPLEX verdict).
+Splits a parent ticket into child tickets via one LLM call, persists decomposition audit data, and enqueues a [TICKETS_EVALUATION](./run-ticket-evaluation.md) job per child. No container workspace and no publish step in v1. Enqueued from [TICKETS_EVALUATION](./run-ticket-evaluation.md) apply on the `DECOMPOSE` verdict, which can set the parent's `COMPLEX` agentic tag.
 
 ## Entry
 
@@ -10,8 +10,8 @@ Splits a COMPLEX parent ticket into child tickets via one LLM call, persists dec
 
 | Trigger | Source |
 |---------|--------|
-| TICKETS_EVALUATION apply (COMPLEX verdict) | `tickets/capabilities/ticketsevaluation/apply` → `JobDispatchService.Enqueue` (`ticketsevaluation.JobRequest` per child) |
-| `scripts/service/jobsgen` | Tickets with COMPLEX evaluation and no in-flight decomposition |
+| TICKETS_EVALUATION apply (`DECOMPOSE` verdict) | `tickets/capabilities/ticketsevaluation/apply` → `JobDispatchService.Enqueue` (`decomposition.JobRequest` for the parent) |
+| `scripts/service/jobsgen` | Backfill query for legacy evaluation records only |
 
 **Payload** (`tickets/capabilities/decomposition/library/payload`):
 

@@ -68,8 +68,8 @@ with `-include-built`. See `scripts/service/jobsgen/README.md`.
 
 ### Smoke + registry local
 
-El plan `.cursor/plans/` pide un **registry OCI local** y push real: con el stub ECS
-no hay pull posible. Pon en tu `.env` (tras `docker compose up -d compose-registry` en
+Para hacer un push real de la imagen, necesitas un **registro OCI local**.
+Pon en tu `.env` (tras `docker compose up -d compose-registry` en
 la raíz del repo):
 
 - `INTERNAL__OCI__REGISTRY=127.0.0.1:11032` — destino donde **Docker del host** hace `push`
@@ -136,7 +136,7 @@ It writes:
 
 - one `vcs_installations` row for the pinned sandbox installation,
 - fourteen `vcs_links` rows (disjoint partition; two of the 16 sandbox repos are disabled in the fixtures),
-- six `vcs_user_identities` rows (one per seeded city user),
+- six `vcs_identities` rows (one per seeded city user),
 - fixture rows across `agents`, `accounts`, `organizations`, `projects`,
 `ticket_trackers`, `tickets`, `ticket_labels`, `ticket_relations`,
 and `directives`.

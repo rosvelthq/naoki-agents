@@ -34,7 +34,7 @@ File: `handlers/integrations/start_user_oauth.go`
 
 ## Use case: `startuseroauth.Execute`
 
-Package: `core/application/usecases/vcs/oauth/start`
+Package: `core/application/usecases/vcs/capabilities/oauth/start`
 
 1. Require user and organization ids.
 2. Random nonce; `OAuthStateSigner.Sign` — user, org, nonce, +15m expiry.

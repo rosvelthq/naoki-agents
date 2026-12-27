@@ -7,13 +7,13 @@ Two distinct retry layers exist in the service. Conflating them produces either 
 | Layer | Where | What it retries | Budget |
 |---|---|---|---|
 | **Queue retry** | `JobQueue.Fail` → row back to `QUEUED` | One claimed job's *handler* call. | `attempts < max_attempts` (default 3). |
-| **Adapter retry** | `shared/retry.WithRetry` | One call into a flaky external (LLM API, GitHub API). | `MaxRetries` (default 10), exponential backoff with jitter. |
+| **Adapter retry** | `WithRetry` in `infrastructure/retry/` | One call into a flaky external (LLM API, GitHub API). | `MaxRetries` (default 10), exponential backoff with jitter. |
 
 The queue layer is *coarse*: re-run the whole handler. The adapter layer is *fine*: re-do one HTTP call inside an adapter. They do not stack into 3 × 10 by accident — the adapter layer hides transient-but-recoverable errors, only surfacing what the queue should care about.
 
 ## Queue layer: crash-class vs tool-class
 
-`adapters/workers/handler.go:IsCrashClass(err)` is the gate. If true, the pool calls `JobQueue.Fail` and the row goes back to `QUEUED` (consuming an attempt). If false, the pool calls `JobQueue.Complete(Failed, err)` — terminal, no retry.
+`core/application/interfaces/worker_handler.go:IsWorkerCrashClass(err)` is the gate. For crash-class errors, the pool calls `JobQueue.Fail`, spending an attempt and requeuing the job if attempts remain. For tool-class errors, the pool calls `JobQueue.Complete` with a failed status.
 
 The crash-class set is **deliberately small and exact**:
 
@@ -31,9 +31,9 @@ On worker shutdown, the pool uses a separate context to snooze the job without s
 
 A shutdown that cancels mid-handler *after* a clean `Handle` return still gets a best-effort terminal write (see `pool.go:process`). Best-effort because the DB connection might be closing; failures there are logged at Debug, not Error.
 
-## Adapter layer: `shared/retry`
+## Adapter layer: `infrastructure/retry`
 
-Under `source/service/shared/retry/`. Used by LLM and HTTP-shaped adapters where transient infrastructure errors are expected.
+Under `source/service/infrastructure/retry/`. Used by LLM and HTTP-shaped adapters where transient infrastructure errors are expected.
 
 ### `ErrorClass`
 
@@ -95,7 +95,7 @@ When you write a new handler or use case, place errors using this matrix:
                  │                              ErrResourceExhausted sentinels)
                  │
                  ├─ yes, transient API blip  ─→ retry inside the adapter
-                 │                              with shared/retry; the
+                 │                              with infrastructure/retry; the
                  │                              caller never sees it
                  │
                  ├─ no, this run produced    ─→ tool-class. Return the
@@ -132,9 +132,9 @@ See [job-queue.md](./job-queue.md) for claim, lock keys, and snooze.
 
 | File | Content |
 |---|---|
-| `adapters/workers/handler.go` | `Handler` interface, `HandlerResult`, `IsCrashClass`. |
+| `core/application/interfaces/worker_handler.go` | `WorkerHandler` interface, `WorkerHandlerResult`, `IsWorkerCrashClass`. |
 | `adapters/workers/pool.go:process` | The decision matrix in code. |
-| `core/ports/output/containerruntime.go` | `ErrRuntimeUnavailable`, `ErrResourceExhausted` sentinels. |
+| `core/ports/output/environments.go` | `ErrRuntimeUnavailable`, `ErrResourceExhausted`, `ErrInfrastructure` sentinels. |
 | `core/ports/output/jobqueue.go` | Queue contract — Enqueue / Claim / Complete / Fail / Cancel idempotency. |
-| `shared/retry/retry.go` | Adapter-level retry wrapper. |
-| `shared/retry/classify.go` | `ClassifyHTTPStatus`, `ClassifyConnError`, `ParseRetryAfter`, `IsPromptTooLong`. |
+| `infrastructure/retry/retry.go` | Adapter-level retry wrapper. |
+| `infrastructure/retry/classify.go` | `ClassifyHTTPStatus`, `ClassifyConnError`, `ParseRetryAfter`, `IsPromptTooLong`. |

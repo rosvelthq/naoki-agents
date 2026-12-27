@@ -8,10 +8,9 @@ import (
 	"testing"
 )
 
-// The step is the real one from acme-org/acme-supabase's .naoki/NAOKIFILE: it
-// starts dockerd and waits for it in a loop. That repository runs in stage and in
-// production, where IMAGE_BUILD_IMPL=microvm hands each step to `/bin/sh -c`
-// whole, so nothing there ever had to survive being expressed as Dockerfile lines.
+// A multiline step that starts dockerd and waits for it in a loop. With
+// IMAGE_BUILD_IMPL=microvm each step goes to `/bin/sh -c` whole, so it never had
+// to survive being expressed as Dockerfile lines.
 const acmeSupabaseStep = `set -eux
 mkdir -p /var/run /var/lib/docker /var/log
 dockerd --host=unix:///var/run/docker.sock >>/var/log/dockerd-build.log 2>&1 &

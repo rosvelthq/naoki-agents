@@ -178,40 +178,64 @@ Three-step pipeline orchestrated by the `codereview` worker (`CODE_REVIEW`).
 
 ## vcs/
 
-| Package | Purpose |
-|---|---|
-| `vcs/installations/start` | Sign install state, return GitHub install URL. |
-| `vcs/installations/complete` | Verify install state, persist the installation. |
-| `vcs/installations/list` | List installations visible to the user. |
-| `vcs/repositories/list_installation` | List repos in an installation. |
-| `vcs/repositories/link` | Link a VCS repo to a Naoki project. Atomic with enqueueing the initial `NAOKIFILE_EVALUATION` job. |
-| `vcs/repositories/list_links` | Read-side. |
-| `vcs/oauth/start` | OAuth flow start (separate state secret from install). |
-| `vcs/oauth/complete` | OAuth flow finish, persist `vcs_user_identities`. |
-
-### vcs/webhooks/
+Layout: `vcs/resources/` + `vcs/capabilities/{installations,oauth,repositoryinitialization,webhooks}`.
 
 | Package | Purpose |
 |---|---|
-| `vcs/webhooks/installation` | App install / suspend / delete events. |
-| `vcs/webhooks/push` | Default-branch push → enqueue `NAOKIFILE_EVALUATION` (per head SHA via `IdempotencySuffix`). |
-| `vcs/webhooks/pullrequest` | PR lifecycle. |
-| `vcs/webhooks/prreview` | PR review submitted. |
-| `vcs/webhooks/prreviewcomment` | PR review comment. |
-| `vcs/webhooks/issuecomment` | Issue comment events. |
+| `vcs/capabilities/installations/start` | Sign install state, return GitHub install URL. |
+| `vcs/capabilities/installations/complete` | Verify install state, persist the installation. |
+| `vcs/capabilities/oauth/start` | OAuth flow start (separate state secret from install). |
+| `vcs/capabilities/oauth/complete` | OAuth flow finish, persist `vcs_identities`. |
+| `vcs/capabilities/repositoryinitialization/process` | `REPOSITORY_INITIALIZATION` worker. |
+| `vcs/resources/installations/list` | List installations visible to the user. |
+| `vcs/resources/repositories/listforinstallation` | List repos in an installation. |
+| `vcs/resources/repositories/initialize` | Validate inputs and enqueue `REPOSITORY_INITIALIZATION`. |
+| `vcs/resources/links/create` | Link a VCS repo to a Naoki project. |
+| `vcs/resources/links/{list,delete}` | List and remove links. |
+| `vcs/resources/links/{listbranches,updatebranch}` | List branches and change the branch of a link. |
+| `vcs/resources/links/evaluate` | Re-run the NAOKIFILE evaluation of a linked repository. |
+| `vcs/resources/setups/{list,retry}` | Repositories being created from templates: list them, or queue a failed one again. |
+
+### vcs/capabilities/webhooks/
+
+| Package | Purpose |
+|---|---|
+| `vcs/capabilities/webhooks/installation` | GitHub `installation` events. |
+| `vcs/capabilities/webhooks/push` | Default-branch push → enqueue `NAOKIFILE_EVALUATION` (per head SHA via `IdempotencySuffix`). |
+| `vcs/capabilities/webhooks/mergerequest` | GitHub `pull_request` events (logging only). |
+| `vcs/capabilities/webhooks/mergereview` | Pull request review events. |
+| `vcs/capabilities/webhooks/mergecomment` | Pull request comment events. |
 
 ## workspace/
 
 | Package | Purpose |
 |---|---|
-| `workspace/build_image` | Validate → fingerprint → exists (cache hit?) → build → verify → publish. Cache hit short-circuits before invoking the builder. |
-| `workspace/smoke_image` | Run the project-level smoke phase against a built image. |
-| `workspace/persist_virtual_draft` | Write a proposed NAOKIFILE draft to the database. |
-| `workspace/evaluate_repo` | Resolve → parse → build for one repo. Strict precedence: an invalid committed blob fails without falling back to a draft. |
-| `workspace/propose_naokifile` | Single LLM completion that drafts a NAOKIFILE for a repository. |
-| `workspace/bootstrap` | Create and start a POSIX workspace container. |
-| `workspace/posix_shell_steps` | Run NAOKIFILE-style RUN strings inside a bootstrapped container. |
-| `workspace/library` | Shared constants and pure helpers for workspace use cases. |
+| `workspace/capabilities/images/build` | Validate → fingerprint → exists (cache hit?) → build → verify → publish. Cache hit short-circuits before invoking the builder. |
+| `workspace/capabilities/images/smoke` | Run the project-level smoke phase against a built image. |
+| `workspace/capabilities/naokifile/run` | Multi-turn agent loop that writes and validates a NAOKIFILE. |
+| `workspace/capabilities/naokifile/commit` | Build step of that loop: persist draft → evaluate → record and smoke. |
+| `workspace/capabilities/naokifile/propose` | Draft a NAOKIFILE for a repository. |
+| `workspace/capabilities/naokifile/lint` | Check NAOKIFILE documents for parse and schema errors. |
+| `workspace/capabilities/nscript/lint` | The same check for standalone NSCRIPT documents. |
+| `workspace/capabilities/yaml/format` | Render NAOKIFILE and NSCRIPT documents in canonical YAML. |
+| `workspace/capabilities/environments/plan` | Resolve a group of NAOKIFILEs into the wiring of their environments. |
+| `workspace/capabilities/repository/evaluate` | Resolve → parse → build for one repo. Strict precedence: an invalid committed blob fails without falling back to a draft. |
+| `workspace/capabilities/repository/finalize` | Record a succeeded build and optionally run smoke. |
+| `workspace/capabilities/runtime/bootstrap` | Boot a POSIX workspace environment. |
+| `workspace/capabilities/runtime/shellsteps` | Run sequential POSIX shell steps inside it. |
+| `workspace/resources/drafts/persist` | Write a proposed NAOKIFILE draft to the database. |
+
+## chat/
+
+`chat/resources/conversations/{create,get,list,update,archive}`, `chat/resources/messages/{get,list}` and `chat/capabilities/messages/send`.
+
+## slack/
+
+`slack/oauth/{start,complete}`, `slack/status` and `slack/disconnect`.
+
+## orchestrator/
+
+`orchestrator/resources/environments/{create,get,list,destroy}`, `orchestrator/capabilities/environments/{boot,reboot,teardown}` and `orchestrator/capabilities/llmusage/recalculate`.
 
 ## billing/
 

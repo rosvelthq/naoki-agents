@@ -44,7 +44,7 @@ Repo setup and NAOKIFILE builds run in parallel tracks (`REPOSITORY_INITIALIZATI
 | Term | Meaning |
 |------|---------|
 | **Account** | Human user (`idn_accounts`). Local PK: `id`. **`rid`** = RemoteId → `auth.users.id`. |
-| **RemoteId** | External-system id (`rid`, `*_rid`). Not a Naoki FK — see [data-model](reference/data-model.md#remoteid-rid-_rid). |
+| **RemoteId** | External-system id (`rid`, `*_rid`). Not a Naoki FK — see [data-model](reference/data-model.md#remote-ids). |
 | **Organization** | Multi-org boundary (`org_*`). Projects and membership live here. |
 | **Project** | Code + directives under an org (`prj_*`). |
 | **Ticket** | Unit of work with a status machine (`tkt_*`). |
@@ -59,5 +59,5 @@ Repo setup and NAOKIFILE builds run in parallel tracks (`REPOSITORY_INITIALIZATI
 - **Workers are adapters** (`adapters/workers/`), not use cases — same role as HTTP handlers.
 - **Use cases are grouped by domain**, not job name (`tickets/capabilities/ticketsevaluation/`, not `jobs/evaluation/`).
 - **Transition to `TODO` may enqueue** inside the same transaction when the ticket is workable for Naoki.
-- **Evaluations are append-only** (`tkt_evaluations`); ticket columns mirror the latest row.
+- **Evaluations append `EVALUATED` rows to `tkt_events`** and update the ticket's effort and confidence.
 - **Job row status is 3-state** (`QUEUED` / `RUNNING` / `FINISHED`); outcome detail is on `orc_job_logs`.

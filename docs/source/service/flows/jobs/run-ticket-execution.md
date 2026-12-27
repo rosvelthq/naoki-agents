@@ -1,6 +1,6 @@
 # Job TICKETS_EXECUTION
 
-Runs the agentic implementation loop for a single ticket in repo image(s), records an execution attempt on `tkt_events`, updates ticket state, opens PRs, and enqueues [CODE_REVIEW](./run-code-review.md) jobs from the publish phase. Enqueued from [TICKETS_EVALUATION](./run-ticket-evaluation.md) apply (MEDIUM_OR_LOWER verdict).
+Runs the agentic implementation loop for a single ticket in repo image(s), records an execution attempt on `tkt_events`, updates ticket state, opens PRs, and enqueues [CODE_REVIEW](./run-code-review.md) jobs from the publish phase. Enqueued from [TICKETS_EVALUATION](./run-ticket-evaluation.md) apply when the verdict is `EXECUTE` and the ticket passes the execution gate.
 
 ## Entry
 
@@ -10,7 +10,7 @@ Runs the agentic implementation loop for a single ticket in repo image(s), recor
 
 | Trigger | Source |
 |---------|--------|
-| TICKETS_EVALUATION apply (MEDIUM_OR_LOWER) | `tickets/capabilities/ticketsevaluation/apply` |
+| TICKETS_EVALUATION apply (`EXECUTE` verdict) | `tickets/capabilities/ticketsevaluation/apply` |
 | `scripts/service/jobsgen` | Backfill |
 
 **Payload** (`tickets/capabilities/ticketsexecution/library/payload`):
@@ -21,7 +21,7 @@ Runs the agentic implementation loop for a single ticket in repo image(s), recor
 
 Legacy jobs may still use the evaluation shape `{ "tickets": ["<uuid>"], "summary_ref": "..." }` — decoded by `tickets/capabilities/ticketsexecution/library/payload.DecodePayload`.
 
-**IsHandleable:** blocks until every linked repo has a succeeded `repo_image_build` (parity with evaluation). Project with no linked repos → `WorkerBlockCritical` (UNWORKABLE). Pending image → snooze **5 minutes**. Process may still return `StoppedReasonNoRepoImage` for race windows; handler maps that to `ErrBlocked` → same 5-minute snooze.
+**IsHandleable:** blocks until every linked repo has a succeeded `wsp_image_builds` row (parity with evaluation). Project with no linked repos → `WorkerBlockCritical` (UNWORKABLE). Pending image → snooze **5 minutes**. Process may still return `StoppedReasonNoRepoImage` for race windows; handler maps that to `ErrBlocked` → same 5-minute snooze.
 
 ## Pool lifecycle
 

@@ -1,6 +1,6 @@
 # Environment browser auth (workbench iframe)
 
-Ticket environments are shown in a workbench iframe at the **public environment host** (`{port}--{environmentId}.naoki.<domain>` — a single DNS label under the shared suffix, so one wildcard certificate `*.naoki.<domain>` covers every environment), with the app served at `/` (no path prefix).
+Ticket environments are shown in a workbench iframe at the **public environment host** (`{crockford(endpointUUID)}.naoki.{domain}`). The endpoint UUID is encoded as one Crockford Base32 DNS label, so one wildcard certificate `*.naoki.{domain}` covers every endpoint. The app is served at `/` (no path prefix).
 
 ## Supported model
 
@@ -11,11 +11,11 @@ Ticket environments are shown in a workbench iframe at the **public environment 
 
 **Single bootstrap path:** cookies are minted only from `POST /_naoki/session`. Stray `?access_token=` on the environment host is redirected away without minting.
 
-Requires **HTTPS** on the API edge and workbench when using cross-origin iframe embed (`NAOKI_ENVIRONMENT_SECURE_COOKIES`, CHIPS: `Secure` + `SameSite=None` + `Partitioned`).
+Requires **HTTPS** on the API edge and workbench when using cross-origin iframe embed (`INTERNAL__ENVIRONMENT__SECURE_COOKIES`, CHIPS: `Secure` + `SameSite=None` + `Partitioned`).
 
 Prod/dev TLS hostname and cookie trade-offs: [environment-tls-hostnames-decision.md](./environment-tls-hostnames-decision.md).
 
-Env: `NAOKI_ENVIRONMENT_SESSION_SECRET` (shared across API replicas; rotate to invalidate all environment cookies). See `.env.example`.
+Env: `INTERNAL__ENVIRONMENT__SESSION_SECRET` (shared across API replicas; rotate to invalidate all environment cookies). See `.env.example`.
 
 ## Why multi-host session bootstrap
 
@@ -42,10 +42,10 @@ The public host model keeps the container view identical to opening the environm
 |----------|-----------|
 | Cookie value | HMAC-signed environment token (`aud=naoki-environment`), **not** the Supabase JWT |
 | Scope | Host-only (no `Domain`) — sent exclusively to the exact endpoint host that minted it. Opening an environment bootstraps **all** endpoint hosts via parallel `POST /_naoki/session` (workbench CORS), so sibling-host XHR (OIDC) works without a zone-wide cookie |
-| Binding | Token claim `eid` must match environment id from `Host`; routing uses endpoint id from `Host` for upstream |
+| Binding | Routing uses the endpoint UUID from `Host`; token claim `eid` must match the environment that owns that endpoint |
 | Sibling CORS | `Origin` that resolves to another endpoint of the same environment may preflight without a cookie; credentialed GETs/POSTs still require that host's cookie. Upstream CORS headers are replaced because the edge rewrites `Origin` to localhost for container dev guards |
 | API reuse | Environment tokens are rejected by normal `/v1/*` auth (Supabase JWKS only) |
-| Stateless | Any API replica can verify with `NAOKI_ENVIRONMENT_SESSION_SECRET`; no session store |
+| Stateless | Any API replica can verify with `INTERNAL__ENVIRONMENT__SESSION_SECRET`; no session store |
 | TTL | 1 hour (`EnvironmentAccessCookieMaxAge`) |
 
 If an environment workload is compromised, an attacker gets a **single-host** credential (one port of one environment; the HMAC claim additionally pins the environment id) — not refresh tokens or general API access. A malicious preview never receives another host's cookie: host-only scoping means the browser simply does not send it cross-host, and CHIPS partitioning keeps iframe cookies isolated per embedding site.

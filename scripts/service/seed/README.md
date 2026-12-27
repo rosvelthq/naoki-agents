@@ -42,6 +42,8 @@ package — seeding is explicit and out-of-band.
       ticket is assigned to the Naoki Fullstack agent so the workable rule
       picks them up; a few BLOCKED_BY relations are seeded so the
       dependency view has something to render.
+    - `berlin@example.com` / `Berlin` — multi-organization isolation. Shares the
+      project name "Hours Logger" with Osaka on purpose.
     - `vancouver@example.com` / `Vancouver` — IP-192 auto sub-division.
       Projects "Microservices Cluster" (the mcrs bundle:
       `nsb-mcrs-frontend|backend|billing-service|notifications-service`,

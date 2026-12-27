@@ -46,7 +46,7 @@ Invalid Supabase credentials wrap as error → handler `401`.
 | `AuthProvider.Login` | `adapters/authprovider/supabase/auth.go` | HTTP to Supabase Auth API |
 | `AccountRepository` | `adapters/repositories/accountrepository/postgresql` | `Exists`, `Create` |
 | `OrganizationRepository` | `adapters/repositories/organizationrepository/postgresql` | `Create`, `AddMember`, `UpdateMember` |
-| `TxManager` | `adapters/postgresql/pgtx` | `Begin` / `Commit` / `Rollback` |
+| `TxManager` | `adapters/txmanager/postgresql` | `Begin` / `Commit` / `Rollback` |
 
 Account/org repos and TxManager are only touched on first-time Naoki provision (via finalize).
 

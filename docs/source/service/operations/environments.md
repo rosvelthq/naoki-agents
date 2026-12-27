@@ -1,6 +1,6 @@
 # Service environments (dev / staging / prod)
 
-Operational guide aligned with **Plan 05 — Entornos** — keep test installs and secrets out of production data.
+Keep test installations and secrets separate from production.
 
 **Scope:** Naoki service (`source/service/presentation/service`), GitHub App install + webhooks, Postgres. Client apps have their own env split; mirror the same discipline there.
 
@@ -61,10 +61,8 @@ Local dev often uses **ngrok** (or similar) so GitHub can reach your machine; us
 
 **Verify** webhook delivery with the secret configured for **that** env (signature must validate with the same `EXTERNALS__GITHUB__WEBHOOK_SECRET` the service loads).
 
-## 5. Exit checklist (plan-05)
+## 5. Exit checklist
 
 - Installing the app against **staging** creates/updates rows only in the **staging** database (not prod).
 - Rotating **`EXTERNALS__GITHUB__WEBHOOK_SECRET` in production** does not require changing staging’s secret, and staging webhooks still validate after its own secret rotation.
 - No PEM files or `.env` with real secrets are committed (local hooks and `.gitignore`).
-
-**Next:** project acceptance checklist (internal plan-06) once environments are wired.

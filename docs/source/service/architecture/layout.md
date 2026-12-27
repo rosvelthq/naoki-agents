@@ -11,12 +11,12 @@ source/service/
 ├── core/
 │   ├── domain/         pure business rules, no I/O
 │   ├── ports/          Go interfaces (input and output)
-│   ├── application/
-│   │   ├── interfaces/ contract types shared across use cases
-│   │   ├── services/   cross-module coordination and reusable domain logic
-│   │   ├── usecases/   one package per {module}/{resources|capabilities}/{subject}/{usecase}
-│   │   └── library/    shared mechanics (tools, broadcast, tracing, pushdispatch, …)
-│   └── jobs/           job payload contracts shared by use cases + workers
+│   └── application/
+│       ├── interfaces/ contract types shared across use cases
+│       ├── services/   cross-module coordination and reusable domain logic
+│       ├── usecases/   one package per {module}/{resources|capabilities}/{subject}/{usecase}
+│       └── library/    shared mechanics (tools, broadcast, tracing, pushdispatch, …)
+│           └── jobenqueue/ job payload contracts and enqueue requests
 │
 ├── adapters/
 │   ├── httpapi/platform/    inbound HTTP (routes, handlers, OpenAPI)
@@ -26,7 +26,7 @@ source/service/
 │   ├── vcsprovider/github/  outbound GitHub client
 │   ├── llmclient/           outbound LLM clients (anthropic, openai, gemini, deepseek, openaicompat, mock)
 │   ├── authprovider/        outbound auth (supabase, mock)
-│   ├── previewproxy/        environment/workbench HTTP proxy
+│   ├── httpapi/platform/handlers/environments/ environment HTTP proxy
 │   ├── txmanager/postgresql/outbound transaction manager
 │   ├── installstatesigner/  outbound HMAC signer for OAuth state
 │   ├── broadcastpublisher/  outbound realtime broadcasts (supabase)
@@ -167,8 +167,8 @@ The composition root. This is the **only** place that knows the concrete type of
 
 - `main.go` — entry point.
 - `internal/bootstrap/wire/` and `internal/bootstrap/composition/` — DI wiring.
-- `internal/bootstrap/config.go` — env loading.
-- `e2e/` — integration tests (its own module).
+- `internal/bootstrap/config/` — env loading.
+- `e2e/` — integration tests run from the presentation service module.
 
 ## Multi-module layout
 

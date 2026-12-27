@@ -1,3 +1,5 @@
+Naoki is archived. These are the rules it was built with.
+
 # Contribution rules
 
 This folder defines how we work with Git: branch names, commits, and pull requests.

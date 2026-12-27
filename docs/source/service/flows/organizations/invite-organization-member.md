@@ -32,7 +32,7 @@ Creates an invite token for an email address and returns a shareable link. The r
 6. Generate 32 random bytes → hex token; build `invite.InviteToken` (7-day expiry, `Used: false`).
 7. Transaction: `tokens.Create` → persist invite; commit.
 8. Build `inviteURL = callbackURL + token` (`ORGANIZATION_INVITATION_CALLBACK`, default `http://localhost:5173/invites?token=`).
-9. **Email (conditional):** if `dispatch != nil` (wired when `SMTP_HOST` is set in bootstrap):
+9. **Email (conditional):** if `dispatch != nil` (wired when `EXTERNALS__SMTP__HOST` is set in bootstrap):
    - `dispatch.Enqueue(ctx, sendemail.JobRequest{From: cfg.SMTP.OutboundNotifyFrom, …, JobConfiguration: {CustomIdempotencyKey: "email:invite:"+token}})` — see [send-invite-email.md](../jobs/send-invite-email.md).
 10. Return token + URL even when dispatch is nil (inviter can share link manually).
 
@@ -47,7 +47,7 @@ Entitlement check runs **before** the write. Token persistence happens **before*
 | `JobDispatchService.Enqueue` | `services/jobdispatch` → `jobqueue/jobmachine` → `services/jobmachine/postgres` (when SMTP configured) | `SEND_EMAIL` job row |
 | `TxManager.Begin` | bootstrap | token insert transaction |
 
-Bootstrap: `inviteQueue` is set to `jobQueueAll` only when `emailSender != nil` (`SMTP_HOST` non-empty).
+Bootstrap: `inviteQueue` is set to `jobQueueAll` only when `emailSender != nil` (`EXTERNALS__SMTP__HOST` non-empty).
 
 ## Effects
 

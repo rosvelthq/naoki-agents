@@ -65,7 +65,7 @@ Apply can enqueue `TICKETS_EXECUTION` or `DECOMPOSITION`. Both workers register 
 ## Job retries and crash classification
 
 - `max_attempts` defaults to `3`. The enqueue use case may override it per-kind.
-- The worker pool classifies errors into **crash** vs. **non-crash** via `shared/retry/classify.go`.
+- The worker pool classifies errors into **crash** vs. **non-crash** via `core/application/interfaces/worker_handler.go:IsWorkerCrashClass`.
 - Crash-class process errors can retry until attempts are exhausted. The attempt log records `FAILED`.
 - Evaluation apply errors are terminal. The evaluation worker runs process and apply and returns evaluation event IDs. Inspect the event and the job log for the outcome.
 
@@ -119,7 +119,7 @@ Cross-ticket dependency detection in the **same project** (not per tracker).
 
 **Hooks:** execution process preflight; manual move to `IN_PROGRESS`; execution publish post-publish check. ~~evaluation `WireOnStart`~~ removed.
 
-**Evaluation apply:** when the ticket is already `BLOCKED` with `agentic=DEPENDENCY`, evaluation verdicts `AMBIGUOUS`/`COMPLEX`/`UNWORKABLE` do **not** overwrite the dependency block.
+**Evaluation apply:** when the ticket is already `BLOCKED` with `agentic=DEPENDENCY`, evaluation verdicts `AMBIGUOUS`/`DECOMPOSE`/`UNWORKABLE` do **not** overwrite the dependency block.
 
 **Cascade:** when a blocker reaches `DONE`, dependents with `agentic=DEPENDENCY` auto-unblock to `TO_DO` and re-enqueue `TICKETS_EVALUATION` when workable.
 

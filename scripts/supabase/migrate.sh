@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Replace the stage and prod placeholders with the corresponding Supabase project refs before use.
 # Applies supabase/migrations to stage or prod by hand, with the operator's own
 # `supabase login` (no CI token), and marks the commit so "Build and push" may
 # deploy it: the ECS deploy waits for the status supabase/migrations=success.

@@ -31,7 +31,7 @@ File: `handlers/integrations/start_install.go`
 
 ## Use case: `startinstall.Execute`
 
-Package: `core/application/usecases/vcs/installations/start`
+Package: `core/application/usecases/vcs/capabilities/installations/start`
 
 1. Require `UserID`; require configured `AppSlug`.
 2. Generate random nonce (`crypto/rand`, base64url).

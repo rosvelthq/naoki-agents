@@ -1,6 +1,6 @@
 # Environment TLS, hostnames, and cookies — decision record
 
-Status: **implemented** (2026-07). Flat single-label hosts + one zone wildcard + host-only cookies.
+Status: **implemented** (2026-07), with the hostname format **superseded**. Flat single-label hosts, one zone wildcard, and host-only cookies still apply. See the browser auth guide for the current hostname format.
 
 Related: [environment-browser-auth.md](./environment-browser-auth.md), [configuration.md](../../presentation/service/configuration.md).
 

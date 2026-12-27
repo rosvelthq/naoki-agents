@@ -68,7 +68,7 @@ JSON body (`SignupRequest` in `handlers/auth/dto.go`):
 | `AuthProvider.Signup` | `adapters/authprovider/supabase/auth.go` | HTTP to Supabase Auth API |
 | `AccountRepository` | `adapters/repositories/accountrepository/postgresql` | `Exists`, `Create` |
 | `OrganizationRepository` | `adapters/repositories/organizationrepository/postgresql` | `Create`, `AddMember`, `UpdateMember` |
-| `TxManager` | `adapters/postgresql/pgtx` | `Begin` / `Commit` / `Rollback` |
+| `TxManager` | `adapters/txmanager/postgresql` | `Begin` / `Commit` / `Rollback` |
 
 ## Effects
 

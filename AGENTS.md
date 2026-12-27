@@ -1,3 +1,5 @@
+Naoki is archived. These are the rules it was built with.
+
 # Agent instructions
 
 Human and AI contributors must follow the same Git and review rules.

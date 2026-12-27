@@ -67,7 +67,7 @@ Foreign keys may only reference: `idn_accounts`, `org_organizations`, `prj_proje
 
 ### 6. RemoteId vs local `id`
 
-**`id`** (UUID) is the Naoki row key. **`rid` / `*_rid`** is a RemoteId in an upstream system (Auth, GitHub, …) — never treat it as a FK to another Naoki table. Full column map: [../reference/data-model.md#remoteid-rid-_rid](../reference/data-model.md#remoteid-rid-_rid).
+**`id`** (UUID) is the Naoki row key. **`rid` / `*_rid`** is a RemoteId in an upstream system (Auth, GitHub, …) — never treat it as a FK to another Naoki table. Full column map: [../reference/data-model.md#remote-ids](../reference/data-model.md#remote-ids).
 
 ## Directory shape
 
@@ -82,14 +82,18 @@ core/application/
 │   │                    projecterrs
 │   ├── tickets/         resources/*; capabilities/ticketsevaluation/*, ticketsexecution/*,
 │   │                    decomposition/*, codereview/*
-│   ├── vcs/             installations/*, oauth/*, repositories/*, webhooks/*
-│   ├── workspace/       build_image, smoke_image, persist_virtual_draft, evaluate_repo,
-│   │                    propose_naokifile, bootstrap, library, posix_shell_steps
+│   ├── vcs/             resources/{installations,links,repositories,setups}/*;
+│   │                    capabilities/{installations,oauth,repositoryinitialization,webhooks}/*
+│   ├── workspace/       resources/drafts/persist;
+│   │                    capabilities/{environments,images,naokifile,nscript,repository,runtime,yaml}/*
 │   ├── chat/            resources/conversations/*, resources/messages/*,
 │   │                    capabilities/messages/send/*
 │   ├── billing/         resources/{plans,entitlements,subscriptions}/*;
 │   │                    capabilities/{checkout,portal,webhooks,seatsync}/*
-│   └── (orchestrator use cases retired — eval enqueue in services/ticketmove; sendemail under outbound/)
+│   ├── slack/           oauth/{start,complete}, status, disconnect
+│   ├── outbound/        check, sendemail
+│   └── orchestrator/    resources/environments/*;
+│                        capabilities/{environments,llmusage}/*
 └── services/
     ├── billing/         entitlements (Snapshot/Check) + subscriptions (Ensure/Apply/Sync)
     ├── chat/

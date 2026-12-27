@@ -44,10 +44,12 @@ Pure Go — no I/O, no external packages beyond stdlib. Contains:
 ### `core/ports/`
 
 Go interfaces only — no implementations. Split into:
-- `input/` — use-case entry points called from outside the core
+- `input/` — request-scope contracts such as `CurrentOrganization` and `ScopeContext`
 - `output/` — dependencies the core calls out to (repositories, VCS, auth, LLM…)
 
 Adding a new external dependency means adding an output port here first, then implementing it in `adapters/`.
+
+Use-case entry contracts live in `core/application/interfaces/`.
 
 ### `core/application/`
 

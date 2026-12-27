@@ -33,7 +33,7 @@ File: `handlers/integrations/install_callback.go`
 
 ## Use case: `completeinstall.Execute`
 
-Package: `core/application/usecases/vcs/installations/complete`
+Package: `core/application/usecases/vcs/capabilities/installations/complete`
 
 1. Validate state, external id, authenticated user id.
 2. `InstallStateSigner.Verify` — reject if user id ≠ authenticated user.

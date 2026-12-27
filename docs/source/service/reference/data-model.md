@@ -4,7 +4,7 @@ Postgres schema under `supabase/migrations/`. Tables use **module prefixes** (`i
 
 Migrations are authoritative for columns and indexes; this page is the mental map.
 
-## RemoteId (`rid` / `*_rid`)
+## Remote IDs
 
 Naoki uses two identifier classes:
 

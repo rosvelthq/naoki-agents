@@ -4,15 +4,7 @@ This tree explains **what the API and background workers actually do**, step by 
 
 ## How it is organized
 
-**One real entry point → one markdown file.** Each doc follows the request (or job) from the wire through middleware, handlers, use cases, adapters, and side effects (database rows, queued jobs, external calls). File names describe the action (`create-project.md`, `run-ticket-evaluation.md`), not the HTTP path.
-
-| What | Count | Where |
-|------|-------|--------|
-| HTTP routes | **89** | `flows/{module}/` |
-| Jobs and background workers | **11** | `flows/jobs/` |
-| **Total** | **100** | |
-
-Extra reference (not counted above): [request-context.md](auth/request-context.md), [otp-only-production.md](auth/otp-only-production.md).
+This is a curated flow index. Each doc follows a request or job through its handlers, use cases, adapters, and side effects. For the full HTTP route list, see [`routes.go`](../../../../source/service/adapters/httpapi/platform/routes.go).
 
 ## Where to start
 
@@ -26,8 +18,8 @@ Extra reference (not counted above): [request-context.md](auth/request-context.m
 When a ticket is ready for Naoki to work on it, work moves through queued jobs (each has its own doc under `jobs/`):
 
 ```text
-transition (HTTP) → TICKETS_EVALUATION → DECOMPOSITION (if complex)
-                                    → TICKETS_EXECUTION → CODE_REVIEW → (merge) → DONE
+transition (HTTP) → TICKETS_EVALUATION → DECOMPOSITION (DECOMPOSE)
+                                      → TICKETS_EXECUTION (EXECUTE) → CODE_REVIEW → (merge) → DONE
 ```
 
 CODE_REVIEW delivery rules (when DONE is allowed, reject handling, agentic): [domain/continuous-delivery.md](../domain/continuous-delivery.md).
@@ -36,7 +28,7 @@ Repos need a built image first: **NAOKIFILE_EVALUATION** runs after link/create 
 
 ## Product map (modules)
 
-Short guide to what each folder covers. Tables below link every route and job to its flow file.
+Short guide to what each folder covers. The tables link selected routes and jobs to their flow files.
 
 | Module | Role |
 |--------|------|
@@ -49,23 +41,23 @@ Short guide to what each folder covers. Tables below link every route and job to
 | **vcs** | GitHub: templates and repo creation (`repositories/`), App install and OAuth (`integrations/`), inbound webhooks (`webhooks/`). Same domain as `usecases/vcs/` and `vcs_*` tables. |
 | **tickets** | Trackers, tickets, status transitions, members, labels, relations, discussion threads, variable overlays, runtime prefs. |
 | **actions** | Naoki Automations (W3808): runs + bindings; FE note [FRONTEND](actions/FRONTEND.md); user-authored defs tracked in [FOLLOWUP-user-authored-actions](actions/FOLLOWUP-user-authored-actions.md). |
-| **assistant chat** | Read-only assistant chat with persisted conversation history and SSE send flow. |
+| **assistant chat** | Help assistant with scoped actions such as creating tickets and starting sessions, persisted conversation history, and SSE streaming. |
 | **jobs** | Workers that run evaluation, decomposition, execution, code review, NAOKIFILE builds, email, billing seat sync, push queue, container reaper. |
 | **operations** | Operator-secret-protected App Vars reload and LLM usage reconciliation. |
 
-**Code anchors:** routes are registered in `source/service/adapters/httpapi/platform/routes.go`; OpenAPI lives under `adapters/httpapi/platform/docs/openapi.yaml`. The process starts from `presentation/service/main.go` (bootstrap + background goroutines).
+**Code anchors:** OpenAPI lives under `adapters/httpapi/platform/docs/openapi.yaml`. The process starts from `presentation/service/main.go` (bootstrap + background goroutines).
 
 ---
 
-## HTTP routes — 88
+## HTTP routes
 
-### runtime — health (1)
+### runtime — health
 
 | # | Method | Path | Flow |
 |---|--------|------|------|
 | 1 | GET | `/healthz` | [health-check](runtime/health-check.md) |
 
-### auth — identity (3 public + 2 protected)
+### auth — identity
 
 Sign in via email OTP, refresh tokens, logout, and list organizations. Password signup/login are **off by default** (`INTERNAL__AUTH__*` flags) — see [otp-only-production](auth/otp-only-production.md).
 
@@ -77,9 +69,9 @@ Sign in via email OTP, refresh tokens, logout, and list organizations. Password 
 | 5 | POST | `/v1/auth/logout` | [logout-session](auth/logout-session.md) *(Bearer)* |
 | 6 | GET | `/v1/me/organizations` | [list-my-organizations](auth/list-my-organizations.md) *(Bearer)* |
 
-Optional (env-gated, not in route count): `POST /v1/auth/signup` ([register-account](auth/register-account.md)), `POST /v1/auth/login` ([login-account](auth/login-account.md)).
+Optional (env-gated): `POST /v1/auth/signup` ([register-account](auth/register-account.md)), `POST /v1/auth/login` ([login-account](auth/login-account.md)).
 
-### billing — plans, entitlements, Stripe (5 org/auth + 1 public)
+### billing — plans, entitlements, Stripe
 
 Registered only when `INTERNAL__BILLING__ENABLED=true`. Checkout/Portal/subscription are owner-only; entitlements are any member; plans are auth-only; webhook is public + Stripe signature.
 
@@ -92,7 +84,7 @@ Registered only when `INTERNAL__BILLING__ENABLED=true`. Checkout/Portal/subscrip
 | 85 | POST | `/v1/billing/portal` | [start-billing-portal](billing/start-billing-portal.md) *(owner)* |
 | 86 | POST | `/v1/webhooks/stripe` | [receive-stripe-webhook](billing/receive-stripe-webhook.md) *(public)* |
 
-### operations — internal runtime (1)
+### operations — internal runtime
 
 Uses `X-Appvars-Reload-Secret`; an empty process-level boot secret disables it.
 
@@ -100,7 +92,7 @@ Uses `X-Appvars-Reload-Secret`; an empty process-level boot secret disables it.
 |---|--------|------|------|
 | 87 | POST | `/internal/appvars/reload` | [reload-appvars](operations/reload-appvars.md) |
 
-### organizations — Organization and membership (10)
+### organizations — Organization and membership
 
 Create and manage the organization, members, invites, and org-level role names.
 
@@ -117,17 +109,17 @@ Create and manage the organization, members, invites, and org-level role names.
 | 15 | DELETE | `/v1/organizations/members/{accountId}` | [remove-organization-member](organizations/remove-organization-member.md) |
 | 16 | POST | `/v1/invites/{token}/accept` | [accept-organization-invite](organizations/accept-organization-invite.md) |
 
-### roles — project RBAC catalog (1)
+### roles — project RBAC catalog
 
 | # | Method | Path | Flow |
 |---|--------|------|------|
 | 17 | GET | `/v1/projects/roles` | [list-project-roles](roles/list-project-roles.md) |
 
-### vcs — GitHub (14)
+### vcs — GitHub
 
 One product domain (shared `vcs_*` tables and `usecases/vcs/`). Three doc folders by API surface.
 
-#### repositories — templates and new repos (4)
+#### repositories — templates and new repos
 
 Browse starter templates and enqueue repository creation from a template.
 
@@ -138,7 +130,7 @@ Browse starter templates and enqueue repository creation from a template.
 | 20 | GET | `/v1/templates/{packageId}/versions` | [list-template-versions](vcs/repositories/list-template-versions.md) |
 | 21 | POST | `/v1/projects/{projectId}/repositories/initialize` | [create-repository-from-template](vcs/repositories/create-repository-from-template.md) |
 
-#### integrations — install, OAuth, links (9)
+#### integrations — install, OAuth, links
 
 Install the GitHub App, complete user OAuth, list installations and repositories, and attach a repo to a project.
 
@@ -154,13 +146,13 @@ Install the GitHub App, complete user OAuth, list installations and repositories
 | 29 | POST | `/v1/projects/{projectId}/repository-links` | [link-repository-to-project](vcs/integrations/link-repository-to-project.md) |
 | 30 | GET | `/v1/projects/{projectId}/repository-links` | [list-project-repository-links](vcs/integrations/list-project-repository-links.md) |
 
-#### webhooks — GitHub → Naoki (1)
+#### webhooks — GitHub → Naoki
 
 | # | Method | Path | Flow |
 |---|--------|------|------|
 | 31 | POST | `/v1/webhooks/github` | [receive-github-webhook](vcs/webhooks/receive-github-webhook.md) |
 
-### projects — workspace configuration (15)
+### projects — workspace configuration
 
 Projects, membership, agent directives, per-repository variables, and declared runtime requirements for eval/execution images.
 
@@ -179,7 +171,7 @@ Projects, membership, agent directives, per-repository variables, and declared r
 | 45 | DELETE | `/v1/projects/{projectId}/repositories/{repositoryId}/variables/{name}` | [delete-project-variable](projects/delete-project-variable.md) |
 | 46 | GET | `/v1/projects/{projectId}/declared_requirements` | [get-declared-runtime-requirements](projects/get-declared-runtime-requirements.md) |
 
-### tickets — work items and discussion (26)
+### tickets — work items and discussion
 
 Trackers, tickets, workflow transitions (including enqueueing evaluation), member (people) assignees, labels, relations, threads, variable overlays, and runtime prefs.
 
@@ -213,18 +205,11 @@ Trackers, tickets, workflow transitions (including enqueueing evaluation), membe
 | 71 | DELETE | `/v1/tickets/{ticketId}/variable-overlays/{repositoryId}/{name}` | [delete-ticket-variable-overlay](tickets/delete-ticket-variable-overlay.md) |
 | 72 | PATCH | `/v1/tickets/{ticketId}/runtime-vars` | [patch-ticket-runtime-vars](tickets/patch-ticket-runtime-vars.md) |
 
-### assistant chat — conversations and send (8)
+### assistant chat — send
 
-| # | Method | Path | Flow |
-|---|--------|------|------|
-| 73 | POST | `/v1/chat/conversations` | [assistant-chat-send](assistant-chat-send.md) |
-| 74 | GET | `/v1/chat/conversations` | [assistant-chat-send](assistant-chat-send.md) |
-| 75 | GET | `/v1/chat/conversations/{id}` | [assistant-chat-send](assistant-chat-send.md) |
-| 76 | PATCH | `/v1/chat/conversations/{id}` | [assistant-chat-send](assistant-chat-send.md) |
-| 77 | DELETE | `/v1/chat/conversations/{id}` | [assistant-chat-send](assistant-chat-send.md) |
-| 78 | GET | `/v1/chat/conversations/{id}/messages` | [assistant-chat-send](assistant-chat-send.md) |
-| 79 | GET | `/v1/chat/conversations/{id}/messages/{mid}` | [assistant-chat-send](assistant-chat-send.md) |
-| 80 | POST | `/v1/chat/conversations/{id}/messages` | [assistant-chat-send](assistant-chat-send.md) |
+| Method | Path | Flow |
+|--------|------|------|
+| POST | `/v1/assistant/threads/{id}/messages` | [assistant-chat-send](assistant-chat-send.md) |
 
 ### interactive sessions — interrupt and inbound (cross-cutting)
 
@@ -237,15 +222,15 @@ Trackers, tickets, workflow transitions (including enqueueing evaluation), membe
 
 ---
 
-## Background entry points — 11
+## Background entry points
 
 These are not HTTP handlers; they are job kinds in `orc_jobs` or goroutines started from `main.go`.
 
 | # | What runs | Flow | Typical trigger |
 |---|-----------|------|-----------------|
 | J1 | `TICKETS_EVALUATION` | [run-ticket-evaluation](jobs/run-ticket-evaluation.md) | Ticket moved to TODO |
-| J2 | `DECOMPOSITION` | [run-ticket-decomposition](jobs/run-ticket-decomposition.md) | Evaluation marks ticket complex |
-| J3 | `TICKETS_EXECUTION` | [run-ticket-execution](jobs/run-ticket-execution.md) | Evaluation approves implementation |
+| J2 | `DECOMPOSITION` | [run-ticket-decomposition](jobs/run-ticket-decomposition.md) | Evaluation returns `DECOMPOSE` |
+| J3 | `TICKETS_EXECUTION` | [run-ticket-execution](jobs/run-ticket-execution.md) | Evaluation returns `EXECUTE` and the ticket passes the execution gate |
 | J4 | `CODE_REVIEW` | [run-code-review](jobs/run-code-review.md) | Execution opens a PR |
 | J5 | `NAOKIFILE_EVALUATION` | [run-naokifile-evaluation](jobs/run-naokifile-evaluation.md) | Repo linked, created, or default-branch push |
 | J6 | `SEND_EMAIL` | [send-invite-email](jobs/send-invite-email.md) | Organization invite sent |
@@ -254,21 +239,3 @@ These are not HTTP handlers; they are job kinds in `orc_jobs` or goroutines star
 | J9 | Push worker | [process-github-push-queue](jobs/process-github-push-queue.md) | Webhook push (queue stub today) |
 | J10 | Evaluation reaper | [reap-evaluation-containers](jobs/reap-evaluation-containers.md) | Stale eval containers while worker runs |
 | J11 | `GIT_SYNC_BASE` | [run-git-sync-base](jobs/run-git-sync-base.md) | User confirms behind CTA (`POST …/git-sync`) |
-
----
-
-## Maintainer checks
-
-Confirm the tree still matches the router:
-
-- **87** catalogued HTTP routes in this README (OTP-only default; password auth flows are extra docs; includes `POST …/git-sync`).
-- **94** HTTP flow markdown files under `flows/` (includes optional password-auth flows).
-- **11** job flow files under `flows/jobs/`.
-
-```bash
-find docs/source/service/flows -name '*.md' \
-  ! -path '*/jobs/*' ! -path '*/_meta/*' ! -name 'request-context.md' \
-  ! -name 'README.md' | wc -l   # expect 94
-
-find docs/source/service/flows/jobs -name '*.md' | wc -l   # expect 11
-```

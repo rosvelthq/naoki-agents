@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Requires the Terraform tree omitted from the archive; kept for reference.
 # Recreate the stage Tailscale router EC2 (joins tailnet via TAILSCALE_AUTHKEY secret).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"

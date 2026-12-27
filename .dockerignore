@@ -8,7 +8,6 @@
 docs/
 scripts/
 supabase/
-source/client/
 source/service/presentation/service/workbench/
 source/service/presentation/service/.env
 source/service/presentation/service/keys/

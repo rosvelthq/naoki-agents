@@ -51,7 +51,7 @@ source/service/
 └── manifests/               deployment manifests
 ```
 
-There is no shared code package: `source/shared/` holds only a scaffold README (the package was removed). LLM HTTP retry lives in `infrastructure/retry/`.
+There is no shared code package. LLM HTTP retry lives in `infrastructure/retry/`.
 
 ## `core/domain/`
 
